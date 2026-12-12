@@ -1,0 +1,63 @@
+# 车载相机与标定板
+
+打开「传感器」的相机页，选一台车和一个相机配置。静止时开启跟随镜头的标定板，画面应出现一张黑白方格板，识别结果为 `42`。切换为定点标定板后左右平移，图案会在画面中移动。继续驶离或让障碍物遮挡它，识别结果应消失。定点板仅在这个客户端的相机画面出现，不参与物理碰撞。关闭后再次选择定点模式会重新放置。
+
+「原尺寸 PNG」按配置重新渲染单帧，默认输出 3072 × 2048。标定板识别只在降采样预览运行。该输出尺寸不代表相机满帧率，也没有实物传感器的读出时序。
+
+## 三个相机配置
+
+| 配置 | 原始尺寸 | 预览尺寸 | 针孔水平视场 | 参数依据 |
+| --- | --- | --- | --- | --- |
+| MV-CS060-10UC-PRO | 3072 × 2048 | 384 × 256 | 66.26° | 本地标定的内参与五项畸变。同一分辨率下的硬件最大帧率为 59.6 fps，见[海康机器人 CS 系列产品表](https://www.hikrobotics.com/en/machinevision/visionproduct/?id=134&pageNumber=2&pageSize=50&showEol=false&typeId=78)。 |
+| MV-CA013-A0GM | 1280 × 1024 | 320 × 256 | 75.05° | 黑白，假设配 4 mm 理想镜头。 |
+| MV-CA013-A0GC | 1280 × 1024 | 320 × 256 | 42.01° | 彩色，假设配 8 mm 理想镜头。 |
+
+后两款使用[海康机器人 CA013-A0GM/C 规格书](https://www.hikrobotics.com/en2/source/vision/document/2026/12/4/MV-CA013-A0GMC_GigE_Area_Scan_Camera_datasheet_20250812_5866.pdf#page=2)的 4.8 μm 像元和全幅最大帧率 92.8 fps。示例镜头将焦距除以像元尺寸，主点放在画面中心，畸变设为零。所有配置的 `fps` 字段表示厂商给出的硬件上限。面板以较低频率采样，实际帧率取决于浏览器与设备负载。
+
+首项只保留型号、分辨率、内参与畸变。标定时使用手动可调镜头，这套内参适用于采集时相同的镜头设置、裁剪范围和图像方向。预览以标定图像坐标为准。换镜头、调焦或更改图像方向后需要复核。当前没有实测相机相对车体的安装位姿，沿用样车坐标系中的 (0.16, 0, 0.21) m 与下俯 8°。不包含实际驱动、Bayer 采样、去马赛克、自动曝光、运动模糊或硬件同步。
+
+## 如何产生画面
+
+1. 浏览器读取正在显示的车辆位姿，在 Three.js 创建独立的离屏相机，隐藏本车。相机跟随车体的平移与姿态，观战镜头的拖动不会改变它。车辆位姿经过客户端平滑处理。
+2. 按配置的非中心主点与焦距设置视锥，四周额外渲染 24 个预览像素。根据 [OpenCV 五参数畸变模型](https://docs.opencv.org/4.x/d9/d0c/group__calib3d.html)对输出像素反向查找针孔图像采样位置。再施加相对亮度和合成噪声，生成顶行在前的 RGBA8 图像。
+3. 14 cm 见方的临时测试板初始放在光轴前方约 42 cm。开源 [js-aruco2 2.0.0](https://github.com/damianofalcioni/js-aruco2) 从图像像素解码 `ARUCO_MIP_36h12` 字典，使用零容错匹配。界面只报告指定标定板。无图案、遮挡、过暗或图案移出视野均可能导致未检出。画布保存输入图像，识别结果另行返回。
+4. 渲染完成后恢复主镜头可见性和渲染目标。关闭面板时调用 `dispose()` 释放离屏资源。
+
+项目在 [web/vendor/aruco](../web/vendor/aruco/) 保留 [npm 2.0.0 版本](https://www.npmjs.com/package/js-aruco2/v/2.0.0) 的 `src/cv.js` 和 `src/aruco.js`，已合并文件并将模块入口改成 ES Module。原始[许可声明](../web/vendor/aruco/LICENSE.txt)随包发布。浏览器无需连接互联网或申请相机权限。
+
+## 配置与接口
+
+[配置表](../profiles/camera/catalog.json)对应 [camera.js](../web/camera.js) 的 `cameraProfiles`。客户端内嵌相同数组，修改时保持两处一致。离线测试会核对内容、采样边界及浮点参考解残差。仅填写公开型号和光学参数，避免将完整标定档案放进网页。
+
+| 字段 | 约定 |
+| --- | --- |
+| `K` | 依序为 fx、fy、cx、cy，单位是原始分辨率下的像素。左上首个像素中心坐标为 (0, 0)。 |
+| `D` | 依序为 k1、k2、p1、p2、k3。 |
+| `scale` | 宽、高按相同比例缩小，需整除原始尺寸。 |
+| `mono` | 为真时，将线性 RGB 转为灰度。 |
+
+```js
+import {CameraLab, cameraProfiles} from './camera.js';
+const lab = new CameraLab(arena, canvas);
+const result = lab.frame(0, cameraProfiles[0].id, 'fixed', {
+  exposure: 1, noise: 1, distortion: 1
+});
+lab.dispose();
+```
+
+第一个参数是从零开始的车辆下标。第三个参数支持 `true` 跟随、`'fixed'` 定点和 `false` 关闭。`exposure` 是 0 至 4 的相对亮度系数，`noise` 是 0 至 10 的合成噪声倍率，`distortion` 是 0 至 1 的畸变权重。三者默认均为 1。数值不代表真实曝光时长、增益或信噪比。尚未加载车辆时返回 `null`，其余情况返回 `width, height, hfov, elapsed, id, corners`。计时单位为毫秒。四角坐标以预览像素计，未检出时 `id` 为 `null`，`corners` 为空数组。
+
+## 复测
+
+在项目根目录用项目 Python 运行 `python -m unittest discover -s tests -p test_camera.py -v`。两项检查无需图形界面。另可用临时环境独立运行浏览器测试，以下为 macOS 示例。Linux 使用对应的物理环境路径。
+
+```sh
+D=$(mktemp -d)
+python3 -m venv "$D/env"
+"$D/env/bin/python" -m pip install playwright==1.53.0
+export PLAYWRIGHT_BROWSERS_PATH="$D/pw"
+"$D/env/bin/python" -m playwright install chromium --only-shell
+"$D/env/bin/python" tests/test_camera_browser.py --physics .venv-Darwin/bin/python
+```
+
+浏览器测试将三张场地的 MuJoCo 初始状态传给页面。已用 Chromium 和 SwiftShader 检查 UL 3V3 的 6 个席位、UL 1V1 的 2 个席位及 UC 的 10 个席位。三个场地均验证了三套配置下的正常识别、关板与零曝光反例，以及定点板的横移、出视野与重新进入。UC 使用轻量显示几何。该测试未测量 实物镜头或设备时延。

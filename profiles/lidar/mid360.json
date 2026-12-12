@@ -1,0 +1,16 @@
+{
+  "name": "MID-360 · 环视近似",
+  "hfov": 360,
+  "vfov": 59,
+  "bottom_deg": -7,
+  "min_m": 0.1,
+  "max_m": 40,
+  "sigma_m": 0.02,
+  "hz": 10,
+  "width": 90,
+  "height": 12,
+  "native_grid": null,
+  "mount_m": [0, 0, 0.24],
+  "rpy_deg": [0, 0, 0],
+  "source": "https://www.livoxtech.com/mid-360/specs"
+}

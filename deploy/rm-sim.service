@@ -1,0 +1,15 @@
+[Unit]
+Description=RM Sim 2027 local practice room
+After=default.target
+
+[Service]
+WorkingDirectory=%h/rm-sim
+Environment=PYTHONUNBUFFERED=1
+Environment=MUJOCO_GL=egl
+Environment=OPENBLAS_NUM_THREADS=1
+EnvironmentFile=-%t/rm-sim-session
+ExecStart=%h/rm-sim/.venv-Linux/bin/python -B server.py $RM_SESSION_OPTIONS
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+UMask=0077

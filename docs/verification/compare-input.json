@@ -1,0 +1,26 @@
+{
+  "passed": true,
+  "expression_sha256": "737c89d071b0c8c1174ebeceed954819e975fddce9f1be6d3af56e4cb39ea40f",
+  "units": [
+    "m/s",
+    "m/s",
+    "rad/s"
+  ],
+  "source_limits": {
+    "max_translation": 0.9,
+    "max_rotation": 1.2
+  },
+  "keys": [
+    "W",
+    "S",
+    "A",
+    "D",
+    "Q",
+    "E",
+    "Shift"
+  ],
+  "compared": 128,
+  "max_abs_error": 5.306789274683865e-08,
+  "tolerance": 1e-06,
+  "mismatches": []
+}

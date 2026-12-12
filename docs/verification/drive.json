@@ -1,0 +1,163 @@
+{
+  "model": "generic_cart",
+  "mujoco": "4.1.0",
+  "physics_step_s": 0.002,
+  "drive_s": 2.0,
+  "steady_window_s": 0.5,
+  "brake_s": 1.0,
+  "velocity_units": [
+    "m/s",
+    "m/s",
+    "rad/s"
+  ],
+  "passed": true,
+  "runs": [
+    {
+      "case": "straight",
+      "passed": true,
+      "target_vx_vy_wz": [
+        0.45,
+        0.0,
+        0.0
+      ],
+      "mean_vx_vy_wz": [
+        0.447362,
+        -0.0,
+        -0.0
+      ],
+      "displacement_xy_m": [
+        0.792248,
+        0.0
+      ],
+      "heading_change_rad": -0.0,
+      "brake_distance_m": 0.047921,
+      "brake_settling_s": 0.316
+    },
+    {
+      "case": "boost",
+      "passed": true,
+      "target_vx_vy_wz": [
+        0.9,
+        0.0,
+        0.0
+      ],
+      "mean_vx_vy_wz": [
+        0.894702,
+        0.0,
+        0.0
+      ],
+      "displacement_xy_m": [
+        1.517397,
+        0.0
+      ],
+      "heading_change_rad": 0.0,
+      "brake_distance_m": 0.10974,
+      "brake_settling_s": 0.408
+    },
+    {
+      "case": "reverse",
+      "passed": true,
+      "target_vx_vy_wz": [
+        -0.9,
+        0.0,
+        0.0
+      ],
+      "mean_vx_vy_wz": [
+        -0.894702,
+        0.0,
+        0.0
+      ],
+      "displacement_xy_m": [
+        -1.517397,
+        0.0
+      ],
+      "heading_change_rad": -0.0,
+      "brake_distance_m": 0.10974,
+      "brake_settling_s": 0.408
+    },
+    {
+      "case": "strafe",
+      "passed": true,
+      "target_vx_vy_wz": [
+        0.0,
+        0.9,
+        0.0
+      ],
+      "mean_vx_vy_wz": [
+        0.0,
+        0.894718,
+        -0.0
+      ],
+      "displacement_xy_m": [
+        0.0,
+        1.519882
+      ],
+      "heading_change_rad": 0.0,
+      "brake_distance_m": 0.11037,
+      "brake_settling_s": 0.396
+    },
+    {
+      "case": "diagonal",
+      "passed": true,
+      "target_vx_vy_wz": [
+        0.636396,
+        0.636396,
+        0.0
+      ],
+      "mean_vx_vy_wz": [
+        0.632779,
+        0.632554,
+        3.2e-05
+      ],
+      "displacement_xy_m": [
+        1.100857,
+        1.102395
+      ],
+      "heading_change_rad": -0.000174,
+      "brake_distance_m": 0.120158,
+      "brake_settling_s": 0.412
+    },
+    {
+      "case": "turn_left",
+      "passed": true,
+      "target_vx_vy_wz": [
+        0.0,
+        0.0,
+        1.2
+      ],
+      "mean_vx_vy_wz": [
+        0.0,
+        -0.0,
+        1.195704
+      ],
+      "displacement_xy_m": [
+        0.0,
+        0.0
+      ],
+      "heading_change_rad": 2.217427,
+      "brake_distance_m": 0.0,
+      "brake_settling_s": 0.134
+    },
+    {
+      "case": "turn_right",
+      "passed": true,
+      "target_vx_vy_wz": [
+        0.0,
+        0.0,
+        -0.6
+      ],
+      "mean_vx_vy_wz": [
+        -0.0,
+        -0.0,
+        -0.597854
+      ],
+      "displacement_xy_m": [
+        -0.0,
+        -0.0
+      ],
+      "heading_change_rad": -1.138607,
+      "brake_distance_m": 0.0,
+      "brake_settling_s": 0.112
+    }
+  ]
+}

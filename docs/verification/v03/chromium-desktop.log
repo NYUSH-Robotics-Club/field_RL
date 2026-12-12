@@ -1,0 +1,14 @@
+chromium 138.0.7204.23
+128 movement combinations, max error 5.261470670259172e-08
+move team 0.45
+move comfort 0.29
+move custom 0.45
+invalid module rejected
+lidar 21856 / 43200 点 · 10.41 s IMU · 9.81 m/s² · 0.00 rad/s
+desktop refresh 21856 / 43200 点 · 11.54 s · 6.4 Hz
+odin1-lite 21856 / 43200 点 · 14.04 s
+mid360 145 / 1080 点 · 14.21 s
+vision 384×256 · 标记 ID 42
+native png (3072, 2048)
+audit 1 of 2
+errors []

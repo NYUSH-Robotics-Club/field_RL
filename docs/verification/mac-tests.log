@@ -1,0 +1,27 @@
+test_camera_and_rotated_motion (test_cart.CartTest.test_camera_and_rotated_motion) ... ok
+test_keyboard_and_braking (test_cart.CartTest.test_keyboard_and_braking) ... ok
+test_long_running (test_cart.CartTest.test_long_running) ... ok
+test_multiple_drivers_and_contact (test_cart.CartTest.test_multiple_drivers_and_contact) ... ok
+test_no_teleport_or_air_drive (test_cart.CartTest.test_no_teleport_or_air_drive) ... ok
+test_ramp_ascent (test_cart.CartTest.test_ramp_ascent) ... ok
+test_reset_and_suspension (test_cart.CartTest.test_reset_and_suspension) ... ok
+test_default_and_invalid_profile_names (test_profiles.ProfileTest.test_default_and_invalid_profile_names) ... ok
+test_keyboard_combinations (test_profiles.ProfileTest.test_keyboard_combinations) ... ok
+test_mass_damping_and_response_change (test_profiles.ProfileTest.test_mass_damping_and_response_change) ... ok
+test_parameter_bounds_and_json_structure (test_profiles.ProfileTest.test_parameter_bounds_and_json_structure) ... ok
+test_lobby (test_session.NetworkTest.test_lobby) ... ok
+test_static_and_origin (test_session.NetworkTest.test_static_and_origin) ... ok
+test_input_expiry_and_disconnect (test_session.RoomTest.test_input_expiry_and_disconnect) ... ok
+test_replay_returns_live (test_session.RoomTest.test_replay_returns_live) ... ok
+test_round_end (test_session.RoomTest.test_round_end) ... ok
+test_scoring_neutral_and_contested (test_session.RoomTest.test_scoring_neutral_and_contested) ... ok
+test_asset_integrity (test_terrain.FieldTests.test_asset_integrity) ... ok
+test_league_spawns_and_outer_walls (test_terrain.FieldTests.test_league_spawns_and_outer_walls) ... ok
+test_uc_static_geometry (test_terrain.FieldTests.test_uc_static_geometry) ... ok
+test_ul1_diagonals (test_terrain.FieldTests.test_ul1_diagonals) ... ok
+test_ul3_multi_level (test_terrain.FieldTests.test_ul3_multi_level) ... ok
+
+----------------------------------------------------------------------
+Ran 22 tests in 6.173s
+
+OK

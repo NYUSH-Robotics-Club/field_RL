@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.glb binary
+*.wasm binary
+*.npz binary
+*.zip binary
+*.dylib binary
+*.so binary
+*.exe binary
+*.png binary
+*.jpg binary

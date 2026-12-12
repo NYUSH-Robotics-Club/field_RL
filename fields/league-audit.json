@@ -1,0 +1,150 @@
+{
+  "ul1": {
+    "sample_count": 250000,
+    "grid_mm": 10,
+    "p99_abs_mm": 0.0,
+    "max_abs_mm": 1.3e-05,
+    "over_2mm": 0,
+    "top_over_0.01mm": 0,
+    "top_over_0.01mm_by_cad_height": {},
+    "horizontal": {
+      "sample_count": 90000,
+      "grid_mm": 10,
+      "p99_abs_mm": 0.000725,
+      "max_abs_mm": 0.000972,
+      "over_2mm": 0,
+      "z_mm": [
+        13,
+        32,
+        72,
+        111,
+        166,
+        195,
+        205,
+        213,
+        229,
+        249,
+        252,
+        261,
+        269,
+        273,
+        310,
+        355,
+        390,
+        406
+      ]
+    }
+  },
+  "ul3": {
+    "sample_count": 960000,
+    "grid_mm": 10,
+    "p99_abs_mm": 0.4,
+    "max_abs_mm": 1.0,
+    "over_2mm": 0,
+    "top_over_0.01mm": 10779,
+    "top_over_0.01mm_by_cad_height": {
+      "2.0": 3060,
+      "11.0": 5839,
+      "201.6": 1880
+    },
+    "horizontal": {
+      "sample_count": 172380,
+      "grid_mm": 10,
+      "p99_abs_mm": 0.000477,
+      "max_abs_mm": 0.000999,
+      "over_2mm": 0,
+      "z_mm": [
+        13,
+        32,
+        72,
+        111,
+        166,
+        195,
+        205,
+        213,
+        229,
+        249,
+        252,
+        261,
+        269,
+        273,
+        310,
+        355,
+        390,
+        406
+      ]
+    },
+    "passage": {
+      "floor": {
+        "sample_count": 22400,
+        "grid_mm": 5,
+        "p99_abs_mm": 8e-06,
+        "max_abs_mm": 8e-06,
+        "over_2mm": 0
+      },
+      "underside": {
+        "sample_count": 22400,
+        "grid_mm": 5,
+        "p99_abs_mm": 0.0,
+        "max_abs_mm": 0.0,
+        "over_2mm": 0
+      },
+      "min_clearance_mm": 249.5,
+      "max_clearance_mm": 249.5
+    }
+  },
+  "ul3_relief": {
+    "sample_count": 960000,
+    "grid_mm": 10,
+    "p99_abs_mm": 7e-06,
+    "max_abs_mm": 1.1e-05,
+    "over_2mm": 0,
+    "top_over_0.01mm": 0,
+    "top_over_0.01mm_by_cad_height": {},
+    "horizontal": {
+      "sample_count": 172380,
+      "grid_mm": 10,
+      "p99_abs_mm": 0.000477,
+      "max_abs_mm": 0.000999,
+      "over_2mm": 0,
+      "z_mm": [
+        13,
+        32,
+        72,
+        111,
+        166,
+        195,
+        205,
+        213,
+        229,
+        249,
+        252,
+        261,
+        269,
+        273,
+        310,
+        355,
+        390,
+        406
+      ]
+    },
+    "passage": {
+      "floor": {
+        "sample_count": 22400,
+        "grid_mm": 5,
+        "p99_abs_mm": 8e-06,
+        "max_abs_mm": 8e-06,
+        "over_2mm": 0
+      },
+      "underside": {
+        "sample_count": 22400,
+        "grid_mm": 5,
+        "p99_abs_mm": 0.0,
+        "max_abs_mm": 0.0,
+        "over_2mm": 0
+      },
+      "min_clearance_mm": 249.5,
+      "max_clearance_mm": 249.5
+    }
+  }
+}

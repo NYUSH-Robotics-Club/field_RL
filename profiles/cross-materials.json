@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "scope": "mobility_chassis_mass",
+  "cad": {
+    "file": "车架.STEP",
+    "sha256": "8c7432ac210e50e00bfeefc2dbcafa69a7deffe05484d3007b35277103e0dc21",
+    "counts": "expanded_assembly_occurrences"
+  },
+  "materials": {
+    "aluminum": {
+      "density_kg_m3": 2700,
+      "reference": "Kaiser Aluminum 6061, 20 °C",
+      "density_basis": "manufacturer_nominal",
+      "cad_grade": "assumed",
+      "comparison_density_kg_m3": [2700, 2800],
+      "comparison_references": ["6061", "7075"],
+      "source_url": "https://online.kaiseraluminum.com/depot/PublicProductInformation/Document/1015/Kaiser_Aluminum_6061_Sheet_Coil_and_Plate.pdf#page=2",
+      "comparison_source_url": "https://online.kaiseraluminum.com/depot/PublicProductInformation/Document/1017/Kaiser_Aluminum_7075_Sheet_Coil_and_Plate.pdf#page=2"
+    },
+    "carbon_plate": {
+      "density_kg_m3": 1550,
+      "reference": "DragonPlate Uni Prepreg",
+      "density_basis": "manufacturer_nominal",
+      "cad_grade": "assumed",
+      "comparison_density_kg_m3": [1440, 1610],
+      "comparison_references": ["EconomyPlate", "Twill/Uni Prepreg"],
+      "source_url": "https://dragonplate.com/solid-carbon-fiber-sheets-plates"
+    }
+  },
+  "material_evidence": [
+    {"product": "轮组安装铝梁", "instances": 4, "material": "aluminum", "basis": "cad_name"},
+    {"product": "车底碳板", "instances": 1, "material": "carbon_plate", "basis": "cad_name"},
+    {"product": "主梁", "instances": 3, "material": "aluminum", "basis": "assumed"},
+    {"product": "短主梁", "instances": 2, "material": "aluminum", "basis": "assumed"}
+  ],
+  "motors": {
+    "M3508": {
+      "reference": "RoboMaster M3508 P19",
+      "mass_kg": 0.365,
+      "mass_basis": "manufacturer_nominal",
+      "mass_tolerance_kg": null,
+      "includes_standard_gearbox": true,
+      "cad_product": "新3508减速箱",
+      "cad_instances": 4,
+      "mapping": "stock_gearmotor_proxy_per_wheel",
+      "source_url": "https://www.robomaster.com/zh-CN/products/components/general/M3508"
+    },
+    "M2006": {
+      "reference": "RoboMaster M2006 P36",
+      "mass_kg": 0.090,
+      "mass_basis": "manufacturer_nominal",
+      "mass_tolerance_kg": null,
+      "includes_standard_gearbox": true,
+      "cad_product": "RoboMaster M2006 P36直流无刷减速电机",
+      "cad_instances": 1,
+      "mapping": "model_name_only_outside_wheel_groups",
+      "source_url": "https://www.robomaster.com/zh-CN/products/components/general/M2006"
+    }
+  },
+  "esc": {
+    "C620": {
+      "mass_kg": 0.035,
+      "mass_basis": "manufacturer_nominal",
+      "mass_tolerance_kg": null,
+      "cad_instances": null,
+      "source_url": "https://www.robomaster.com/zh-CN/products/components/general/M3508"
+    },
+    "C610": {
+      "mass_kg": 0.017,
+      "mass_basis": "manufacturer_nominal",
+      "mass_tolerance_kg": null,
+      "cad_instances": null,
+      "source_url": "https://www.robomaster.com/zh-CN/products/components/general/M2006"
+    }
+  },
+  "interpretation": {
+    "comparison_density_kg_m3": "所选两种商品材料等体积替换的计算情景，不能作为制造公差或统计置信区间。",
+    "mass_tolerance_kg": "null 表示引用的标称质量数据未给出质量公差。",
+    "cad_instances": "装配实例数仅供核对，null 表示数量未确认。是否纳入预算由底盘部件清单决定。",
+    "accounting": "同一装配实例在整件质量与实体体积估重之间二选一。整件减速电机已包含原配减速器，电调另计。"
+  }
+}

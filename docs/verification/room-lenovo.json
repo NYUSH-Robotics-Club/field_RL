@@ -1,0 +1,77 @@
+[
+  {
+    "field": "ul1",
+    "vehicles": 2,
+    "wall_s": 6.001,
+    "mean_hz": 499.9,
+    "packets_per_s": [
+      30.0,
+      30.0
+    ],
+    "last_clock_spread_s": 0.0,
+    "max_speed_per_vehicle": [
+      0.4449,
+      0.4449
+    ],
+    "errors": [],
+    "passed": true
+  },
+  {
+    "field": "ul3",
+    "vehicles": 6,
+    "wall_s": 6.004,
+    "mean_hz": 499.5,
+    "packets_per_s": [
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0
+    ],
+    "last_clock_spread_s": 0.0,
+    "max_speed_per_vehicle": [
+      0.4446,
+      0.4446,
+      0.4446,
+      0.4446,
+      0.4446,
+      0.4446
+    ],
+    "errors": [],
+    "passed": true
+  },
+  {
+    "field": "uc",
+    "vehicles": 10,
+    "wall_s": 6.009,
+    "mean_hz": 499.2,
+    "packets_per_s": [
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0
+    ],
+    "last_clock_spread_s": 0.0,
+    "max_speed_per_vehicle": [
+      0.4413,
+      0.445,
+      0.4447,
+      0.445,
+      0.445,
+      0.4413,
+      0.445,
+      0.445,
+      0.445,
+      0.4444
+    ],
+    "errors": [],
+    "passed": true
+  }
+]

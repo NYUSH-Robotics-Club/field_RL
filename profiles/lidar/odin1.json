@@ -1,0 +1,16 @@
+{
+  "name": "Odin1 · 车前深度",
+  "hfov": 120,
+  "vfov": 90,
+  "bottom_deg": -45,
+  "min_m": 0.2,
+  "max_m": 30,
+  "sigma_m": 0.03,
+  "hz": 15,
+  "width": 40,
+  "height": 30,
+  "native_grid": [240, 180],
+  "mount_m": [0.185, 0, 0.24],
+  "rpy_deg": [0, 0, 0],
+  "source": "https://manifoldtech.cn/products/odin1/"
+}

@@ -1,0 +1,41 @@
+#operatorBtn{color:#70e6ed;gap:5px;padding-inline:11px;border-right:1px solid var(--line);border-radius:0}
+#operatorBtn kbd{font-size:10px;padding:0 4px;min-width:16px;height:17px}
+body.operating #surface{inset:0;background:#000}
+body.operating header, body.operating #surface>:not(#track,#teamUI,#banner,#notice),body.operating:not(.teamLayer) #teamUI{display:none!important}
+body.operating #track{pointer-events:none}
+body.operating #teamUI{z-index:2}
+body.operating #notice{top:13%;z-index:5}
+#fieldList{width:330px}
+#fieldList .rule{font-size:12px}
+#fieldList small{max-width:170px;overflow:hidden;text-overflow:ellipsis}
+#controlsEntry{color:var(--accent)}
+#relief.active,#sourceMesh.active{border-color:var(--accent)}
+#vehicleDialog{width:465px;max-height:92dvh;overflow:auto}
+#vehicleDialog p{font-size:13px}
+#vehicleDialog .choices{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#vehicleDialog .choices button,#driveVehicle{background:#1e3144;border:1px solid var(--line);min-height:40px}
+#driveVehicle{width:100%;justify-content:space-between;color:var(--accent)}
+#driveVehicle span{max-width:215px;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+#vehicleDialog .choices button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+#vehicleDialog #vehicleFile{font-size:13px}
+#vehicleStats{padding:13px;line-height:1.8;background:#081422;border:1px solid var(--line);border-radius:8px;white-space:pre-line;font-size:13px;display:block;overflow-wrap:anywhere;margin:12px 0}
+#vehicleTitle{font-size:16px;font-weight:650;color:var(--accent);display:block}
+#vehicleStatus{color:#90dce0}
+#vehicleStatus.error{color:#ffb289}
+@media(max-width:1140px){#operatorBtn kbd{display:none}}
+#operatorHud .op-zones:empty{display:none}
+#operatorHud .op-zones{align-items:flex-start;gap:.12em;font-size:.82em;line-height:1.5}
+#operatorHud .op-zones span{white-space:pre;text-align:center;font-variant-numeric:tabular-nums}
+#fieldList{overflow:auto;max-height:calc(100dvh - 94px)}
+#fieldList .timing{display:flex;gap:6px}
+#fieldList .timing button{display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid var(--line);padding:.55em 0}
+#fieldList .timing button.active{border-color:var(--accent)}
+#operatorHud .op-wing strong{white-space:nowrap}
+#operatorHud .op-wing strong.long,.score strong.long{font-size:1.05em}
+#controllerTest{border-inline-start:2px solid #38868e;padding:0 0 0 12px;margin:12px 0}
+#controllerTest>div{display:flex;gap:8px}
+#controllerTest button{min-height:32px;border:1px solid var(--line);font-size:13px;padding:5px 12px}
+#controllerCheck{color:var(--accent);background:#12323c}
+#checkResult{display:block;color:var(--muted);font-size:12px;line-height:1.7;white-space:pre-line;margin-top:6px;font-variant-numeric:tabular-nums}
+#checkResult[data-status]{color:#ffbb90}
+#checkResult[data-status=passed]{color:#7fe2d3}

@@ -1,0 +1,673 @@
+{
+  "field": "ul3",
+  "relief": true,
+  "profile": "sample",
+  "platform": "Darwin",
+  "mujoco": "4.1.0",
+  "timestep_s": 0.002,
+  "steps": 25000,
+  "team_order": [
+    "red",
+    "blue"
+  ],
+  "passed": true,
+  "center": [
+    {
+      "time_s": 0,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -4.75,
+            2.55
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            4.75,
+            -2.55
+          ],
+          "speed_mps": 0.0
+        }
+      ],
+      "active": [],
+      "owner": null,
+      "progress": [
+        0,
+        0
+      ],
+      "scores": [
+        600,
+        600
+      ]
+    },
+    {
+      "time_s": 8,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -2.49815,
+            -1.88417
+          ],
+          "speed_mps": 0.8947
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            4.75,
+            -2.55
+          ],
+          "speed_mps": 0.0
+        }
+      ],
+      "active": [],
+      "owner": null,
+      "progress": [
+        0,
+        0
+      ],
+      "scores": [
+        600,
+        600
+      ]
+    },
+    {
+      "time_s": 11,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.69442,
+            -1.21235
+          ],
+          "speed_mps": 0.8662
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            4.75049,
+            -1.03674
+          ],
+          "speed_mps": 0.8947
+        }
+      ],
+      "active": [
+        "red"
+      ],
+      "owner": null,
+      "progress": [
+        1,
+        0
+      ],
+      "scores": [
+        600,
+        600
+      ]
+    },
+    {
+      "time_s": 15,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.69961,
+            -0.01943
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            4.28612,
+            1.88793
+          ],
+          "speed_mps": 0.8842
+        }
+      ],
+      "active": [
+        "red"
+      ],
+      "owner": "red",
+      "progress": [
+        5,
+        0
+      ],
+      "scores": [
+        600,
+        600
+      ]
+    },
+    {
+      "time_s": 16,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.69961,
+            -0.01943
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            3.39288,
+            1.88626
+          ],
+          "speed_mps": 0.8947
+        }
+      ],
+      "active": [
+        "red"
+      ],
+      "owner": "red",
+      "progress": [
+        5,
+        0
+      ],
+      "scores": [
+        600,
+        599
+      ]
+    },
+    {
+      "time_s": 17,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.69961,
+            -0.01943
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            2.49815,
+            1.88417
+          ],
+          "speed_mps": 0.8947
+        }
+      ],
+      "active": [
+        "red"
+      ],
+      "owner": "red",
+      "progress": [
+        5,
+        0
+      ],
+      "scores": [
+        600,
+        598
+      ]
+    },
+    {
+      "time_s": 20,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.69961,
+            -0.01943
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            0.69442,
+            1.21235
+          ],
+          "speed_mps": 0.8662
+        }
+      ],
+      "active": [
+        "red",
+        "blue"
+      ],
+      "owner": "red",
+      "progress": [
+        5,
+        0
+      ],
+      "scores": [
+        600,
+        595
+      ]
+    },
+    {
+      "time_s": 23,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.69961,
+            -0.01943
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            0.69931,
+            0.02008
+          ],
+          "speed_mps": 0.0
+        }
+      ],
+      "active": [
+        "red",
+        "blue"
+      ],
+      "owner": "red",
+      "progress": [
+        5,
+        0
+      ],
+      "scores": [
+        600,
+        592
+      ]
+    },
+    {
+      "time_s": 28,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.6998,
+            -1.17714
+          ],
+          "speed_mps": 0.8947
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            0.69931,
+            0.02008
+          ],
+          "speed_mps": 0.0
+        }
+      ],
+      "active": [
+        "red",
+        "blue"
+      ],
+      "owner": "red",
+      "progress": [
+        5,
+        0
+      ],
+      "scores": [
+        600,
+        587
+      ]
+    },
+    {
+      "time_s": 29,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.7,
+            -2.0565
+          ],
+          "speed_mps": 0.8908
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            0.69931,
+            0.02008
+          ],
+          "speed_mps": 0.0
+        }
+      ],
+      "active": [
+        "red",
+        "blue"
+      ],
+      "owner": "red",
+      "progress": [
+        5,
+        0
+      ],
+      "scores": [
+        600,
+        586
+      ]
+    },
+    {
+      "time_s": 30,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.70001,
+            -2.38014
+          ],
+          "speed_mps": 0.0006
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            0.69931,
+            0.02008
+          ],
+          "speed_mps": 0.0
+        }
+      ],
+      "active": [
+        "red",
+        "blue"
+      ],
+      "owner": "red",
+      "progress": [
+        5,
+        0
+      ],
+      "scores": [
+        600,
+        585
+      ]
+    },
+    {
+      "time_s": 31,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.70001,
+            -2.3802
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            0.69931,
+            0.02008
+          ],
+          "speed_mps": 0.0
+        }
+      ],
+      "active": [
+        "blue"
+      ],
+      "owner": "red",
+      "progress": [
+        4,
+        0
+      ],
+      "scores": [
+        600,
+        584
+      ]
+    },
+    {
+      "time_s": 35,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.70001,
+            -2.3802
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            0.69931,
+            0.02008
+          ],
+          "speed_mps": 0.0
+        }
+      ],
+      "active": [
+        "blue"
+      ],
+      "owner": null,
+      "progress": [
+        0,
+        0
+      ],
+      "scores": [
+        600,
+        580
+      ]
+    },
+    {
+      "time_s": 36,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.70001,
+            -2.3802
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            0.69931,
+            0.02008
+          ],
+          "speed_mps": 0.0
+        }
+      ],
+      "active": [
+        "blue"
+      ],
+      "owner": null,
+      "progress": [
+        0,
+        1
+      ],
+      "scores": [
+        600,
+        580
+      ]
+    },
+    {
+      "time_s": 40,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.70001,
+            -2.3802
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            0.69931,
+            0.02008
+          ],
+          "speed_mps": 0.0
+        }
+      ],
+      "active": [
+        "blue"
+      ],
+      "owner": "blue",
+      "progress": [
+        0,
+        5
+      ],
+      "scores": [
+        600,
+        580
+      ]
+    },
+    {
+      "time_s": 41,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.70001,
+            -2.3802
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            0.69931,
+            0.02008
+          ],
+          "speed_mps": 0.0
+        }
+      ],
+      "active": [
+        "blue"
+      ],
+      "owner": "blue",
+      "progress": [
+        0,
+        5
+      ],
+      "scores": [
+        599,
+        580
+      ]
+    },
+    {
+      "time_s": 44,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.70001,
+            -2.3802
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            0.69941,
+            1.87911
+          ],
+          "speed_mps": 0.8798
+        }
+      ],
+      "active": [
+        "blue"
+      ],
+      "owner": "blue",
+      "progress": [
+        0,
+        5
+      ],
+      "scores": [
+        596,
+        580
+      ]
+    },
+    {
+      "time_s": 45,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.70001,
+            -2.3802
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            0.69998,
+            2.38045
+          ],
+          "speed_mps": 0.0048
+        }
+      ],
+      "active": [
+        "blue"
+      ],
+      "owner": "blue",
+      "progress": [
+        0,
+        5
+      ],
+      "scores": [
+        595,
+        580
+      ]
+    },
+    {
+      "time_s": 46,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.70001,
+            -2.3802
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            0.69998,
+            2.38092
+          ],
+          "speed_mps": 0.0
+        }
+      ],
+      "active": [],
+      "owner": "blue",
+      "progress": [
+        0,
+        4
+      ],
+      "scores": [
+        594,
+        580
+      ]
+    },
+    {
+      "time_s": 50,
+      "vehicles": [
+        {
+          "seat": 0,
+          "xy_m": [
+            -0.70001,
+            -2.3802
+          ],
+          "speed_mps": 0.0
+        },
+        {
+          "seat": 3,
+          "xy_m": [
+            0.69998,
+            2.38092
+          ],
+          "speed_mps": 0.0
+        }
+      ],
+      "active": [],
+      "owner": null,
+      "progress": [
+        0,
+        0
+      ],
+      "scores": [
+        590,
+        580
+      ]
+    }
+  ]
+}

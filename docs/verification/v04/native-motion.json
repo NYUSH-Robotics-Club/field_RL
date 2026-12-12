@@ -1,0 +1,170 @@
+{
+  "build": {
+    "compiler": "Apple clang version 14.0.3 (clang-1403.0.22.14.1)",
+    "flags": [
+      "-O1",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-fno-omit-frame-pointer",
+      "-fsanitize=address,undefined",
+      "-fno-sanitize-recover=all"
+    ],
+    "sha256": {
+      "adapters/chassis/omni_chassis_strategy.c": "db53c65ea547c8bb745d3bf354addea5292cc9f39ae4b7cfa28de1892164a493",
+      "adapters/chassis/mecanum_chassis_strategy.c": "fcaa7bb1a8e1a0a0d4b780c30b7f08bed4d9f50ee902bc215295d6c622fa5d48",
+      "adapters/chassis/swerve_chassis_strategy.c": "1364901468bf45c0d63b75d84de0e8fdb20a29a344bb7a809ad444be7374df58",
+      "core/chassis/chassis_strategy.h": "3f9917427eded168776667f103f9e9f6c2ea4c3cc0042e91a61142a01346e1a7",
+      "core/common/robot_status.h": "a90d17a53fdf39a308f6337de27e579596c8aa6090e69ff3e7ccda7a8a52793c",
+      "config/config_types.h": "a12d20324b4a8bd64ec2984ffc8e3138695a8dfbb68e9f918ae3c56074e7dd4d",
+      "tests/host/test_chassis_strategies.c": "173dc6973572a570091935a1aed99e7eb8b02113c0043118c4a3114925c35518"
+    },
+    "host_tests": "passed",
+    "sanitizer": "ASan + UBSan"
+  },
+  "omni": {
+    "valid_cases": 379,
+    "invalid_rejected": 3,
+    "max_error_rpm": 1.8584670002042003e-05,
+    "tolerance_rpm": 0.0001,
+    "ul3": {
+      "forward": {
+        "command": [
+          0.45,
+          0.0,
+          0.0
+        ],
+        "measured": [
+          0.446835,
+          -0.0,
+          -0.0
+        ],
+        "after_brake": [
+          0.000138,
+          -0.0,
+          0.0
+        ],
+        "passed": true
+      },
+      "left": {
+        "command": [
+          0.0,
+          0.225,
+          0.0
+        ],
+        "measured": [
+          0.0,
+          0.223535,
+          -0.0
+        ],
+        "after_brake": [
+          -0.0,
+          3.2e-05,
+          -0.0
+        ],
+        "passed": true
+      },
+      "rotation": {
+        "command": [
+          0.0,
+          0.0,
+          0.6
+        ],
+        "measured": [
+          0.0,
+          -0.0,
+          0.597835
+        ],
+        "after_brake": [
+          0.0,
+          -0.0,
+          2.3e-05
+        ],
+        "passed": true
+      },
+      "limited": {
+        "command": [
+          0.725671,
+          0.0,
+          0.0
+        ],
+        "measured": [
+          0.726259,
+          0.0,
+          -0.0
+        ],
+        "after_brake": [
+          -0.005658,
+          -0.0,
+          -0.0
+        ],
+        "passed": true
+      }
+    },
+    "passed": true
+  },
+  "mecanum": {
+    "probes": 4,
+    "findings": [
+      {
+        "id": "mecanum_cap",
+        "source": "adapters/chassis/mecanum_chassis_strategy.c:17-27",
+        "kind": "contract",
+        "contract": "core/chassis/chassis_strategy.h:26,31",
+        "input": [
+          0.6,
+          0.8,
+          1.0
+        ],
+        "cap": 100.0,
+        "observed": [
+          40.0,
+          20.0,
+          -60.0,
+          120.0
+        ]
+      },
+      {
+        "id": "mecanum_nonfinite",
+        "source": "adapters/chassis/mecanum_chassis_strategy.c:11-27",
+        "kind": "input_validation",
+        "input": [
+          "NaN",
+          0,
+          0
+        ],
+        "cap": 100.0,
+        "status": 0,
+        "nonfinite_count": 4
+      },
+      {
+        "id": "mecanum_stale_buffer",
+        "source": "adapters/chassis/mecanum_chassis_strategy.c:11-14",
+        "kind": "caller_dependency",
+        "first": [
+          1,
+          0,
+          0,
+          100
+        ],
+        "second": [
+          0,
+          0,
+          0,
+          -1
+        ],
+        "status": -1,
+        "drive_count": 4,
+        "observed": [
+          50.0,
+          50.0,
+          50.0,
+          50.0
+        ]
+      }
+    ]
+  },
+  "swerve": "upstream UNSUPPORTED stub checked only",
+  "passed": false
+}

@@ -1,0 +1,65 @@
+#crossDrive {
+  position:absolute;
+  bottom:calc(100% + 9px);
+  left:-1px;
+  width:max-content;
+  display:grid;
+  justify-items:start;
+  gap:6px;
+  font-size:12px;
+}
+#crossToggle,#crossPanel {
+  background:#0c1523f2;
+  border:1px solid var(--line);
+  border-radius:6px;
+  box-shadow:0 5px 20px #03091525;
+}
+#crossToggle {
+  pointer-events:auto;
+  gap:6px;
+  padding:0 9px;
+  min-height:32px;
+  font-weight:600;
+}
+#crossToggle:hover,#crossToggle[aria-expanded=true] {background:#162e3c;border-color:#67e8f187}
+#crossToggle svg:first-child {color:var(--accent);width:16px}
+#crossToggle svg:last-child {width:13px;color:var(--muted)}
+#crossToggle[aria-expanded=false] svg:last-child {transform:rotate(180deg)}
+#crossToggle kbd {margin:0;font-size:10px;min-width:16px;padding:0 3px;line-height:14px}
+#crossPanel {
+  width:min(298px,calc(100vw - var(--gap) * 2));
+  padding:10px 12px 6px;
+  font-variant-numeric:tabular-nums;
+}
+#crossPanel .cross-head {display:flex;align-items:center;gap:9px;line-height:18px;padding-bottom:8px}
+#crossMass,#crossLimit {font-size:11px;color:var(--muted)}
+#crossLimit {margin-left:auto}
+#crossLimit.limited {color:#ffc170;font-weight:650}
+#crossPanel table {border-collapse:collapse;width:100%;table-layout:fixed;font-size:12px}
+#crossPanel th,#crossPanel td {border-top:1px solid var(--line);padding:6px 0;text-align:right;white-space:nowrap}
+#crossPanel th {font-weight:550;font-size:11px}
+#crossPanel th:first-child {text-align:left}
+#crossPanel thead,#crossPanel small {color:var(--muted);font-weight:450}
+#crossPanel small {font-size:10px}
+#crossPanel thead small {display:block;margin-top:1px}
+#crossPanel [data-metric=rates] {color:var(--accent);font-weight:650}
+#telemetry:has(#crossDrive:not([hidden])) .tele-head {gap:5px;white-space:nowrap}
+#telemetry:has(#crossDrive:not([hidden])) #carTag {min-width:0;overflow:hidden;text-overflow:ellipsis}
+#telemetry:has(#crossDrive:not([hidden])) #carMode {flex-shrink:0}
+@media(max-width:840px),(max-height:540px) {
+  #crossPanel {width:min(280px,calc(100vw - var(--gap) * 2));padding:7px 9px 4px}
+  #crossPanel .cross-head {padding-bottom:6px}
+  #crossPanel th,#crossPanel td {padding:4px 0}
+  #crossToggle {min-height:29px}
+}
+@media(max-width:700px) {
+  #telemetry:has(#crossDrive:not([hidden])) {width:min(200px,calc(100vw - 170px))}
+}
+@media(max-height:460px) {
+  #crossPanel th,#crossPanel td {padding-block:2px}
+  #crossPanel thead small {display:inline;margin-left:2px}
+}
+/* Keep the selected car unobstructed when two Mac clients are tiled. */
+@media (max-width:920px) and (min-height:620px) {
+  #crossPanel {position:fixed;left:var(--gap);top:clamp(148px,24vh,214px)}
+}

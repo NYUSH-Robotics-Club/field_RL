@@ -1,0 +1,249 @@
+"""RM Sim practice room. Run from the repository root."""
+import argparse
+import asyncio
+import contextlib
+import ipaddress
+import json
+import logging
+from pathlib import Path
+import queue
+import secrets
+import socket
+import threading
+import time
+from urllib.parse import urlsplit
+import webbrowser
+
+from aiohttp import web, WSMsgType
+from arena.session import Room, VERSION
+from arena.world import FIELDS
+from arena.cross import ROOM_PROFILES as PROFILES
+from arena.feeds import Feeds
+
+ROOT = Path(__file__).resolve().parent
+LOG = logging.getLogger("rm-sim")
+ALLOWED = {"profile", "input", "seat", "field", "pause", "reset", "record", "replay", "seek", "timing", "practiceBall", "vehicle", "relief", "ping"}
+
+
+def application(room, key="", open_url=None, peer=None):
+    """Build an app without exposing user data, source or host files."""
+    clients = {}
+    feeds = Feeds(room)
+    engine = threading.Thread(target=room.run, daemon=True, name="physics")
+
+    @web.middleware
+    async def check(request, handler):
+        if peer is not None and request.remote not in ("127.0.0.1", "::1", str(peer)):
+            raise web.HTTPForbidden()
+        # The default server is loopback-only. Reject arbitrary hostnames and
+        # cross-site WebSockets; an optional room key is needed in LAN mode.
+        try:
+            hostname = request.url.host
+            if hostname != "localhost":
+                addr = ipaddress.ip_address(hostname)
+                if not key and not addr.is_loopback and not (peer and addr.is_private):
+                    raise web.HTTPForbidden()
+        except (ValueError, TypeError):
+            raise web.HTTPForbidden()
+        origin = request.headers.get("Origin")
+        if origin and urlsplit(origin).netloc.lower() != request.host.lower():
+            raise web.HTTPForbidden()
+        if (request.path in ('/ws', '/render') or request.path.startswith(('/api/','/local-models/'))) and key and not secrets.compare_digest(
+                request.query.get('key','').encode(), key.encode()):
+            raise web.HTTPForbidden(text="Room key required")
+        response = await handler(request)
+        if not response.prepared:
+            response.headers.setdefault('Cache-Control', 'no-cache')
+            response.headers['X-Content-Type-Options'] = 'nosniff'
+            response.headers['Referrer-Policy'] = 'no-referrer'
+            response.headers['X-Frame-Options'] = 'DENY'
+        return response
+
+    app = web.Application(middlewares=[check])
+
+    async def hello(uid):
+        ws = clients[uid]
+        await ws.send_json(dict(type='hello', id=uid, version=VERSION, admin=next(iter(clients)) == uid))
+
+    async def ws_connect(request):
+        if len(clients) >= 32:
+            raise web.HTTPServiceUnavailable(text="Room full")
+        ws = web.WebSocketResponse(max_msg_size=2048, heartbeat=10, compress=False)
+        await ws.prepare(request)
+        uid = secrets.token_hex(5)
+        clients[uid] = ws
+        room.queue.put_nowait((uid,dict(type='_join'),time.monotonic()))
+        try:
+            await hello(uid)
+            await ws.send_str(room.packet)
+            start, seen = time.monotonic(), 0
+            async for msg in ws:
+                if msg.type != WSMsgType.TEXT:
+                    break
+                now = time.monotonic()
+                if now-start >= 1:
+                    start, seen = now, 0
+                seen += 1
+                if seen > 160:
+                    continue
+                try:
+                    payload = json.loads(msg.data)
+                    if not isinstance(payload, dict) or payload.get('type') not in ALLOWED:
+                        raise ValueError()
+                    if payload['type']=='ping':
+                        if type(payload.get('nonce')) is int:
+                            await ws.send_json(dict(type='pong', nonce=payload['nonce']))
+                        continue
+                    if room.queue.qsize() < 3900:
+                        room.queue.put_nowait((uid, payload, now))
+                except (TypeError, ValueError, RecursionError, queue.Full):
+                    await ws.send_json({"type":"error", "message":"请求无效"})
+        except (ConnectionError, RuntimeError):
+            pass
+        finally:
+            was_host = uid == next(iter(clients), None)
+            clients.pop(uid, None)
+            room.queue.put_nowait((uid,dict(type='_quit'),time.monotonic()))
+            if clients and was_host:
+                with contextlib.suppress(ConnectionError, RuntimeError):
+                    await hello(next(iter(clients)))
+        return ws
+
+    async def status(request):
+        p = json.loads(room.packet)
+        ok = engine.is_alive() and p["ready"] and not p["error"]
+        return web.json_response(dict(ok=ok, version=VERSION, field=p["field"], profile=p["profile"], loading=p["loading"],
+                                      clients=len(clients), cars=len(p["cars"]), chassis=p.get("chassis"), hz=p["hz"],
+                                      free=p["free"],duration=p["duration"],t=p["t"], mode=p["mode"], error=p["error"]),status=200 if ok else 503)
+
+    async def replay(request):
+        rec = room.archive
+        if not rec:
+            raise web.HTTPNotFound(text="No recorded session")
+        filename = "RM-Sim-" + rec["field"] + ".json"
+        blob = await asyncio.to_thread(json.dumps, rec, separators=(',',':'), allow_nan=False)
+        return web.Response(text=blob,content_type="application/json",
+                            headers={"Content-Disposition": 'attachment; filename="' + filename + '"'})
+
+    async def file(request):
+        name = request.match_info.get('name') or 'index.html'
+        if name == 'local-models/cross.glb':
+            path = ROOT / name
+        elif name in ('profiles/import-example.json','profiles/demo.rmcar.json',
+                    'profiles/ethercat.rmcar.json','profiles/cboard.rmcar.json'):
+            path = ROOT / name
+        elif name.startswith("fields/"):
+            if name not in {f"fields/{field}.glb" for field in (*FIELDS,"uc-lite","uc-source")}:
+                raise web.HTTPNotFound()
+            path = ROOT / name
+        else:
+            if name not in ('index.html','match.js','app.js','arena.js','style.css','team-ui.js','operator.js','operator.css','cockpit.css','vehicles.js',
+                          'lab.js','lab.css','cross.js','cross.css','cabin.js','comparison.js','drive-worker.js','camera.js','vendor/aruco/aruco.js','vendor/aruco/LICENSE.txt',
+                          'team.wasm','comfort.wasm',
+                          'vendor/three.module.js','vendor/three.core.js',
+                          'vendor/GLTFLoader.js','vendor/BufferGeometryUtils.js','vendor/LICENSE'):
+                raise web.HTTPNotFound()
+            path = ROOT / 'web' / name
+        if not path.is_file():
+            raise web.HTTPNotFound()
+        response = web.FileResponse(path)
+        if path.suffix == '.glb':
+            response.content_type = 'model/gltf-binary'
+        elif path.suffix == '.wasm':
+            response.content_type = 'application/wasm'
+        elif path.suffix == '.js':
+            response.content_type = 'text/javascript'
+        return response
+
+    async def send(ws, message):
+        try:
+            await asyncio.wait_for(ws.send_str(message), timeout=.25)
+        except (ConnectionError, RuntimeError, TimeoutError):
+            await ws.close()
+
+    async def send_updates():
+        last = None
+        while True:
+            if not engine.is_alive():
+                LOG.error("Physics worker stopped")
+                for ws in list(clients.values()):
+                    await ws.close(code=1011)
+                return
+            packet = room.packet
+            if packet != last:
+                last = packet
+                if clients:
+                    await asyncio.gather(*(send(ws, packet) for ws in list(clients.values())))
+            while not room.notices.empty():
+                notice = json.dumps({'type':'notice','message':room.notices.get_nowait()},ensure_ascii=False)
+                await asyncio.gather(*(send(ws, notice) for ws in list(clients.values())))
+            while not room.errors.empty():
+                target, message = room.errors.get_nowait()
+                notice = json.dumps({'type':'error','message':message},ensure_ascii=False)
+                for uid,ws in list(clients.items()):
+                    if target in (uid,None):
+                        await send(ws, notice)
+            await asyncio.sleep(.009 if clients else .05)
+
+    async def lifecycle(app):
+        engine.start()
+        job = asyncio.create_task(send_updates())
+        if open_url:
+            asyncio.get_running_loop().call_later(1.2, webbrowser.open, open_url)
+        yield
+        room.stop.set()
+        job.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await job
+        await asyncio.to_thread(engine.join, 4)
+
+    async def close(app):
+        for ws in list(clients.values()) + list(feeds.readers):
+            await ws.close(code=1001)
+
+    app.cleanup_ctx.append(lifecycle)
+    app.on_shutdown.append(close)
+    app.router.add_get('/api/lidar', feeds.scan)
+    app.router.add_get('/api/depth', feeds.scan)
+    app.router.add_get('/api/profiles', feeds.profiles)
+    app.router.add_get('/render', feeds.render)
+    app.router.add_get('/ws', ws_connect)
+    app.router.add_get('/api/status', status)
+    app.router.add_get('/api/replay', replay)
+    app.router.add_get('/{name:.*}', file)
+    return app
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('--port', type=int, default=8765)
+    cli.add_argument('--profile', choices=PROFILES, default='cross' if 'cross' in PROFILES else 'sample')
+    cli.add_argument('--field', choices=FIELDS, default="ul3")
+    group = cli.add_mutually_exclusive_group()
+    group.add_argument('--peer', type=ipaddress.IPv4Address, help='Allow just one additional private LAN address')
+    group.add_argument('--lan', action='store_true', help="Enable room on local network with a temporary join key")
+    cli.add_argument('--open',action='store_true', help="Open local client")
+    cli.add_argument('--recordings',type=Path,default=ROOT/'recordings')
+    args = cli.parse_args()
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
+    key = secrets.token_urlsafe(20) if args.lan else ''
+    suffix = '/#key=' + key if key else '/'
+    if args.peer and not args.peer.is_private:
+        cli.error('Expected a private peer address')
+    host = '0.0.0.0' if (args.lan or args.peer) else "127.0.0.1"
+    url = f'http://127.0.0.1:{args.port}'+suffix
+    print('RM SIM', VERSION, url, flush=True)
+    if args.lan:
+        try:
+            addresses = socket.gethostbyname_ex(socket.gethostname())[2]
+        except OSError:
+            addresses = []
+        for a in [v for v in addresses if not v.startswith('127.')] or ['<LAN-IP>']:
+            print(f'LAN  http://{a}:{args.port}'+suffix, flush=True)
+    room = Room(args.field, args.recordings, profile=args.profile)
+    web.run_app(application(room,key,url if args.open else None,args.peer),host=host,
+                port=args.port,access_log=None, print=None, shutdown_timeout=2)
+
+
+if __name__ == '__main__':
+    main()

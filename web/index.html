@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1018">
+<title>RM SIM · 驾驶训练</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%230d1420'/%3E%3Cpath d='M3 30L16 10h8L11 30zm13 0L29 10h8L24 30z' fill='%2356e4f1'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/lab.css">
+<link rel="stylesheet" href="/operator.css">
+<link rel="stylesheet" href="/cockpit.css">
+<link rel="stylesheet" href="/cross.css">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
+</head>
+<body>
+<svg style="position:absolute;width:0;height:0" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+ <symbol id="map" viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16"/></symbol>
+ <symbol id="down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+ <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></symbol>
+ <symbol id="play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></symbol>
+ <symbol id="refresh" viewBox="0 0 24 24"><path d="M3 9a9 9 0 1 1 2 9M3 4v6h6"/></symbol>
+ <symbol id="rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4" stroke="none" fill="currentColor"/></symbol>
+ <symbol id="film" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 9v6l5-3z" fill="currentColor"/></symbol>
+ <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 1c0 2-3 2-3 4m0 3v.2"/></symbol>
+ <symbol id="full" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5"/></symbol>
+ <symbol id="seat" viewBox="0 0 24 24"><path d="M5 3h2l2 11h9a2 2 0 0 1 0 4H8l-3-1L3 5q0-2 2-2zM8 18v3m9-3v3"/></symbol>
+ <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12q10-15 20 0-10 15-20 0z"/><circle cx="12" cy="12" r="3"/></symbol>
+ <symbol id="cam" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/></symbol>
+ <symbol id="bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7z" fill="currentColor" stroke="none"/></symbol>
+ <symbol id="dl" viewBox="0 0 24 24"><path d="M4 15v5h16v-5M12 3v12m-5-5 5 5 5-5"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+ <symbol id="sensor" viewBox="0 0 24 24"><path d="M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4M4 12h16"/><circle cx="12" cy="12" r="5"/></symbol>
+ <symbol id="program" viewBox="0 0 24 24"><path d="M7 7l-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/></symbol>
+</svg>
+<main id="surface">
+  <div id="track"></div>
+  <div class="shade"></div>
+  <div class="scoreboard">
+    <div class="score red"><span>红方</span><strong id="red">—</strong></div>
+    <div class="time"><b id="clock">--:--</b><span id="phase">准备中</span></div>
+    <div class="score blue"><strong id="blue">—</strong><span>蓝方</span></div>
+  </div>
+  <div id="telemetry" class="slab">
+    <div class="tele-head"><span id="carTag">观战</span><span id="carMode">待命</span></div>
+    <div class="reading"><div><b id="speed">0.00</b><small>m/s</small></div><div class="yaw"><span>角速度</span><div><strong id="yaw">0.00</strong> rad/s</div></div></div>
+    <div class="output"><svg><use href="#bolt"/></svg><span>驱动输出</span><div class="meter"><div id="power"></div></div><span id="pct">0%</span></div>
+  </div>
+  <div id="radar" class="slab"><div class="map-caption"><strong id="scoreMetric">场地概览</strong><span id="count"></span></div><canvas id="mini" width="480" height="300"></canvas></div>
+  <div id="views" role="group" aria-label="相机视角"><button id="operatorBtn" title="选手端视角 (O)">操作手 <kbd>O</kbd></button><button data-camera="1">车载</button><button class="selected" data-camera="0">跟随</button><button data-camera="2">全场</button></div>
+  <div id="stateLine"><span id="host"></span><span id="rate"></span><span id="fps"></span></div>
+  <div id="notice" role="status"></div>
+  <div id="stop" hidden>已暂停</div>
+  <div id="banner"><div id="bar"></div><strong id="loading">正在连接训练服务器</strong><small id="detail">正在初始化图形环境</small></div>
+  <div id="keys">
+    <span><kbd data-code="KeyW">W</kbd><kbd data-code="KeyA">A</kbd><kbd data-code="KeyS">S</kbd><kbd data-code="KeyD">D</kbd>移动</span>
+    <span><kbd data-code="KeyQ">Q</kbd><kbd data-code="KeyE">E</kbd>转向</span>
+    <span><kbd data-code="ShiftLeft">Shift</kbd>加速</span>
+    <span><kbd data-code="Space">空格</kbd>刹车</span>
+    <span><kbd>V</kbd>视角</span>
+  </div>
+  <div id="timeline" hidden>
+    <button id="resume" aria-label="播放或暂停"><svg><use href="#play"/></svg></button>
+    <span id="elapsed"></span><input type="range" min="0" max="1" step="0.03" value="0" id="seek" aria-label="回放进度"><span id="length"></span>
+    <a href="/api/replay" download="rm-sim-replay.json" title="下载录像数据" id="download"><svg><use href="#dl"/></svg></a>
+    <button id="exit">退出回放</button>
+  </div>
+  <div id="touch" hidden>
+    <section><button data-code="KeyW">↑</button><button data-code="KeyA">←</button><button data-code="KeyS">↓</button><button data-code="KeyD">→</button></section>
+    <section><button data-code="KeyQ">↶</button><button data-code="Space">刹车</button><button data-code="KeyE">↷</button></section>
+  </div>
+</main>
+<header>
+  <div class="brand"><svg viewBox="0 0 36 28" fill="currentColor"><path d="M0 25 13 3h8L8 25zm12 0L25 3h8L20 25zm12 0 5-9 5 9z"/></svg><strong>RM<span>SIM</span></strong></div>
+  <div class="divider"></div>
+  <button id="field" aria-expanded="false" aria-controls="fieldList"><svg><use href="#map"/></svg><span id="fieldName">选择场地</span><svg class="arrow"><use href="#down"/></svg></button>
+  <button id="seatBtn" aria-expanded="false" aria-controls="seats"><svg><use href="#seat"/></svg><span id="seatLabel">选择车辆</span><svg class="arrow"><use href="#down"/></svg></button>
+  <div class="spacer"></div>
+  <div id="conn"><i></i><span>连接中</span></div>
+  <div class="divider"></div>
+  <button type="button" id="sensorsBtn" class="tool" title="传感器"><svg><use href="#sensor"/></svg><span>传感器</span></button>
+  <button type="button" id="programBtn" class="tool" title="控制程序"><svg><use href="#program"/></svg><span>控制程序</span></button>
+  <button id="pauseBtn" title="暂停或继续 (P)"><svg><use href="#pause"/></svg><span>暂停</span></button>
+  <button id="resetBtn" title="重置场地"><svg><use href="#refresh"/></svg><span>重置</span></button>
+  <button id="record" title="开始或结束录制 (R)"><svg><use href="#rec"/></svg><span>录制</span></button>
+  <button id="replay" title="观看最近一次录制"><svg><use href="#film"/></svg><span>回放</span></button>
+  <div class="divider"></div>
+  <button id="helpBtn" title="操作指南 (?)" aria-label="操作指南"><svg><use href="#help"/></svg></button>
+  <button id="fullscreen" title="切换全屏 (F)" aria-label="切换全屏"><svg><use href="#full"/></svg></button>
+</header>
+<section class="menu" id="fieldList" hidden>
+  <div class="timing">
+    <button data-timing="match">正赛计时<small id="regulation">5 分钟</small></button>
+    <button data-timing="free">自由训练<small>不限时</small></button>
+  </div>
+  <button id="practiceBall" hidden>荧光运动球碰撞实验 <small id="ballState">关闭</small></button>
+  <h2>训练场地</h2>
+  <button data-field="ul3">RMUL 2027 · 3V3 <small>12 × 8 m</small></button>
+  <button data-field="ul1">RMUL 2027 · 1V1 <small>5 × 5 m</small></button>
+  <button data-field="uc">RMUC 2027 <small>参考场地</small></button>
+  <button id="relief" hidden>地垫浮雕接触 <small id="reliefLabel">关闭</small></button>
+  <button id="sourceMesh" hidden>UC 原始显示网格 <small id="sourceLabel">关闭</small></button>
+  <h2 class="rule">本席车辆</h2>
+  <button id="controlsEntry">导入运动定义 <small id="vehicleName">标准样车</small></button>
+  <h2 class="rule">全场车型</h2>
+  <button data-profile="cross" hidden>过洞步兵 <small>四轮独立驱动</small></button>
+  <button data-profile="sample">标准样车 <small>STANDARD</small></button>
+  <button data-profile="heavy">重载样车 <small>HEAVY</small></button>
+  <p id="fieldNote">切换场地或车型将重置本局进度和驾驶席。</p>
+</section>
+<section class="menu" id="seats" hidden>
+  <h2>选择驾驶席</h2>
+  <div id="cars"></div>
+  <button id="spectate"><svg><use href="#eye"/></svg>离席观战</button>
+  <p id="seatNote">空闲席位可直接驾驶。点击眼睛图标可观战指定车辆。</p>
+</section>
+<dialog id="guide">
+  <div><h2>操作指南</h2><button aria-label="关闭" data-close><svg><use href="#close"/></svg></button></div>
+  <dl>
+   <dt>导入车辆</dt><dd>K 打开本席车辆，选择运动定义或 C/C++ 组合包。组合包可以先离线自检，再应用到本席。</dd>
+   <dt>操作手</dt><dd>O 进入或离开固定车载视角，Esc 返回。U 叠加队内状态，F 切换全屏。</dd>
+   <dt>驾驶</dt><dd>W / S 前进后退　A / D 左右平移</dd>
+   <dt>转向</dt><dd>Q / E 车体向左或向右旋转</dd>
+   <dt>速度</dt><dd>按住 Shift 加速，空格刹车</dd>
+   <dt>镜头</dt><dd>V 切换视角，按住鼠标左键拖动观察<br>跟随视角支持滚轮缩放，双击恢复默认</dd>
+   <dt>切换</dt><dd>C 选择驾驶席或观战，F 切换全屏</dd>
+   <dt>传感器</dt><dd>查看场地点云、惯性读数或相机标定预览。控区页可查看进度、核对录像。</dd>
+   <dt>控制程序</dt><dd>选择本席车辆，导入底盘 JSON、组合包或本地 .wasm。切换席位或窗口失焦后恢复标准驾驶。</dd>
+   <dt>主控</dt><dd>P 暂停或继续，R 开始或结束录制</dd>
+  </dl>
+  <p>车载视角默认显示队内状态图层。在任一视角按 U 可切换。点击场地名称可查看或切换样车配置。</p>
+  <p>在场地菜单选择正赛计时或自由训练。UL 3V3 设红方高地、中央和蓝方高地三个控制区。小地图箭头表示车头方向。首个连接的客户端获得主控权。</p>
+  <p>UL 3V3 按控制区模拟控制度变化。自由训练只统计控区时长。UL 1V1、UC 暂只计时，不裁定胜负。</p>
+</dialog>
+<dialog id="confirm">
+  <h2 id="confirmTitle">重置本局？</h2>
+  <p id="confirmText"></p>
+  <div><button data-close>取消</button><button id="apply">确认</button></div>
+</dialog>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

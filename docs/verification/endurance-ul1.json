@@ -1,0 +1,88 @@
+{
+  "started_utc": "2026-12-12T14:48:56.432375+00:00",
+  "os": "Linux",
+  "arch": "x86_64",
+  "mujoco": "4.1.0",
+  "seconds_per_field": 1800.0,
+  "step_s": 0.002,
+  "fields": [
+    "ul1"
+  ],
+  "status": "complete",
+  "runs": [
+    {
+      "field": "ul1",
+      "count": 2,
+      "geom_count": 27,
+      "steps": 900000,
+      "simulated_s": 1800.0,
+      "wall_s": 40.11231,
+      "load_s": 0.0068,
+      "real_time_factor": 44.874,
+      "step_real_time_factor": 53.584,
+      "step_ms": {
+        "mean": 0.03732,
+        "p50": 0.035,
+        "p95": 0.043,
+        "p99": 0.095,
+        "max": 2.68118
+      },
+      "over_budget_steps": 2,
+      "over_budget_pct": 0.0002,
+      "histogram_last_bin_100ms": 0,
+      "below_floor_suspected": false,
+      "launch_suspected": false,
+      "escaped_route": false,
+      "moved": true,
+      "healthy": true,
+      "checks": {
+        "min_center_above_spawn_m": 0.075,
+        "max_center_above_spawn_m": 0.4,
+        "max_vertical_speed_mps": 2.0,
+        "max_excursion_m": 1.1
+      },
+      "cars": [
+        {
+          "id": 0,
+          "start_xyz_m": [
+            -2.0,
+            2.0,
+            0.15097
+          ],
+          "end_xyz_m": [
+            -1.89773,
+            1.89773,
+            0.15074
+          ],
+          "max_excursion_m": 0.59277,
+          "path_m": 826.33141,
+          "peak_xy_mps": 0.72125,
+          "peak_abs_z_mps": 0.02575,
+          "min_center_above_spawn_m": 0.1491,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 1,
+          "start_xyz_m": [
+            2.0,
+            -2.0,
+            0.15097
+          ],
+          "end_xyz_m": [
+            1.89773,
+            -1.89773,
+            0.15074
+          ],
+          "max_excursion_m": 0.59277,
+          "path_m": 826.33141,
+          "peak_xy_mps": 0.72125,
+          "peak_abs_z_mps": 0.02575,
+          "min_center_above_spawn_m": 0.1491,
+          "max_center_above_spawn_m": 0.15035
+        }
+      ],
+      "passed": true
+    }
+  ],
+  "passed": true
+}

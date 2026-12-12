@@ -1,0 +1,24 @@
+{
+  "source_commit": "828d42885556acfbd530a345ff9c9a01de331af1",
+  "sha256": {
+    "src/input.cpp": "415348fcb82be5e6d06a45d23604ad484c717bd9b99cdea8dd70f3ec8352acb1",
+    "src/modules.cpp": "2593ce606382759095a9152f298721785a2eb5d85d19975ad49956e2881e7f59",
+    "include/infantry/config.hpp": "4abe2c32ee56e6faf2dc62745baa019a2848c801344b5fe32f3b9c4a54be1feb",
+    "include/infantry/contracts.hpp": "1da8819a5fb58c6fd948caee5d918ed93f576d67046dd7b3b6b9747b035c03f9"
+  },
+  "combinations": 128,
+  "steps": 21760,
+  "limited_steps": 19655,
+  "mismatches": 0,
+  "passed": true,
+  "max_abs_error": {
+    "wheel_rad_s": 1.3180873608575894e-05,
+    "shaft_nm": 9.85839954159573e-06,
+    "body_m_s_or_rad_s": 8.859999993671153e-07
+  },
+  "tolerance": {
+    "wheel_rad_s": 0.0001,
+    "shaft_nm": 0.0001,
+    "body_m_s_or_rad_s": 1e-05
+  }
+}

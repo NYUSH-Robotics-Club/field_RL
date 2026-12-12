@@ -1,0 +1,14 @@
+webkit 18.5
+W speed 0.73
+module C 板
+W speed 0.73
+module EtherCAT
+W speed 0.74
+controller 导入 C/C++
+W speed 0.44
+operator 轻型全向底盘 导入 C/C++ 39 ms
+UL3 relief 开启
+W speed 0.44
+UC loaded
+UC original 开启 · 349 万面 62 FPS
+PASS

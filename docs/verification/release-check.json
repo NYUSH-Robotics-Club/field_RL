@@ -1,0 +1,464 @@
+{
+  "started_utc": "2026-12-12T15:00:18.911912+00:00",
+  "os": "Linux",
+  "arch": "x86_64",
+  "mujoco": "4.1.0",
+  "seconds_per_field": 30.0,
+  "step_s": 0.002,
+  "fields": [
+    "ul1",
+    "ul3",
+    "uc"
+  ],
+  "status": "complete",
+  "runs": [
+    {
+      "field": "ul1",
+      "count": 2,
+      "geom_count": 27,
+      "steps": 15000,
+      "simulated_s": 30.0,
+      "wall_s": 0.626144,
+      "load_s": 0.0139,
+      "real_time_factor": 47.912,
+      "step_real_time_factor": 57.129,
+      "step_ms": {
+        "mean": 0.03501,
+        "p50": 0.032,
+        "p95": 0.06,
+        "p99": 0.087,
+        "max": 0.17818
+      },
+      "over_budget_steps": 0,
+      "over_budget_pct": 0.0,
+      "histogram_last_bin_100ms": 0,
+      "below_floor_suspected": false,
+      "launch_suspected": false,
+      "escaped_route": false,
+      "moved": true,
+      "healthy": true,
+      "checks": {
+        "min_center_above_spawn_m": 0.075,
+        "max_center_above_spawn_m": 0.4,
+        "max_vertical_speed_mps": 2.0,
+        "max_excursion_m": 1.1
+      },
+      "cars": [
+        {
+          "id": 0,
+          "start_xyz_m": [
+            -2.0,
+            2.0,
+            0.15097
+          ],
+          "end_xyz_m": [
+            -1.70136,
+            1.70136,
+            0.15024
+          ],
+          "max_excursion_m": 0.59277,
+          "path_m": 13.61825,
+          "peak_xy_mps": 0.72125,
+          "peak_abs_z_mps": 0.02575,
+          "min_center_above_spawn_m": 0.1491,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 1,
+          "start_xyz_m": [
+            2.0,
+            -2.0,
+            0.15097
+          ],
+          "end_xyz_m": [
+            1.70136,
+            -1.70136,
+            0.15024
+          ],
+          "max_excursion_m": 0.59277,
+          "path_m": 13.61825,
+          "peak_xy_mps": 0.72125,
+          "peak_abs_z_mps": 0.02575,
+          "min_center_above_spawn_m": 0.1491,
+          "max_center_above_spawn_m": 0.15035
+        }
+      ],
+      "passed": true
+    },
+    {
+      "field": "ul3",
+      "count": 6,
+      "geom_count": 68,
+      "steps": 15000,
+      "simulated_s": 30.0,
+      "wall_s": 1.573553,
+      "load_s": 0.0111,
+      "real_time_factor": 19.065,
+      "step_real_time_factor": 20.542,
+      "step_ms": {
+        "mean": 0.09736,
+        "p50": 0.094,
+        "p95": 0.104,
+        "p99": 0.161,
+        "max": 0.18694
+      },
+      "over_budget_steps": 0,
+      "over_budget_pct": 0.0,
+      "histogram_last_bin_100ms": 0,
+      "below_floor_suspected": false,
+      "launch_suspected": false,
+      "escaped_route": false,
+      "moved": true,
+      "healthy": true,
+      "checks": {
+        "min_center_above_spawn_m": 0.075,
+        "max_center_above_spawn_m": 0.4,
+        "max_vertical_speed_mps": 2.0,
+        "max_excursion_m": 1.1
+      },
+      "cars": [
+        {
+          "id": 0,
+          "start_xyz_m": [
+            -4.75,
+            2.72,
+            0.15297
+          ],
+          "end_xyz_m": [
+            -4.75,
+            2.29245,
+            0.15269
+          ],
+          "max_excursion_m": 0.59637,
+          "path_m": 13.67906,
+          "peak_xy_mps": 0.72565,
+          "peak_abs_z_mps": 0.04056,
+          "min_center_above_spawn_m": 0.14784,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 1,
+          "start_xyz_m": [
+            -5.55,
+            2.72,
+            0.15297
+          ],
+          "end_xyz_m": [
+            -5.55,
+            2.29245,
+            0.15269
+          ],
+          "max_excursion_m": 0.59637,
+          "path_m": 13.67906,
+          "peak_xy_mps": 0.72565,
+          "peak_abs_z_mps": 0.04056,
+          "min_center_above_spawn_m": 0.14784,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 2,
+          "start_xyz_m": [
+            -3.95,
+            2.72,
+            0.15297
+          ],
+          "end_xyz_m": [
+            -3.95,
+            2.29245,
+            0.15269
+          ],
+          "max_excursion_m": 0.59637,
+          "path_m": 13.67906,
+          "peak_xy_mps": 0.72565,
+          "peak_abs_z_mps": 0.04056,
+          "min_center_above_spawn_m": 0.14784,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 3,
+          "start_xyz_m": [
+            4.75,
+            -2.72,
+            0.15297
+          ],
+          "end_xyz_m": [
+            4.75,
+            -2.29245,
+            0.15269
+          ],
+          "max_excursion_m": 0.59637,
+          "path_m": 13.67906,
+          "peak_xy_mps": 0.72565,
+          "peak_abs_z_mps": 0.04056,
+          "min_center_above_spawn_m": 0.14784,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 4,
+          "start_xyz_m": [
+            5.55,
+            -2.72,
+            0.15297
+          ],
+          "end_xyz_m": [
+            5.55,
+            -2.29245,
+            0.15269
+          ],
+          "max_excursion_m": 0.59637,
+          "path_m": 13.67906,
+          "peak_xy_mps": 0.72565,
+          "peak_abs_z_mps": 0.04056,
+          "min_center_above_spawn_m": 0.14784,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 5,
+          "start_xyz_m": [
+            3.95,
+            -2.72,
+            0.15297
+          ],
+          "end_xyz_m": [
+            3.95,
+            -2.29245,
+            0.15269
+          ],
+          "max_excursion_m": 0.59637,
+          "path_m": 13.67906,
+          "peak_xy_mps": 0.72565,
+          "peak_abs_z_mps": 0.04056,
+          "min_center_above_spawn_m": 0.14784,
+          "max_center_above_spawn_m": 0.15035
+        }
+      ],
+      "passed": true
+    },
+    {
+      "field": "uc",
+      "count": 10,
+      "geom_count": 56965,
+      "steps": 15000,
+      "simulated_s": 30.0,
+      "wall_s": 10.032355,
+      "load_s": 1.9349,
+      "real_time_factor": 2.99,
+      "step_real_time_factor": 3.044,
+      "step_ms": {
+        "mean": 0.65695,
+        "p50": 0.65,
+        "p95": 0.696,
+        "p99": 0.749,
+        "max": 1.17535
+      },
+      "over_budget_steps": 0,
+      "over_budget_pct": 0.0,
+      "histogram_last_bin_100ms": 0,
+      "below_floor_suspected": false,
+      "launch_suspected": false,
+      "escaped_route": false,
+      "moved": true,
+      "healthy": true,
+      "checks": {
+        "min_center_above_spawn_m": 0.075,
+        "max_center_above_spawn_m": 0.4,
+        "max_vertical_speed_mps": 2.0,
+        "max_excursion_m": 1.1
+      },
+      "cars": [
+        {
+          "id": 0,
+          "start_xyz_m": [
+            -11.9,
+            -1.85369,
+            0.10298
+          ],
+          "end_xyz_m": [
+            -11.47529,
+            -1.85122,
+            0.10315
+          ],
+          "max_excursion_m": 0.5935,
+          "path_m": 13.6262,
+          "peak_xy_mps": 0.7224,
+          "peak_abs_z_mps": 0.02699,
+          "min_center_above_spawn_m": 0.14968,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 1,
+          "start_xyz_m": [
+            -11.9,
+            1.85369,
+            0.10298
+          ],
+          "end_xyz_m": [
+            -11.47656,
+            1.85015,
+            0.10323
+          ],
+          "max_excursion_m": 0.59343,
+          "path_m": 13.61985,
+          "peak_xy_mps": 0.72055,
+          "peak_abs_z_mps": 0.02699,
+          "min_center_above_spawn_m": 0.14968,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 2,
+          "start_xyz_m": [
+            -10.6,
+            -1.85369,
+            0.10298
+          ],
+          "end_xyz_m": [
+            -10.1772,
+            -1.84913,
+            0.10295
+          ],
+          "max_excursion_m": 0.59295,
+          "path_m": 13.61405,
+          "peak_xy_mps": 0.72062,
+          "peak_abs_z_mps": 0.02699,
+          "min_center_above_spawn_m": 0.14968,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 3,
+          "start_xyz_m": [
+            -10.6,
+            1.85369,
+            0.10298
+          ],
+          "end_xyz_m": [
+            -10.17719,
+            1.84914,
+            0.10295
+          ],
+          "max_excursion_m": 0.59311,
+          "path_m": 13.61867,
+          "peak_xy_mps": 0.72102,
+          "peak_abs_z_mps": 0.02699,
+          "min_center_above_spawn_m": 0.14968,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 4,
+          "start_xyz_m": [
+            -9.3,
+            -1.85369,
+            0.10298
+          ],
+          "end_xyz_m": [
+            -8.87718,
+            -1.84909,
+            0.10295
+          ],
+          "max_excursion_m": 0.59306,
+          "path_m": 13.61782,
+          "peak_xy_mps": 0.721,
+          "peak_abs_z_mps": 0.02699,
+          "min_center_above_spawn_m": 0.14968,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 5,
+          "start_xyz_m": [
+            11.9,
+            1.85369,
+            0.10298
+          ],
+          "end_xyz_m": [
+            11.4753,
+            1.8512,
+            0.10315
+          ],
+          "max_excursion_m": 0.5935,
+          "path_m": 13.62678,
+          "peak_xy_mps": 0.7226,
+          "peak_abs_z_mps": 0.02699,
+          "min_center_above_spawn_m": 0.14968,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 6,
+          "start_xyz_m": [
+            11.9,
+            -1.85369,
+            0.10298
+          ],
+          "end_xyz_m": [
+            11.47657,
+            -1.85014,
+            0.10323
+          ],
+          "max_excursion_m": 0.59342,
+          "path_m": 13.6181,
+          "peak_xy_mps": 0.72053,
+          "peak_abs_z_mps": 0.02699,
+          "min_center_above_spawn_m": 0.14968,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 7,
+          "start_xyz_m": [
+            10.6,
+            1.85369,
+            0.10298
+          ],
+          "end_xyz_m": [
+            10.17719,
+            1.84914,
+            0.10295
+          ],
+          "max_excursion_m": 0.59311,
+          "path_m": 13.61867,
+          "peak_xy_mps": 0.72102,
+          "peak_abs_z_mps": 0.02699,
+          "min_center_above_spawn_m": 0.14968,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 8,
+          "start_xyz_m": [
+            10.6,
+            -1.85369,
+            0.10298
+          ],
+          "end_xyz_m": [
+            10.17719,
+            -1.84914,
+            0.10295
+          ],
+          "max_excursion_m": 0.59311,
+          "path_m": 13.61867,
+          "peak_xy_mps": 0.72102,
+          "peak_abs_z_mps": 0.02699,
+          "min_center_above_spawn_m": 0.14968,
+          "max_center_above_spawn_m": 0.15035
+        },
+        {
+          "id": 9,
+          "start_xyz_m": [
+            9.3,
+            1.85369,
+            0.10298
+          ],
+          "end_xyz_m": [
+            8.87718,
+            1.84911,
+            0.10295
+          ],
+          "max_excursion_m": 0.59297,
+          "path_m": 13.61375,
+          "peak_xy_mps": 0.72087,
+          "peak_abs_z_mps": 0.02699,
+          "min_center_above_spawn_m": 0.14968,
+          "max_center_above_spawn_m": 0.15035
+        }
+      ],
+      "passed": true
+    }
+  ],
+  "passed": true
+}

@@ -1,0 +1,375 @@
+import {sideOf,displayTime,numberText,phase,result,metric} from './match.js';
+import {Arena,fields,teams} from './arena.js';
+import {updateCross} from './cross.js';
+import {updateTeamUI} from './team-ui.js';
+import {mountLab} from './lab.js';
+import {mountOperator} from './operator.js';
+import {cameraProfiles} from './camera.js';
+let lab,opHud,operating=false,lastCamera=0,latency=null,rateFPS=0,activePing=null;
+const $=id=>document.getElementById(id), all=selector=>document.querySelectorAll(selector);
+const timecode=value=>[Math.floor(value/60),Math.floor(value%60)].map(n=>String(n).padStart(2,'0')).join(':');
+const key=new URLSearchParams(location.hash.slice(1)).get('key');
+const query=key?'?key='+encodeURIComponent(key):'';
+$('download').href='/api/replay'+query;
+let newest=null,arena,socket,id,admin=false,state,mine=-1,focus=0,loaded=false,autoseat=true,roster='',toastTimer;
+let waitingSeat=-1,failed=false;
+const held=new Set(), axes=['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight','Space'];
+const coarse=matchMedia('(pointer: coarse)');
+const label=car=>(car.team?'蓝':'红')+'方 '+String(1+car.i%(state.cars.length/2)).padStart(2,'0');
+const online=()=>socket?.readyState===WebSocket.OPEN&&id!=null;
+const watching=()=>state?.mode==='replay';
+const active=()=>online()&&state?.ready&&loaded&&!state.loading&&!state.paused&&!watching()&&mine!==-1&&waitingSeat===-1&&!document.hidden;
+const send=(type,props={})=>{if(online()&&socket.bufferedAmount<32768)socket.send(JSON.stringify({type,...props}))};
+const set=(key,text)=>{if($(key).textContent!==String(text))$(key).textContent=text};
+const blocked=()=>!!document.querySelector('dialog[open],.menu:not([hidden])');
+function banner(title,detail=''){
+  $('banner').hidden=!title;set('loading',title||'');set('detail',detail);
+}
+function toast(text){
+  set('notice',text);$('notice').classList.add('on');clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>$('notice').classList.remove('on'),2800);
+}
+function control(force=false){
+  if(!active()&&!force)return;
+  const k=code=>Number(held.has(code));
+  const inputs={f:k('KeyW')-k('KeyS'),l:k('KeyA')-k('KeyD'),r:k('KeyQ')-k('KeyE'),
+    boost:held.has('ShiftLeft')||held.has('ShiftRight'),brake:held.has('Space')};
+  send('input',lab?.control(inputs,force)??inputs);
+}
+function keyPaint(){
+  for(const k of all('[data-code]'))k.classList.toggle('pressed',held.has(k.dataset.code)||k.dataset.code==='ShiftLeft'&&held.has('ShiftRight'));
+}
+function release(keepModule=false){
+  if(keepModule!==true)lab?.stop();
+  held.clear();keyPaint();if(mine>=0)control(true);
+}
+function press(code,down){
+  if(down&&(active()||waitingSeat>=0))held.add(code);else held.delete(code);
+  keyPaint();control();
+}
+setInterval(()=>control(),40);
+window.addEventListener('blur',release);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
+window.addEventListener('pagehide',()=>{release();if(socket){socket.onclose=null;socket.close()}});
+window.addEventListener('pageshow',e=>{if(e.persisted)connect()});
+function menus(id){
+  for(const [m,b] of [['fieldList','field'],['seats','seatBtn']]){
+    const expand=m===id&&$(m).hidden;
+    $(m).hidden=!expand;$(b).setAttribute('aria-expanded',expand);
+    if(expand){
+      release();
+      $(m).style.left=Math.max(5,Math.min(innerWidth-$(m).offsetWidth-6,$(b).getBoundingClientRect().left))+'px';
+    }
+  }
+}
+$('field').onclick=()=>menus('fieldList');
+$('seatBtn').onclick=()=>menus('seats');
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.menu,#field,#seatBtn'))menus()});
+function confirmAction(title,description,fn){
+  menus();release();set('confirmTitle',title);set('confirmText',description);
+  $('apply').onclick=()=>{$('confirm').close();fn()};$('confirm').showModal();
+}
+all('[data-close]').forEach(el=>el.onclick=()=>el.closest('dialog').close());
+for(const el of all('[data-field]'))el.onclick=()=>{
+  const field=el.dataset.field;if(state?.field===field&&!failed)return menus();
+  confirmAction('切换到 '+fields[field][2]+'？','全场将重新开始。当前驾驶席会释放，其他选手需重新选车。',()=>send('field',{field}));
+};
+for(const el of all('[data-profile]'))el.onclick=()=>{
+  const profile=el.dataset.profile;if((state?.profile??'sample')===profile)return menus();
+  confirmAction('切换到'+({heavy:'重载样车',sample:'标准样车',cross:'过洞步兵'})[profile]+'？','本局将重新开始。当前驾驶席会释放，其他选手需重新选车。',()=>send('profile',{profile}));
+};
+function requestSeat(i){
+  if(i===mine)return;
+  waitingSeat=i;send('seat',{i});
+}
+function leave(i){
+  release();autoseat=false;focus=i;waitingSeat=-1;send('seat',{i:-1});menus();arena.resetEye();
+}
+$('spectate').onclick=()=>leave(focus);
+function seats(s){
+  const signature=s.cars.map(c=>c.i+'-'+c.driver).join(',')+':'+mine+':'+s.mode+':'+focus+':'+s.field;
+  if(signature===roster)return;roster=signature;
+  $('cars').replaceChildren();
+  for(const c of s.cars){
+    const row=document.createElement('div');row.className='row'+(focus===c.i?' active':'');row.style.setProperty('--team',teams[c.team]);
+    const btn=document.createElement('button');btn.textContent=label(c);
+    const status=document.createElement('small');
+    status.textContent=watching()?'回放':c.i===mine?'驾驶中':c.driver?'已占用':'空闲';
+    btn.append(status);btn.disabled=!!c.driver&&mine!==c.i&&!watching();
+    btn.onclick=()=>{
+      release();menus();arena.resetEye();focus=c.i;
+      if(!watching()){autoseat=false;requestSeat(c.i)}
+    };
+    const watch=document.createElement('button');watch.innerHTML='<svg><use href="#eye"/></svg>';watch.title='观战 '+label(c);
+    watch.onclick=()=>{if(watching()){focus=c.i;menus();arena.resetEye()}else leave(c.i)};
+    row.append(btn,watch);$('cars').append(row);
+  }
+  $('spectate').hidden=watching()||mine<0;
+  set('seatNote',watching()?'选择一台车切换录像视角。':'点击空闲席位驾驶。点击眼睛图标离席并观战指定车辆。');
+}
+function camera(n){arena.setView(n);all('[data-camera]').forEach(el=>el.classList.toggle('selected',+el.dataset.camera===n))}
+all('[data-camera]').forEach(el=>el.onclick=()=>camera(+el.dataset.camera));
+function cockpit(on){
+  if(on===operating||on&&(!loaded||!state?.ready||state.loading||!online()))return;
+  menus();release(true);
+  if(on){
+    lastCamera=arena.view;
+    if(!$('instruments').hidden)$('closeLab').click();
+    if(mine>=0&&!watching())focus=mine;
+  }
+  operating=on;
+  document.body.classList.remove('teamLayer');
+  document.body.classList.toggle('operating',on);
+  camera(on?1:lastCamera);arena.setOperator(on?cameraProfiles[0]:null);
+  opHud.show(on);
+  if(state?.cars?.length)hud(state);
+}
+$('operatorBtn').onclick=()=>cockpit(true);
+$('relief').onclick=()=>confirmAction(state.relief?'关闭地垫浮雕接触？':'启用地垫浮雕接触？',
+  '仅适用于 UL 3V3。重新构建地垫碰撞会重启本局并清除席位和本席车辆。',()=>send('relief',{value:!state.relief}));
+$('sourceMesh').onclick=async()=>{
+  if(!loaded||state.field!=='uc')return;
+  menus();release();loaded=false;
+  arena.sourceMesh=!arena.sourceMesh;
+  const detail=arena.sourceMesh;
+  banner(detail?'加载 UC 原始网格':'恢复自适应显示',detail?'约 63 MiB，仅切换本机画面':'物理场地保持不变');
+  try{
+    if(!await arena.load('uc',state?.profile))return;
+  }catch{
+    if(!detail||state?.field!=='uc'){banner('显示模型读取失败','可刷新网页后重试');return}
+    arena.sourceMesh=false;toast('原始网格加载失败，已切回自适应显示');
+    try{if(!await arena.load('uc',state?.profile))return}catch{banner('显示模型读取失败','可刷新网页后重试');return}
+  }
+  if(!online()||state?.loading||state?.field!=='uc')return;
+  arena.update(state);loaded=true;banner('');
+};
+for(const button of all('[data-timing]'))button.onclick=()=>{
+  const timing=button.dataset.timing;
+  if(state.free===(timing==='free')){menus();return}
+  confirmAction(timing==='free'?'进入自由训练？':'切换正赛计时？',
+    '本局计时和控区进度将重置。保留驾驶席及本席底盘，车辆回到出发位。',()=>send('timing',{timing}));
+};
+$('practiceBall').onclick=()=>confirmAction(state.ball?'移除荧光运动球？':'添加荧光运动球？',
+  '保留驾驶席和底盘，重新开始自由训练。荧光运动球在红方 01 前方自然落地，可用车推动。在传感器的控区页查看接触记录。',
+  ()=>send('practiceBall',{value:!state.ball}));
+$('resetBtn').onclick=()=>confirmAction('重置本局？','车辆将回到出发位，控区状态和计时将重置。',()=>send('reset'));
+$('pauseBtn').onclick=$('resume').onclick=()=>{release();send('pause',{value:!state.paused})};
+$('record').onclick=()=>send('record',{value:state.mode!=='record'});
+$('replay').onclick=$('exit').onclick=()=>{release();send('replay',{value:!watching()})};
+$('seek').oninput=e=>send('seek',{t:+e.target.value});
+$('seek').onchange=e=>e.target.blur();
+$('helpBtn').onclick=()=>{menus();release();$('guide').showModal()};
+$('fullscreen').onclick=async()=>{
+  try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
+  catch{toast('浏览器暂不支持全屏')}
+};
+window.addEventListener('keydown',e=>{
+  if(e.code==='Escape'){if(operating)cockpit(false);menus();return}
+  if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest?.('input,select,textarea')||document.querySelector('dialog[open]'))return;
+  if(axes.includes(e.code)&&!blocked()){
+    e.preventDefault();if(!e.repeat)press(e.code,true);return;
+  }
+  if(e.repeat)return;
+  if(e.code==='KeyO'&&!blocked()){e.preventDefault();cockpit(!operating);return}
+  if(operating&&['KeyC','KeyV','Slash'].includes(e.code))return;
+  switch(e.code){
+    case 'KeyV':camera((arena.view+1)%3);break;
+    case 'KeyC':$('seatBtn').click();break;
+    case 'KeyF':$('fullscreen').click();break;
+    case 'KeyP':$('pauseBtn').click();break;
+    case 'KeyR':$('record').click();break;
+    case 'Slash':$('helpBtn').click();break;
+  }
+});
+window.addEventListener('keyup',e=>{if(held.has(e.code))press(e.code,false)});
+for(const b of all('#touch button')){
+  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);press(b.dataset.code,true)};
+  b.onlostpointercapture=()=>press(b.dataset.code,false);
+  b.oncontextmenu=e=>e.preventDefault();
+}
+function map(s){
+  const canvas=$('mini'),ctx=canvas.getContext('2d'),[w,h]=fields[s.field];
+  const k=Math.min(450/w,270/h);
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,480,300);
+  ctx.translate(240,150);ctx.scale(k,-k);
+  ctx.fillStyle='#314254';ctx.strokeStyle='#8497a8';ctx.lineWidth=2/k;
+  ctx.fillRect(-w/2,-h/2,w,h);ctx.strokeRect(-w/2,-h/2,w,h);
+  ctx.fillStyle='#607285';
+  if(s.field==='ul3'){
+    for(const a of [-1,1])ctx.fillRect(-3.5*a,-a,2*a,4.06*a);
+  }else if(s.field==='ul1'){
+    for(const a of [-1,1]){ctx.save();ctx.translate(-.89*a,.06*a);ctx.rotate(Math.PI/4);ctx.fillRect(-.51,-.10,1.02,.2);ctx.restore()}
+  }
+  ctx.strokeStyle='#8096a765';ctx.setLineDash([6/k,6/k]);ctx.beginPath();ctx.moveTo(0,-h/2);ctx.lineTo(0,h/2);ctx.stroke();ctx.setLineDash([]);
+  for(const {x,y,w,h,owner} of s.zones){
+    const color=teams[sideOf(owner)]||'#a9d9df';ctx.fillStyle=color+'44';ctx.strokeStyle=color;
+    ctx.beginPath();ctx.rect(x-w/2,y-h/2,w,h);ctx.fill();ctx.stroke();
+  }
+  if(s.ball){
+    ctx.fillStyle='#c5ff21';ctx.beginPath();
+    ctx.arc(s.ball.p[0],s.ball.p[1],Math.max(s.ball.r,4/k),0,2*Math.PI);ctx.fill();
+  }
+  for(const car of s.cars){
+    const [w,x,y,z]=car.q, angle=Math.atan2(2*(w*z+x*y),1-2*(y*y+z*z));
+    ctx.save();ctx.translate(car.p[0],car.p[1]);ctx.rotate(angle);ctx.scale(1/k,1/k);
+    ctx.beginPath();ctx.moveTo(15,0);ctx.lineTo(-9,10);ctx.lineTo(-5,0);ctx.lineTo(-9,-10);ctx.closePath();
+    ctx.fillStyle=teams[car.team];ctx.fill();ctx.strokeStyle=car.i===focus?'#fff':'#112132';ctx.lineWidth=car.i===focus?3:1;ctx.stroke();ctx.restore();
+  }
+}
+function icon(id,href,text){
+  const el=$(id),u=el.querySelector('use');if(u.getAttribute('href')!=='#'+href)u.setAttribute('href','#'+href);
+  if(text&&el.querySelector('span').textContent!==text)el.querySelector('span').textContent=text;
+}
+function hud(s){
+  const car=s.cars[focus]||s.cars[0], replay=watching(),rec=s.mode==='record',end=s.ended;
+  for(const [i,key] of ['red','blue'].entries()){
+    const value=numberText(s,i);set(key,value);
+    $(key).classList.toggle('long',String(value).length>4);
+  }
+  set('clock',timecode(displayTime(s)));set('phase',phase(s));
+  set('scoreMetric',metric(s));
+  set('host',admin?'房主':'成员');set('rate',Math.round(s.hz)+' Hz');
+  set('count',s.cars.filter(c=>c.driver).length+' / '+s.cars.length+' 席');
+  updateCross(s,car);
+  const vehicleName=s.vehicles?.[car.i]?.name||s.chassis?.name||(s.profile==='heavy'?'重载样车':'标准样车');
+  set('vehicleName',vehicleName);
+  $('controlsEntry').firstChild.textContent=s.chassis?'当前底盘 ':'导入运动定义 ';
+  if(operating)opHud.update(s,car,{mine,admin,held,online:online(),fps:rateFPS,latency,
+    controller:lab?.controller?.()||'标准驾驶'});
+  set('seatLabel',(replay?'回放 · ':mine<0?'观战 · ':'')+label(car));set('carTag',label(car)+' · '+vehicleName);
+  $('carTag').style.setProperty('--team',teams[car.team]);
+  set('speed',car.v.toFixed(2));set('yaw',car.w.toFixed(2));
+  const power=Math.round(car.power*100);set('pct',power+'%');$('power').style.width=power+'%';
+  set('carMode',replay?'录像':mine<0?'观战':s.paused?'待命':held.has('Space')?'制动':held.has('ShiftLeft')||held.has('ShiftRight')?'加速':'驾驶中');
+  $('stop').hidden=!s.paused;set('stop',replay&&s.replayTime>=s.replayDuration?'回放结束':end&&!replay?result(s)+' · 等待房主重置':'已暂停');
+  $('pauseBtn').disabled=!admin||end&&!replay;$('resetBtn').disabled=!admin;
+  $('record').disabled=!admin||replay||end;$('replay').disabled=!admin||(!s.hasReplay&&!replay)||rec;
+  $('record').classList.toggle('active',rec);icon('record','rec',rec?'停止录制':'录制');
+  icon('replay','film',replay?'返回现场':'回放');
+  icon('pauseBtn',s.paused?'play':'pause',s.paused?'继续':'暂停');
+  $('timeline').hidden=!replay;$('keys').hidden=replay||mine<0;$('touch').hidden=!coarse.matches||replay||mine<0;
+  if(replay){
+    icon('resume',s.paused?'play':'pause');
+    for(const el of ['resume','seek','exit'])$(el).disabled=!admin;
+    $('download').hidden=!admin;
+    $('seek').max=s.replayDuration;
+    if(document.activeElement!==$('seek'))$('seek').value=s.replayTime;
+    set('elapsed',timecode(s.replayTime));set('length',timecode(s.replayDuration));
+  }
+  seats(s);map(s);updateTeamUI(s,car,arena.view,mine);
+}
+async function accept(s){
+  const old=state,changed=!state?.ready||state.field!==s.field||state.profile!==s.profile||state.relief!==s.relief;
+  state=s;
+  const canManage=admin&&!s.loading;
+  set('regulation',({ul3:5,ul1:2,uc:7})[s.field]+' 分钟');
+  for(const b of all('[data-timing]')){
+    b.disabled=!canManage;
+    const on=s.free===(b.dataset.timing==='free');
+    b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));
+  }
+  $('practiceBall').hidden=!s.free;
+  $('practiceBall').disabled=!canManage||watching();
+  $('practiceBall').classList.toggle('active',!!s.ball);
+  set('ballState',s.ball?'开启':'关闭');
+  $('relief').hidden=s.field!=='ul3';$('relief').disabled=!canManage;
+  $('sourceMesh').hidden=s.field!=='uc';
+  set('sourceLabel',arena.sourceMesh?'开启 · 349 万面':'自适应');
+  set('reliefLabel',s.relief?'开启':'关闭');
+  $('relief').classList.toggle('active',s.relief===true);
+  $('sourceMesh').classList.toggle('active',arena.sourceMesh);
+  for(const b of all('[data-field],[data-profile]')){
+    if(b.dataset.profile==='cross')b.hidden=!s.profiles?.includes('cross');
+    const current=b.dataset.field?b.dataset.field===s.field:b.dataset.profile===(s.profile??'sample');
+    if(b.disabled!==!canManage)b.disabled=!canManage;
+    b.classList.toggle('active',current);
+  }
+  set('fieldNote',admin?'切换场地或车型将重置本局进度和驾驶席。':'只有房主可以切换场地和车型。');
+  for(const b of ['seatBtn','resume','pauseBtn','resetBtn','record','replay']){
+    if(!s.ready||s.loading||!loaded)$(b).disabled=true;
+  }
+  if(!s.ready||s.loading){
+    if(operating)cockpit(false);
+    if(!old?.loading&&old?.ready)release();
+    banner(s.loading?'正在载入场地':'场地不可用',s.error||fields[s.loading]?.[2]||'请稍候');return;
+  }
+  if(changed||arena.field!==s.field||((!loaded||failed)&&old?.loading)){
+    if(operating)cockpit(false);
+    loaded=false;failed=false;autoseat=true;waitingSeat=-1;mine=-1;focus=0;release();menus();set('fieldName',fields[s.field][2]);
+    banner('正在加载赛场模型',fields[s.field][2]);
+    try{
+      if((!arena.ready||arena.field!==s.field||arena.profile!==s.profile)&&!await arena.load(s.field,s.profile))return;
+    }catch(error){
+      if(state?.field!==s.field)return;
+      failed=true;console.error(error);banner('场地模型加载失败','请重选场地，或检查场地资源后刷新页面。');return;
+    }
+    if(!online()||state.loading||state.field!==s.field||state.profile!==s.profile)return;
+    loaded=true;banner('');if(arena.lite)toast('已自动启用轻量场景');
+  }
+  if(!loaded)return;
+  if(!$('banner').hidden)banner('');
+  s=state;
+  $('seatBtn').disabled=false;
+  if(autoseat){
+    autoseat=false;
+    if(admin&&!watching()&&s.cars[0]?.driver==null)requestSeat(0);
+  }
+  const seat=s.cars.find(c=>c.driver===id)?.i??-1;
+  if(seat!==mine||(!changed&&(old?.paused!==s.paused||(old?.mode==='replay')!==watching()))){
+    const granted=seat>=0&&seat===waitingSeat;
+    if(!granted)release();
+    waitingSeat=-1;mine=seat;
+    if(granted)control();
+    if(mine>=0&&!watching())focus=mine;
+  }
+  if(focus>=s.cars.length)focus=0;
+  arena.update(s);lab?.vehicleTick();hud(s);
+}
+function lock(){
+  for(const b of ['field','seatBtn','resume','pauseBtn','resetBtn','record','replay'])$(b).disabled=true;
+}
+setInterval(()=>{
+  if(online()&&!document.hidden){
+    activePing=Math.floor(performance.now());send('ping',{nonce:activePing});
+  }
+},1200);
+function connect(){
+  lock();
+  const proto=location.protocol==='https:'?'wss':'ws';
+  socket=new WebSocket(proto+'://'+location.host+'/ws'+query);
+  socket.onmessage=e=>{
+    const msg=JSON.parse(e.data);
+    if(msg.type==='pong'){if(msg.nonce===activePing)latency=Math.round(performance.now()-activePing);return}
+    if(msg.type==='hello'){
+      if(id&&!admin&&msg.admin)toast('你已接任房主');
+      id=msg.id;admin=msg.admin;$('field').disabled=false;$('conn').classList.add('online');$('conn').querySelector('span').textContent='已连接';
+    }else if(msg.type==='state')newest=msg;
+    else if(msg.type==='notice')toast(msg.message);
+    else if(msg.type==='error'){waitingSeat=-1;if(!lab.error(msg.message)){release();toast(msg.message)}}
+  };
+  socket.onclose=e=>{
+    if(operating)cockpit(false);latency=activePing=null;
+    lab.error('连接断开，重新连接后请检查配置。');
+    newest=null;id=null;admin=false;state=null;loaded=false;mine=-1;waitingSeat=-1;release();menus();lock();$('conn').classList.remove('online');
+    $('conn').querySelector('span').textContent='已断开';
+    if(e.code===1008||e.code===4403){banner('连接未获授权','请打开房主提供的完整链接。');return}
+    banner('正在重新连接','请检查地址、房间链接和服务器状态。');setTimeout(connect,1800);
+  };
+}
+let last=performance.now(),interval=last,frames=0;
+function animate(now){
+  // Drop obsolete interpolation frames instead of replaying a slow GPU's backlog.
+  if(newest){const packet=newest;newest=null;accept(packet)}
+  if(loaded&&state?.ready&&!state.loading&&!document.querySelector('dialog[open]')){arena.draw(state,focus,(now-last)/1000);lab.draw(now);frames++}
+  if(now-interval>=800){rateFPS=Math.round(frames*1000/(now-interval));set('fps',rateFPS+' FPS');interval=now;frames=0}
+  last=now;requestAnimationFrame(animate);
+}
+try{
+  arena=new Arena($('track'));
+  opHud=mountOperator({arena,onExit:()=>cockpit(false)});
+  lab=mountLab({arena,getState:()=>state,getSeat:()=>mine,getFocus:()=>focus,getKey:()=>key,
+    isAdmin:()=>admin,isActive:active,release,toast,send,menus});
+  connect();requestAnimationFrame(animate);
+}catch(error){
+  console.error(error);banner('图形环境不可用','请使用支持 WebGL 2 的浏览器，开启硬件加速后刷新。');
+}

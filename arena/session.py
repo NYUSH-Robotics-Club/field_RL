@@ -1,0 +1,361 @@
+"""One authoritative timeline. Commands arrive from the network via a bounded queue."""
+from bisect import bisect_right
+from hashlib import sha256
+import json
+import logging
+import math
+import queue
+from pathlib import Path
+import threading
+import time
+from .world import World, PERIOD, FIELDS, STOP
+from .league import duration
+from .cart import parse_vehicle
+from .cross import ROOM_PROFILES as PROFILES
+
+LOG = logging.getLogger('room')
+VERSION = "0.5.0"
+
+
+def scalar(value, low=-1, high=1):
+    if type(value) not in (float, int) or not math.isfinite(value):
+        raise ValueError('输入数值无效')
+    return max(low, min(high, float(value)))
+
+
+class Room:
+    def __init__(self, first, folder, factory=World, profile='sample'):
+        self.factory = factory
+        self.folder = Path(folder)
+        self.folder.mkdir(exist_ok=True, parents=True)
+        self.world = None
+        self.pending = first
+        self.profile = profile
+        self.pending_profile = profile
+        self.pending_relief = False
+        self.vehicle_edits = {}
+        self.vehicle_rev = {}
+        self.serial = 0
+        self.loading = first
+        self.members = {}
+        self.controls = {}
+        self.paused = False
+        self.recording = False
+        self.frames = []
+        self.free = False
+        self.archive = None
+        self.cursor = None
+        self.original_pause = False
+        self.timestamps = []
+        self.hz = 0
+        self.seq = 0
+        self.queue = queue.Queue(4096)
+        self.errors = queue.SimpleQueue()
+        self.notices = queue.SimpleQueue()
+        self.stop = threading.Event()
+        self.packet = b''
+        self.fault = None
+        self.publish()
+
+    def file(self):
+        extra = '-relief' if self.world.relief else ''
+        if self.free:
+            extra += '-free-ball' if self.world.ball else '-free'
+        if self.world.vehicles:
+            key = json.dumps(self.world.vehicles,sort_keys=True,ensure_ascii=True)
+            extra += '-' + sha256(key.encode()).hexdigest()[:16]
+        return self.folder / (self.world.field + '-' + self.profile + extra + '-latest.json')
+
+    def load(self):
+        requested = self.pending
+        self.pending = None
+        self.loading = requested
+        self.publish()
+        try:
+            options = dict(profile=self.pending_profile)
+            if self.pending_relief and requested == 'ul3':
+                options['relief'] = True
+            if self.free:
+                options['free'] = True
+            world = self.factory(requested, **options)
+        except Exception:
+            self.fault = "场地加载失败，请检查服务器日志"
+            LOG.exception("Could not load %s", requested)
+            self.errors.put((None, self.fault))
+        else:
+            self.finish_record()
+            self.fault = None
+            self.controls.clear()
+            self.members = dict.fromkeys(self.members, -1)
+            self.world = world
+            self.vehicle_rev.clear()
+            self.profile = self.pending_profile
+            self.cursor = None
+            self.paused = False
+            self.restore_archive()
+            LOG.info("Loaded %s, %d vehicles", requested, len(world.carts))
+        self.loading = None
+        self.publish()
+
+    def restore_archive(self):
+        self.archive = None
+        if self.file().is_file():
+            try:
+                rec = json.loads(self.file().read_bytes())
+                if (rec['field'] == self.world.field and rec.get('profile') == self.profile
+                        and rec.get('vehicles',{}) == self.world.vehicles
+                        and rec.get('relief',False) == self.world.relief
+                        and rec.get('free',False) == self.free
+                        and rec.get('practiceBall',False) == bool(self.world.ball)
+                        and rec['frames'] and rec.get('version') in (VERSION,'0.4.0','0.3.0','0.2.0')):
+                    self.archive = rec
+            except (OSError,KeyError,ValueError,TypeError):
+                LOG.warning("Ignoring invalid local replay")
+
+    def start_record(self):
+        if self.cursor is not None:
+            raise ValueError("请先退出回放")
+        if not self.recording:
+            self.frames = [self.world.frame()]
+            self.recording = True
+
+    def finish_record(self):
+        if not self.recording:
+            return
+        self.recording = False
+        if self.frames[-1]['t'] != self.world.frame()['t']:
+            self.frames.append(self.world.frame())
+        if len(self.frames) > 1:
+            self.archive = dict(field=self.world.field, profile=self.profile, version=VERSION, frames=self.frames,
+                                vehicles=self.world.vehicles.copy(),relief=self.world.relief,
+                                free=self.free, duration=self.world.duration,practiceBall=bool(self.world.ball))
+            try:
+                tmp = self.file().with_suffix('.tmp')
+                tmp.write_text(json.dumps(self.archive, separators=(',',':'), allow_nan=False), encoding='utf-8')
+                tmp.replace(self.file())
+            except OSError:
+                LOG.exception("Could not save replay")
+                self.errors.put((None, '录像暂时只保存在内存中'))
+        self.frames = []
+
+    def replay(self, enable):
+        if enable:
+            self.finish_record()
+            if not self.archive:
+                raise ValueError("当前场地没有录像")
+            if self.cursor is None:
+                self.original_pause = self.paused
+            frames = self.archive['frames']
+            self.timestamps = [f["t"]-frames[0]["t"] for f in frames]
+            self.cursor = 0.
+            self.paused = False
+        elif self.cursor is not None:
+            self.cursor = None
+            self.paused = self.original_pause
+        self.controls.clear()
+
+    def command(self, uid, msg, when):
+        op = msg.get("type")
+        if op == "_join":
+            self.members[uid] = -1
+            return
+        if op == "_quit":
+            self.members.pop(uid, None)
+            self.vehicle_edits.pop(uid, None)
+            self.controls.pop(uid, None)
+            if not self.members:
+                self.finish_record()
+                self.replay(False)
+            return
+        if uid not in self.members or not self.world:
+            return
+        if op == 'seat':
+            i = msg.get('i')
+            if type(i) is not int or i < -1 or i >= len(self.world.carts):
+                raise ValueError('无效驾驶席')
+            if i >= 0 and i in self.members.values() and i != self.members[uid]:
+                raise ValueError('该驾驶席已有人')
+            self.members[uid] = i
+            self.controls.pop(uid, None)
+            return
+        if op == 'vehicle':
+            i = self.members[uid]
+            if i < 0 or type(msg.get('seat')) is not int or i != msg['seat']:
+                raise ValueError('只能更换自己当前驾驶的底盘')
+            if self.cursor is not None or self.recording or self.pending is not None:
+                raise ValueError('请先结束录制、退出回放或等待切换完成')
+            if 'definition' not in msg:
+                raise ValueError('请提供运动定义')
+            raw = msg['definition']
+            cfg = None if raw is None else parse_vehicle(raw)
+            if when - self.vehicle_edits.get(uid, -10.) < .6:
+                raise ValueError('请稍后再切换底盘')
+            self.vehicle_edits[uid] = when
+            self.controls.pop(uid,None)
+            self.world.set_vehicle(i, cfg)
+            self.serial += 1
+            self.vehicle_rev[i] = self.serial
+            self.restore_archive()
+            return
+        if op == 'input':
+            if self.members[uid] >= 0 and self.cursor is None and not self.paused:
+                axes = tuple(scalar(msg.get(k,0)) for k in ('f','l','r'))
+                self.controls[uid] = (when, (*axes, msg.get('boost') is True, msg.get('brake') is True))
+            return
+        if uid != next(iter(self.members)):
+            raise ValueError('仅房主可操作')
+        value = msg.get('value') is True
+        if op in ('reset', 'timing', 'practiceBall'):
+            if op == 'timing' and msg.get('timing') not in ('free','match'):
+                raise ValueError('计时模式无效')
+            if op == 'practiceBall' and (not self.free or type(msg.get('value')) is not bool
+                                          or self.cursor is not None or self.pending is not None):
+                raise ValueError('请先进入自由训练并退出回放')
+            free = msg['timing']=='free' if op=='timing' else self.free
+            ball = free and (value if op=='practiceBall' else bool(self.world.ball))
+            rebuild = ball != bool(self.world.ball)
+            if rebuild:
+                # Build first. A failed rebuild leaves the current room intact.
+                try:
+                    candidate = self.factory(self.world.field, profile=self.profile, free=free,
+                                             relief=self.world.relief,ball=ball)
+                    for seat,definition in self.world.vehicles.items():
+                        candidate.set_vehicle(int(seat),parse_vehicle(definition))
+                except Exception as exc:
+                    LOG.exception('Could not rebuild practice field')
+                    raise ValueError('自由训练道具加载失败，当前场地未改变') from exc
+            self.finish_record()
+            self.replay(False)
+            if rebuild:
+                self.world = candidate
+            self.free = self.world.free = free
+            if op != 'reset':
+                self.restore_archive()
+            if not rebuild or self.world.vehicles:
+                self.world.reset()
+            self.paused = False
+            self.fault = None
+            self.controls.clear()
+        elif op == 'relief' and self.world.field == 'ul3' and type(msg.get('value')) is bool:
+            self.pending_relief = value
+            self.pending_profile = self.profile
+            self.pending = self.world.field
+        elif op == 'field' and msg.get('field') in FIELDS:
+            self.pending = msg['field']
+            self.pending_profile = self.profile
+        elif op == 'profile' and msg.get('profile') in PROFILES:
+            self.pending_profile = msg['profile']
+            self.pending = self.world.field
+        elif op == 'pause':
+            if self.cursor is not None and not value and self.cursor >= self.timestamps[-1]:
+                self.cursor = 0.
+            self.paused = value
+            self.controls.clear()
+        elif op == 'record':
+            self.start_record() if value else self.finish_record()
+        elif op == 'replay':
+            self.replay(value)
+        elif op == 'seek' and self.cursor is not None:
+            self.cursor = scalar(msg.get('t'), 0, self.timestamps[-1])
+        else:
+            raise ValueError("请求当前不可用")
+
+    def advance(self, now, steps):
+        if self.paused or not self.members or not self.world:
+            return
+        if self.cursor is not None:
+            self.cursor = min(self.timestamps[-1], self.cursor + steps*PERIOD)
+            if self.cursor >= self.timestamps[-1]:
+                self.paused = True
+            return
+        if not any(s >= 0 for s in self.members.values()):
+            return
+        moves = [STOP] * len(self.world.carts)
+        for uid, seat in self.members.items():
+            if seat >= 0 and uid in self.controls:
+                when, values = self.controls[uid]
+                if now-when < .25:
+                    moves[seat] = values
+        for _ in range(steps):
+            if not self.world.ended:
+                self.world.step(moves)
+                if self.recording and self.world.tick % 16 == 0:
+                    self.frames.append(self.world.frame())
+                    # Bound memory even when a free session runs all day.
+                    if self.free and self.frames[-1]['t'] - self.frames[0]['t'] >= 420:
+                        self.finish_record()
+                        self.notices.put('已保存 7 分钟录像，自由训练继续')
+            if self.world.ended:
+                self.paused = True
+                self.finish_record()
+                self.controls.clear()
+                break
+
+    def publish(self):
+        self.seq += 1
+        frame = dict(cars=[],t=0,zones=[],scores=[None,None],ended=False)
+        legacy = False
+        limit = self.world.duration if self.world else duration(self.loading)
+        if self.cursor is not None:
+            pos = max(0, bisect_right(self.timestamps, self.cursor)-1)
+            frame = self.archive["frames"][pos]
+            legacy = self.archive['version'] not in (VERSION,'0.4.0')
+            if legacy:
+                # Keep the archived file intact. Its practice circles and scores
+                # do not correspond to the 2027 control regions.
+                limit = None
+                frame = dict(frame,zones=[],scores=[None,None],ended=False)
+        elif self.world:
+            frame = self.world.frame()
+        drivers = {s:uid for uid,s in self.members.items() if s>=0}
+        payload = dict(frame, type='state', profiles=PROFILES, chassis=getattr(self.world, 'chassis', None),
+                       vehicleRev=self.vehicle_rev, vehicles=self.world.vehicles if self.world else {},
+                       relief=self.world.relief if self.world else False, field=self.world.field if self.world else self.loading,
+                       ready=self.world is not None, loading=self.loading, error=self.fault, profile=self.profile,
+                       seq=self.seq, duration=limit, free=self.free, legacy=legacy, paused=self.paused, hz=self.hz,
+                       mode='replay' if self.cursor is not None else ('record' if self.recording else 'drive'),
+                       replayTime=round(self.cursor or 0.,3), hasReplay=self.archive is not None,
+                       replayDuration=self.timestamps[-1] if self.cursor is not None else 0.,
+                       cars=[dict(c, driver=drivers.get(c['i'])) for c in frame['cars']])
+        self.packet = json.dumps(payload, ensure_ascii=False, separators=(',',':'), allow_nan=False)
+
+    def run(self):
+        last = freq = broadcast = time.monotonic()
+        ticks = 0
+        try:
+            while not self.stop.is_set():
+                if self.pending:
+                    self.load()
+                    last = freq = broadcast = time.monotonic()
+                    ticks = 0
+                for _ in range(128):
+                    try:
+                        uid, msg, when = self.queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    try:
+                        self.command(uid, msg, when)
+                    except (ValueError, OverflowError, TypeError) as e:
+                        self.errors.put((uid,str(e)))
+                now = time.monotonic()
+                before = self.world.tick if self.world else 0
+                steps = min(12, int((now-last)/PERIOD))
+                if steps:
+                    last = max(last+steps*PERIOD, now-.035)
+                    try:
+                        self.advance(now, steps)
+                    except RuntimeError as e:
+                        self.fault = str(e)
+                        self.paused = True
+                        self.errors.put((None, self.fault))
+                    if self.world:
+                        ticks += self.world.tick - before
+                if now-freq >= 1:
+                    self.hz = round(ticks/(now-freq))
+                    freq, ticks = now, 0
+                if now-broadcast >= 1/30:
+                    self.publish()
+                    broadcast = max(now-.01, broadcast+1/30)
+                self.stop.wait(.001 if self.members else .015)
+        finally:
+            self.finish_record()

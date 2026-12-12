@@ -1,0 +1,131 @@
+[
+  {
+    "field": "ul1",
+    "vehicles": 2,
+    "wall_s": 15.023,
+    "mean_hz": 501.4,
+    "packets_per_s": [
+      30.1,
+      30.0
+    ],
+    "last_clock_spread_s": 0.0,
+    "max_speed_per_vehicle": [
+      0.445,
+      0.445
+    ],
+    "errors": [],
+    "passed": true,
+    "lidar_profile": "odin1",
+    "rays": 1200,
+    "seats": [
+      0,
+      1
+    ],
+    "requested_hz": 15.0,
+    "lidar_hz": [
+      14.87,
+      14.67
+    ],
+    "distinct_snapshot_hz": [
+      14.87,
+      14.67
+    ],
+    "combined_mbit_s": 3.69,
+    "lidar_ms_p50": 13.2,
+    "lidar_ms_p95": 56.8
+  },
+  {
+    "field": "ul3",
+    "vehicles": 6,
+    "wall_s": 15.023,
+    "mean_hz": 499.3,
+    "packets_per_s": [
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0
+    ],
+    "last_clock_spread_s": 0.0,
+    "max_speed_per_vehicle": [
+      0.444,
+      0.444,
+      0.444,
+      0.444,
+      0.444,
+      0.444
+    ],
+    "errors": [],
+    "passed": true,
+    "lidar_profile": "odin1",
+    "rays": 1200,
+    "seats": [
+      0,
+      3
+    ],
+    "requested_hz": 15.0,
+    "lidar_hz": [
+      15.0,
+      15.0
+    ],
+    "distinct_snapshot_hz": [
+      15.0,
+      15.0
+    ],
+    "combined_mbit_s": 3.73,
+    "lidar_ms_p50": 15.1,
+    "lidar_ms_p95": 21.9
+  },
+  {
+    "field": "uc",
+    "vehicles": 10,
+    "wall_s": 15.034,
+    "mean_hz": 499.7,
+    "packets_per_s": [
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0
+    ],
+    "last_clock_spread_s": 0.0,
+    "max_speed_per_vehicle": [
+      0.4407,
+      0.4445,
+      0.4443,
+      0.4445,
+      0.4445,
+      0.4407,
+      0.4445,
+      0.4445,
+      0.4445,
+      0.444
+    ],
+    "errors": [],
+    "passed": true,
+    "lidar_profile": "odin1",
+    "rays": 1200,
+    "seats": [
+      0,
+      5
+    ],
+    "requested_hz": 15.0,
+    "lidar_hz": [
+      15.0,
+      15.0
+    ],
+    "distinct_snapshot_hz": [
+      15.0,
+      15.0
+    ],
+    "combined_mbit_s": 3.8,
+    "lidar_ms_p50": 37.9,
+    "lidar_ms_p95": 47.9
+  }
+]

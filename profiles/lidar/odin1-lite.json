@@ -1,0 +1,16 @@
+{
+  "name": "Odin1 Lite · 轻量深度",
+  "hfov": 120,
+  "vfov": 90,
+  "bottom_deg": -45,
+  "min_m": 0.15,
+  "max_m": 25,
+  "sigma_m": 0.03,
+  "hz": 10,
+  "width": 24,
+  "height": 18,
+  "native_grid": [240, 180],
+  "mount_m": [0.185, 0, 0.24],
+  "rpy_deg": [0, 0, 0],
+  "source": "https://manifoldtechltd.github.io/wiki/odin_series/odin1lite/12.%20Technical%20Specifications_.html"
+}

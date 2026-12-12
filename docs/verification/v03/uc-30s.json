@@ -1,0 +1,51 @@
+{
+  "field": "uc",
+  "vehicles": 10,
+  "wall_s": 30.005,
+  "mean_hz": 500.9,
+  "packets_per_s": [
+    30.0,
+    30.0,
+    30.0,
+    30.0,
+    30.0,
+    30.0,
+    30.0,
+    30.0,
+    30.0,
+    30.0
+  ],
+  "last_clock_spread_s": 0.0,
+  "max_speed_per_vehicle": [
+    0.4416,
+    0.4452,
+    0.4448,
+    0.4452,
+    0.4452,
+    0.4416,
+    0.4451,
+    0.445,
+    0.445,
+    0.4445
+  ],
+  "errors": [],
+  "passed": true,
+  "lidar_profile": "odin1",
+  "rays": 43200,
+  "seats": [
+    0,
+    5
+  ],
+  "requested_hz": 15.0,
+  "lidar_hz": [
+    15.0,
+    15.0
+  ],
+  "distinct_snapshot_hz": [
+    15.0,
+    15.0
+  ],
+  "combined_mbit_s": 20.74,
+  "lidar_ms_p50": 21.6,
+  "lidar_ms_p95": 31.8
+}

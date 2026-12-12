@@ -1,0 +1,5 @@
+{
+  "chassis_mass_kg": 22,
+  "spring_n_per_m": 4200,
+  "damping_ns_per_m": 190
+}

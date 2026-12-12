@@ -1,0 +1,95 @@
+{
+  "host": {
+    "os": "Linux",
+    "os_version": "Ubuntu 22.04.5 LTS",
+    "arch": "x86_64",
+    "python": "3.12.16",
+    "cpu_model": "Intel(R) Core(TM) i9-14900HX",
+    "physical_cores": 24,
+    "logical_cores": 32,
+    "memory_gib": 31.05,
+    "disk_free_gib": 201.06,
+    "nvidia_gpus": [
+      {
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "vram_mib": 8188,
+        "driver": "595.112.07",
+        "power_limit_w": null
+      }
+    ]
+  },
+  "utc": "20261212T144402507647Z",
+  "scene": "uc-reference",
+  "source_commit": "ffd1eb7d1d1a2d1654125d8f316fdb0fdac6d001",
+  "mujoco": "4.1.0",
+  "step_ms": 2.0,
+  "resolution": [
+    1920,
+    1080
+  ],
+  "requested_cars": [
+    1,
+    6,
+    10
+  ],
+  "runs": [
+    {
+      "cars": 1,
+      "geoms": 57154,
+      "physics": {
+        "mean_ms": 0.3582,
+        "p99_ms": 0.3711,
+        "realtime_factor": 5.58,
+        "min_travel_m": 2.64,
+        "steps": 1500
+      },
+      "view": {
+        "gl_renderer": "NVIDIA GeForce RTX 4060 Laptop GPU/PCIe/SSE2",
+        "rtx4060_active": true,
+        "fps": 153.7,
+        "frame_p95_ms": 6.57,
+        "physics_late_pct": 0.0,
+        "physics_elapsed_s": 2.9986
+      }
+    },
+    {
+      "cars": 6,
+      "geoms": 57179,
+      "physics": {
+        "mean_ms": 0.5509,
+        "p99_ms": 0.5735,
+        "realtime_factor": 3.63,
+        "min_travel_m": 2.64,
+        "steps": 1500
+      },
+      "view": {
+        "gl_renderer": "NVIDIA GeForce RTX 4060 Laptop GPU/PCIe/SSE2",
+        "rtx4060_active": true,
+        "fps": 146.6,
+        "frame_p95_ms": 6.96,
+        "physics_late_pct": 0.0,
+        "physics_elapsed_s": 2.9987
+      }
+    },
+    {
+      "cars": 10,
+      "geoms": 57199,
+      "physics": {
+        "mean_ms": 0.5642,
+        "p99_ms": 0.5933,
+        "realtime_factor": 3.54,
+        "min_travel_m": 2.64,
+        "steps": 1500
+      },
+      "view": {
+        "gl_renderer": "NVIDIA GeForce RTX 4060 Laptop GPU/PCIe/SSE2",
+        "rtx4060_active": true,
+        "fps": 147.3,
+        "frame_p95_ms": 6.87,
+        "physics_late_pct": 0.0,
+        "physics_elapsed_s": 2.9988
+      }
+    }
+  ],
+  "status": "complete"
+}
