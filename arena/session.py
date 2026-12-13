@@ -15,6 +15,7 @@ from .cross import ROOM_PROFILES as PROFILES
 
 LOG = logging.getLogger('room')
 VERSION = "0.5.0"
+FRAME_PERIOD = 1 / 60
 
 
 def scalar(value, low=-1, high=1):
@@ -39,6 +40,7 @@ class Room:
         self.loading = first
         self.members = {}
         self.controls = {}
+        self.step_deltas = {}
         self.paused = False
         self.recording = False
         self.frames = []
@@ -86,6 +88,7 @@ class Room:
             self.finish_record()
             self.fault = None
             self.controls.clear()
+            self.step_deltas.clear()
             self.members = dict.fromkeys(self.members, -1)
             self.world = world
             self.vehicle_rev.clear()
@@ -153,6 +156,7 @@ class Room:
             self.cursor = None
             self.paused = self.original_pause
         self.controls.clear()
+        self.step_deltas.clear()
 
     def command(self, uid, msg, when):
         op = msg.get("type")
@@ -163,6 +167,7 @@ class Room:
             self.members.pop(uid, None)
             self.vehicle_edits.pop(uid, None)
             self.controls.pop(uid, None)
+            self.step_deltas.pop(uid, None)
             if not self.members:
                 self.finish_record()
                 self.replay(False)
@@ -177,6 +182,7 @@ class Room:
                 raise ValueError('该驾驶席已有人')
             self.members[uid] = i
             self.controls.pop(uid, None)
+            self.step_deltas.pop(uid, None)
             return
         if op == 'vehicle':
             i = self.members[uid]
@@ -191,7 +197,8 @@ class Room:
             if when - self.vehicle_edits.get(uid, -10.) < .6:
                 raise ValueError('请稍后再切换底盘')
             self.vehicle_edits[uid] = when
-            self.controls.pop(uid,None)
+            self.controls.pop(uid, None)
+            self.step_deltas.pop(uid, None)
             self.world.set_vehicle(i, cfg)
             self.serial += 1
             self.vehicle_rev[i] = self.serial
@@ -203,16 +210,37 @@ class Room:
                 posture = msg.get('posture')
                 if posture not in (None, 'extend', 'retract'):
                     raise ValueError('姿态指令无效')
-                # yaw 正值为云台逆时针，pitch 正值为炮口上抬，posture 为 C/V 姿态键。
+                frame = msg.get('frame', 'chassis')
+                if frame not in ('chassis', 'turret'):
+                    raise ValueError('运动参考系无效')
+                ys = scalar(msg.get('yaw_step', 0), -0.5, 0.5)
+                ps = scalar(msg.get('pitch_step', 0), -0.5, 0.5)
+                # yaw 正值为云台逆时针，pitch 正值为炮口上抬，posture 为 Z/X 姿态键。
                 self.controls[uid] = (when, (*axes, msg.get('boost') is True, msg.get('brake') is True,
                                             msg.get('feed') is True, msg.get('fire') is True,
                                             scalar(msg.get('yaw',0)), scalar(msg.get('pitch',0)),
-                                            posture))
+                                            posture), frame)
+                if ys or ps:
+                    py, pp = self.step_deltas.get(uid, (0., 0.))
+                    self.step_deltas[uid] = (max(-0.5, min(0.5, py + ys)), max(-0.5, min(0.5, pp + ps)))
             return
         if uid != next(iter(self.members)):
             raise ValueError('仅房主可操作')
         value = msg.get('value') is True
-        if op in ('reset', 'timing', 'practiceBall'):
+        if op in ('targetMode', 'revive', 'heatMode'):
+            if not self.free or self.cursor is not None or self.pending is not None:
+                raise ValueError('请先进入自由训练并退出回放')
+            if op == 'revive':
+                self.world.revive()
+            elif op == 'heatMode':
+                mode = msg.get('value', msg.get('heatMode', msg.get('mode')))
+                self.world.set_heat_mode(mode)
+            else:
+                mode = msg.get('value', msg.get('targetMode', msg.get('mode')))
+                if mode not in ('static', 'patrol', 'spin'):
+                    raise ValueError('无效靶车模式')
+                self.world.target_mode = mode
+        elif op in ('reset', 'timing', 'practiceBall'):
             if op == 'timing' and msg.get('timing') not in ('free','match'):
                 raise ValueError('计时模式无效')
             if op == 'practiceBall' and (not self.free or type(msg.get('value')) is not bool
@@ -243,6 +271,7 @@ class Room:
             self.paused = False
             self.fault = None
             self.controls.clear()
+            self.step_deltas.clear()
         elif op == 'relief' and self.world.field == 'ul3' and type(msg.get('value')) is bool:
             self.pending_relief = value
             self.pending_profile = self.profile
@@ -258,6 +287,7 @@ class Room:
                 self.cursor = 0.
             self.paused = value
             self.controls.clear()
+            self.step_deltas.clear()
         elif op == 'record':
             self.start_record() if value else self.finish_record()
         elif op == 'replay':
@@ -277,12 +307,20 @@ class Room:
             return
         if not any(s >= 0 for s in self.members.values()):
             return
-        moves = [STOP] * len(self.world.carts)
+        # None is an unoccupied seat. An occupied seat with expired input brakes.
+        moves = [None if self.free else STOP] * len(self.world.carts)
         for uid, seat in self.members.items():
-            if seat >= 0 and uid in self.controls:
-                when, values = self.controls[uid]
+            if seat < 0:
+                continue
+            moves[seat] = STOP
+            ys, ps = self.step_deltas.pop(uid, (0., 0.))
+            if uid in self.controls:
+                when, values, frame = self.controls[uid]
                 if now-when < .25:
-                    moves[seat] = values
+                    if (ys or ps or frame != 'chassis') and steps > 0:
+                        moves[seat] = (*values, ys / steps, ps / steps, frame)
+                    else:
+                        moves[seat] = values
         for _ in range(steps):
             if not self.world.ended:
                 self.world.step(moves)
@@ -296,11 +334,12 @@ class Room:
                 self.paused = True
                 self.finish_record()
                 self.controls.clear()
+                self.step_deltas.clear()
                 break
 
     def publish(self):
         self.seq += 1
-        frame = dict(cars=[],t=0,zones=[],scores=[None,None],ended=False)
+        frame = dict(cars=[],t=0,zones=[],scores=[None,None],ended=False,targetMode='static')
         legacy = False
         limit = self.world.duration if self.world else duration(self.loading)
         if self.cursor is not None:
@@ -315,7 +354,9 @@ class Room:
         elif self.world:
             frame = self.world.frame()
         drivers = {s:uid for uid,s in self.members.items() if s>=0}
-        payload = dict(frame, type='state', profiles=PROFILES, chassis=getattr(self.world, 'chassis', None),
+        payload = dict(frame, targetMode=frame.get('targetMode', 'static'),
+                       heatMode=frame.get('heatMode', 'standard'),
+                       type='state', profiles=PROFILES, chassis=getattr(self.world, 'chassis', None),
                        vehicleRev=self.vehicle_rev, vehicles=self.world.vehicles if self.world else {},
                        relief=self.world.relief if self.world else False, field=self.world.field if self.world else self.loading,
                        ready=self.world is not None, loading=self.loading, error=self.fault, profile=self.profile,
@@ -360,9 +401,15 @@ class Room:
                 if now-freq >= 1:
                     self.hz = round(ticks/(now-freq))
                     freq, ticks = now, 0
-                if now-broadcast >= 1/30:
+                interval = FRAME_PERIOD if self.members else 1/30
+                if now-broadcast >= interval:
                     self.publish()
-                    broadcast = max(now-.01, broadcast+1/30)
-                self.stop.wait(.001 if self.members else .015)
+                    # Stay on the wall clock without spamming late frames.
+                    broadcast = max(now-interval/2, broadcast+interval)
+                # Count the work just done against this tick. With six cars
+                # a fixed sleep after every solve can accumulate a backlog.
+                delay = last + PERIOD - time.monotonic() if self.members else .015
+                if delay > 0:
+                    self.stop.wait(delay)
         finally:
             self.finish_record()

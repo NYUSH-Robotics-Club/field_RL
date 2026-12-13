@@ -2,6 +2,10 @@ import {teamOf,numberText,progress,metric} from './match.js';
 import {mountVehicles} from './vehicles.js';
 import {comparePanel} from './comparison.js';
 import {cameraProfiles,CameraLab} from './camera.js';
+const inputIntervalMs=16;
+export function startControlLoop(control){
+  return setInterval(control,inputIntervalMs);
+}
 const $=id=>document.getElementById(id);
 const halt={f:0,l:0,r:0,boost:false,brake:true};
 const blank={...halt,brake:false};
@@ -100,11 +104,12 @@ function programs(api){
   function control(raw,force){
     if(!ready||force)return raw;
     // The turret fields are not part of the drive program, so they pass through.
-    const turret={yaw:raw.yaw||0,pitch:raw.pitch||0,posture:raw.posture??null};
+    const turret={yaw:raw.yaw||0,pitch:raw.pitch||0,
+      yaw_step:raw.yaw_step,pitch_step:raw.pitch_step,posture:raw.posture??null};
     const car=api.getState()?.cars[api.getSeat()];if(!car)return {...halt,...turret};
     const profile=api.getState()?.vehicles?.[api.getSeat()];
     const limits=[profile?.max_linear_mps??.9,profile?.max_angular_radps??1.2];
-    const now=performance.now(),dt=last?Math.max(.001,Math.min(.12,(now-last)/1000)):.04;
+    const now=performance.now(),dt=last?Math.max(.001,Math.min(.12,(now-last)/1000)):inputIntervalMs/1000;
     const idle=!(raw.f||raw.l||raw.r),sig=[Math.sign(raw.f),Math.sign(raw.l),Math.sign(raw.r),raw.brake].join('/');
     if(sig!==signature){signature=sig;output=null}
     if(!busy){

@@ -2,7 +2,7 @@ import {sideOf,displayTime,numberText,phase,result,metric} from './match.js';
 import {Arena,fields,teams} from './arena.js';
 import {updateCross} from './cross.js';
 import {updateTeamUI} from './team-ui.js';
-import {mountLab} from './lab.js';
+import {mountLab,startControlLoop} from './lab.js';
 import {mountOperator} from './operator.js';
 import {cameraProfiles} from './camera.js';
 let lab,opHud,operating=false,lastCamera=0,latency=null,rateFPS=0,activePing=null;
@@ -13,6 +13,8 @@ const query=key?'?key='+encodeURIComponent(key):'';
 $('download').href='/api/replay'+query;
 let newest=null,arena,socket,id,admin=false,state,mine=-1,focus=0,loaded=false,autoseat=true,roster='',toastTimer;
 let waitingSeat=-1,failed=false;
+let mouseYawStep=0,mousePitchStep=0,mouseLeft=false,mouseRight=false,mouseDrag=false;
+const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 const held=new Set(), axes=['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight','Space','KeyG',
   'ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyZ','KeyX'];
 const coarse=matchMedia('(pointer: coarse)');
@@ -20,7 +22,7 @@ const label=car=>(car.team?'蓝':'红')+'方 '+String(1+car.i%(state.cars.length
 const online=()=>socket?.readyState===WebSocket.OPEN&&id!=null;
 const watching=()=>state?.mode==='replay';
 const active=()=>online()&&state?.ready&&loaded&&!state.loading&&!state.paused&&!watching()&&mine!==-1&&waitingSeat===-1&&!document.hidden;
-const send=(type,props={})=>{if(online()&&socket.bufferedAmount<32768)socket.send(JSON.stringify({type,...props}))};
+const send=(type,props={})=>{if(!online()||socket.bufferedAmount>=32768)return false;socket.send(JSON.stringify({type,...props}));return true};
 const set=(key,text)=>{if($(key).textContent!==String(text))$(key).textContent=text};
 const blocked=()=>!!document.querySelector('dialog[open],.menu:not([hidden])');
 function banner(title,detail=''){
@@ -33,27 +35,37 @@ function toast(text){
 function control(force=false){
   if(!active()&&!force)return;
   const k=code=>Number(held.has(code));
+  const yaw=k('ArrowLeft')-k('ArrowRight');
+  const pitch=k('ArrowUp')-k('ArrowDown');
+  const yaw_step=mouseYawStep,pitch_step=mousePitchStep;
+  const fireKey=k('KeyF')>0;
   const inputs={f:k('KeyW')-k('KeyS'),l:k('KeyA')-k('KeyD'),r:k('KeyQ')-k('KeyE'),
     boost:held.has('ShiftLeft')||held.has('ShiftRight'),brake:held.has('Space'),
-    feed:k('KeyG')>0,fire:k('KeyF')>0,
+    feed:k('KeyG')>0||fireKey||mouseLeft,fire:fireKey||mouseLeft||mouseRight,
     // Turret: yaw positive turns counter-clockwise, pitch positive raises the muzzle.
     // Z and X are the posture keys of the firmware (C and V are taken by the room).
-    yaw:k('ArrowLeft')-k('ArrowRight'),pitch:k('ArrowUp')-k('ArrowDown'),
+    yaw,pitch,yaw_step,pitch_step,
+    frame:operating&&state?.profile==='cross'?'turret':'chassis',
     posture:held.has('KeyZ')?'retract':held.has('KeyX')?'extend':null};
-  send('input',lab?.control(inputs,force)??inputs);
+  if(send('input',lab?.control(inputs,force)??inputs)){mouseYawStep=0;mousePitchStep=0}
 }
 function keyPaint(){
   for(const k of all('[data-code]'))k.classList.toggle('pressed',held.has(k.dataset.code)||k.dataset.code==='ShiftLeft'&&held.has('ShiftRight'));
 }
+function releasePointer(){
+  mouseYawStep=mousePitchStep=0;mouseLeft=mouseRight=mouseDrag=false;
+  if(document.pointerLockElement)document.exitPointerLock?.();
+}
 function release(keepModule=false){
   if(keepModule!==true)lab?.stop();
+  releasePointer();
   held.clear();keyPaint();if(mine>=0)control(true);
 }
 function press(code,down){
   if(down&&(active()||waitingSeat>=0))held.add(code);else held.delete(code);
   keyPaint();control();
 }
-setInterval(()=>control(),40);
+startControlLoop(control);
 window.addEventListener('blur',release);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
 window.addEventListener('pagehide',()=>{release();if(socket){socket.onclose=null;socket.close()}});
@@ -117,7 +129,7 @@ function camera(n){arena.setView(n);all('[data-camera]').forEach(el=>el.classLis
 all('[data-camera]').forEach(el=>el.onclick=()=>camera(+el.dataset.camera));
 function cockpit(on){
   if(on===operating||on&&(!loaded||!state?.ready||state.loading||!online()))return;
-  menus();release(true);
+  menus();releasePointer();
   if(on){
     lastCamera=arena.view;
     if(!$('instruments').hidden)$('closeLab').click();
@@ -128,6 +140,7 @@ function cockpit(on){
   document.body.classList.toggle('operating',on);
   camera(on?1:lastCamera);arena.setOperator(on?cameraProfiles[0]:null);
   opHud.show(on);
+  if(mine>=0&&active())control();
   if(state?.cars?.length)hud(state);
 }
 $('operatorBtn').onclick=()=>cockpit(true);
@@ -158,6 +171,13 @@ for(const button of all('[data-timing]'))button.onclick=()=>{
 $('practiceBall').onclick=()=>confirmAction(state.ball?'移除荧光运动球？':'添加荧光运动球？',
   '保留驾驶席和底盘，重新开始自由训练。荧光运动球在红方 01 前方自然落地，可用车推动。在传感器的控区页查看接触记录。',
   ()=>send('practiceBall',{value:!state.ball}));
+for(const button of all('[data-target-mode]'))button.onclick=()=>{
+  if(button.dataset.targetMode!==state?.targetMode)send('targetMode',{value:button.dataset.targetMode});
+};
+for(const button of all('[data-heat-mode]'))button.onclick=()=>{
+  if(button.dataset.heatMode!==state?.heatMode)send('heatMode',{value:button.dataset.heatMode});
+};
+$('revive').onclick=()=>{send('revive');menus()};
 $('resetBtn').onclick=()=>confirmAction('重置本局？','车辆将回到出发位，控区状态和计时将重置。',()=>send('reset'));
 $('pauseBtn').onclick=$('resume').onclick=()=>{release();send('pause',{value:!state.paused})};
 $('record').onclick=()=>send('record',{value:state.mode!=='record'});
@@ -175,9 +195,9 @@ window.addEventListener('keydown',e=>{
   if(axes.includes(e.code)&&!blocked()){
     e.preventDefault();if(!e.repeat)press(e.code,true);return;
   }
-  // Driving takes F for the launcher, the rest of the time F stays fullscreen.
-  if(e.code==='KeyF'&&operating&&!blocked()){
-    e.preventDefault();press(e.code,true);return;
+  // Driving cross takes F for the launcher in every view; otherwise F stays fullscreen.
+  if(e.code==='KeyF'&&!blocked()&&(operating||(mine>=0&&state?.profile==='cross'&&!watching()))){
+    e.preventDefault();if(!e.repeat)press(e.code,true);return;
   }
   if(e.repeat)return;
   if(e.code==='KeyO'&&!blocked()){e.preventDefault();cockpit(!operating);return}
@@ -192,6 +212,35 @@ window.addEventListener('keydown',e=>{
   }
 });
 window.addEventListener('keyup',e=>{if(held.has(e.code))press(e.code,false)});
+const trackEl=$('track');
+trackEl.addEventListener('mousedown',e=>{
+  if(!operating||state?.profile!=='cross'||!active()||blocked())return;
+  if(document.pointerLockElement!==trackEl){
+    try{trackEl.requestPointerLock?.()}catch{}
+    if(e.button===0)mouseDrag=true;
+    return;
+  }
+  if(e.button===0){mouseLeft=true;control()}
+  else if(e.button===2){mouseRight=true;control()}
+});
+window.addEventListener('mouseup',e=>{
+  if(e.button===0){mouseDrag=false;if(mouseLeft){mouseLeft=false;control()}}
+  else if(e.button===2&&mouseRight){mouseRight=false;control()}
+});
+window.addEventListener('mousemove',e=>{
+  if(!operating||state?.profile!=='cross'||!active())return;
+  if(document.pointerLockElement!==trackEl&&!mouseDrag)return;
+  mouseYawStep=clamp(mouseYawStep-e.movementX*.0028,-.5,.5);
+  mousePitchStep=clamp(mousePitchStep-e.movementY*.0028,-.5,.5);
+});
+trackEl.addEventListener('contextmenu',e=>{if(operating&&state?.profile==='cross')e.preventDefault()});
+document.addEventListener('pointerlockchange',()=>{
+  if(document.pointerLockElement!==trackEl){
+    const hadInput=mouseLeft||mouseRight||mouseYawStep!==0||mousePitchStep!==0;
+    mouseLeft=false;mouseRight=false;mouseDrag=false;mouseYawStep=0;mousePitchStep=0;
+    if(hadInput)control();
+  }
+});
 for(const b of all('#touch button')){
   b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);press(b.dataset.code,true)};
   b.onlostpointercapture=()=>press(b.dataset.code,false);
@@ -232,6 +281,12 @@ function icon(id,href,text){
 }
 function hud(s){
   const car=s.cars[focus]||s.cars[0], replay=watching(),rec=s.mode==='record',end=s.ended;
+  if(operating){
+    opHud.update(s,car,{mine,admin,held,online:online(),fps:rateFPS,latency,
+      controller:lab?.controller?.()||'标准驾驶'});
+    updateTeamUI(s,car,arena.view,mine);
+    return;
+  }
   for(const [i,key] of ['red','blue'].entries()){
     const value=numberText(s,i);set(key,value);
     $(key).classList.toggle('long',String(value).length>4);
@@ -244,8 +299,6 @@ function hud(s){
   const vehicleName=s.vehicles?.[car.i]?.name||s.chassis?.name||(s.profile==='heavy'?'重载样车':'标准样车');
   set('vehicleName',vehicleName);
   $('controlsEntry').firstChild.textContent=s.chassis?'当前底盘 ':'导入运动定义 ';
-  if(operating)opHud.update(s,car,{mine,admin,held,online:online(),fps:rateFPS,latency,
-    controller:lab?.controller?.()||'标准驾驶'});
   set('seatLabel',(replay?'回放 · ':mine<0?'观战 · ':'')+label(car));set('carTag',label(car)+' · '+vehicleName);
   $('carTag').style.setProperty('--team',teams[car.team]);
   set('speed',car.v.toFixed(2));set('yaw',car.w.toFixed(2));
@@ -268,9 +321,7 @@ function hud(s){
   }
   seats(s);map(s);updateTeamUI(s,car,arena.view,mine);
 }
-async function accept(s){
-  const old=state,changed=!state?.ready||state.field!==s.field||state.profile!==s.profile||state.relief!==s.relief;
-  state=s;
+function updateMenus(s){
   const canManage=admin&&!s.loading;
   set('regulation',({ul3:5,ul1:2,uc:7})[s.field]+' 分钟');
   for(const b of all('[data-timing]')){
@@ -282,6 +333,12 @@ async function accept(s){
   $('practiceBall').disabled=!canManage||watching();
   $('practiceBall').classList.toggle('active',!!s.ball);
   set('ballState',s.ball?'开启':'关闭');
+  $('crossTraining').hidden=!(s.free&&s.profile==='cross');
+  for(const b of all('#crossTraining button')){
+    b.disabled=!canManage||!s.ready||watching();
+    if(b.dataset.targetMode)b.setAttribute('aria-pressed',String(s.targetMode===b.dataset.targetMode));
+    if(b.dataset.heatMode)b.setAttribute('aria-pressed',String((s.heatMode??'standard')===b.dataset.heatMode));
+  }
   $('relief').hidden=s.field!=='ul3';$('relief').disabled=!canManage;
   $('sourceMesh').hidden=s.field!=='uc';
   set('sourceLabel',arena.sourceMesh?'开启 · 349 万面':'自适应');
@@ -297,6 +354,17 @@ async function accept(s){
   set('fieldNote',admin?'切换场地或车型将重置本局进度和驾驶席。':'只有房主可以切换场地和车型。');
   for(const b of ['seatBtn','resume','pauseBtn','resetBtn','record','replay']){
     if(!s.ready||s.loading||!loaded)$(b).disabled=true;
+  }
+}
+let menuState;
+async function accept(s){
+  const old=state,changed=!state?.ready||state.field!==s.field||state.profile!==s.profile||state.relief!==s.relief;
+  state=s;
+  const signature=[admin,loaded,s.ready,s.loading,s.field,s.profile,s.profiles,s.free,!!s.ball,
+    s.targetMode,s.heatMode??'standard',s.relief,arena.sourceMesh,watching()].join('|');
+  if(signature!==menuState){
+    menuState=signature;
+    updateMenus(s);
   }
   if(!s.ready||s.loading){
     if(operating)cockpit(false);
@@ -319,7 +387,7 @@ async function accept(s){
   if(!loaded)return;
   if(!$('banner').hidden)banner('');
   s=state;
-  $('seatBtn').disabled=false;
+  if($('seatBtn').disabled)$('seatBtn').disabled=false;
   if(autoseat){
     autoseat=false;
     if(admin&&!watching()&&s.cars[0]?.driver==null)requestSeat(0);
@@ -368,11 +436,14 @@ function connect(){
 }
 let last=performance.now(),interval=last,frames=0;
 function animate(now){
+  requestAnimationFrame(animate);
   // Drop obsolete interpolation frames instead of replaying a slow GPU's backlog.
   if(newest){const packet=newest;newest=null;accept(packet)}
-  if(loaded&&state?.ready&&!state.loading&&!document.querySelector('dialog[open]')){arena.draw(state,focus,(now-last)/1000);lab.draw(now);frames++}
+  try{
+    if(loaded&&state?.ready&&!state.loading&&!document.querySelector('dialog[open]')){arena.draw(state,focus,(now-last)/1000);lab.draw(now);frames++}
+  }catch(error){console.error('render frame error',error)}
   if(now-interval>=800){rateFPS=Math.round(frames*1000/(now-interval));set('fps',rateFPS+' FPS');interval=now;frames=0}
-  last=now;requestAnimationFrame(animate);
+  last=now;
 }
 try{
   arena=new Arena($('track'));

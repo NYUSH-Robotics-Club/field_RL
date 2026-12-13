@@ -71,7 +71,8 @@
   },
   "projectile": {
     "type": "small",
-    "count": 1,
+    "count": 16,
+    "flight_timeout_s": 5.0,
     "friction": [
       1.15,
       0.002,
@@ -79,7 +80,7 @@
     ],
     "drag_linear": 0.02,
     "drag_quadratic": 0.02,
-    "note": "尺寸与质量取 projectiles[type]。弹丸为自由刚体，重力自然形成下坠；drag 为空气阻力系数。count 为弹仓一次装填的发数，训练室逐发自动补弹。"
+    "note": "尺寸与质量取 projectiles[type]。弹丸为自由刚体，重力自然形成下坠；drag 为空气阻力系数。count 为并发仿真刚体池容量，实际可用弹量由 robot 配置。"
   },
   "motors": {
     "feed": {
@@ -175,7 +176,7 @@
       "mass_kg": 0.15,
       "nip_preload_m": 0.0002,
       "note": "摩擦轮竖轴对夹。轮面半径取 30mm，使 7500rpm 的固件设定转速对应 23.56m/s 出膛速度，低于规则手册表 3-5 规定的 25m/s 射击初速度上限。",
-      "extra_inertia_kg_m2": 0.0008,
+      "extra_inertia_kg_m2": 0.00025,
       "extra_inertia_note": "摩擦轮连同轮毂与联轴器的转动惯量；2 ms 步长下速度环需要足够的转动惯量保持稳定。",
       "grip_note": "摩擦轮与弹丸的接触在 2 ms 步长下无法分辨，夹口按摩擦轮线速度估算弹丸出膛速度，出膛后的飞行与判伤仍为动力学求解。"
     },
@@ -204,10 +205,10 @@
     "link_thickness_m": 0.004,
     "sprocket_radius_m": 0.024,
     "idler_radius_m": 0.02,
+    "ball_pitch_m": 0.013,
     "feed_release_rpm": 100,
-    "fire_speed_rpm": 500,
-    "reload_distance_m": 8,
-    "feed_note": "拨弹盘电机正转即视为向摩擦轮推上一颗弹丸；弹链一次只过一颗，所以下一颗要等链轮转过一整圈。",
+    "fire_speed_rpm": 6800,
+    "feed_note": "仿真弹链节距按 16.8 mm 弹径加 5.2 mm 间隙估计。夹口最多暂存一颗，后续每推进一个节距可供一颗。",
     "fire_note": "摩擦轮开启即视为击发一颗弹丸，出膛速度按摩擦轮轮面线速度估算。",
     "note": "弹仓存弹，拨弹电机驱动链轮，链节沿弹道把弹丸送到摩擦轮夹口。本段坐标是发射机构自身坐标系：原点在该机构参考点，+X 为出弹方向。机构挂接在云台头部刚体上，安装位置见 local-models/cross-gimbal.json 的 kinematics.launcher_mount（发射机构坐标 → 头部坐标的平移），因此 deck_z_m 与 frame_bottom_m 相同、不再生成甲板支架。出膛位置 muzzle_x_m 由原车 CAD 头部量出：炮口在小 pitch 铰点前方 0.204m。供弹与击发按固件指令判定，不做全过程接触求解；出膛后的飞行、下坠与判伤为动力学求解。几何随 projectiles[type] 的半径缩放。"
   },
@@ -215,6 +216,16 @@
     "chassis_type": "血量优先",
     "level": 1,
     "hp": 200,
+    "ammo_initial": 200,
+    "ammo_free": 500,
+    "chassis_power_limit_w": 45.0,
+    "chassis_power_buffer_j": 60.0,
+    "parking_brake": {
+      "wheel_damping_nm_s_rad": 0.3,
+      "gimbal_damping_nm_s_rad": 5.0,
+      "gimbal_stiffness_nm_rad": 320.0,
+      "note": "训练室假设值。阵亡后电机输出归零，轮组由被动阻尼制动，云台以断电时的姿态为弹簧平衡位置，仍受重力和外部碰撞影响。"
+    },
     "hp_note": "表 5-17 步兵机器人底盘属性：血量优先 1 级上限血量 200，底盘功率上限 45W。2027 赛季机器人只有一条血量池，装甲模块不再单独计血。",
     "launcher_type": "冷却优先",
     "launcher_level": 1,

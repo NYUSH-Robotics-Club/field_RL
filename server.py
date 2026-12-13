@@ -1,12 +1,14 @@
 """RM Sim practice room. Run from the repository root."""
 import argparse
 import asyncio
+from collections import deque
 import contextlib
 import ipaddress
 import json
 import logging
 from pathlib import Path
 import queue
+import re
 import secrets
 import shutil
 import socket
@@ -25,7 +27,7 @@ from arena.feeds import Feeds
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger("rm-sim")
-ALLOWED = {"profile", "input", "seat", "field", "pause", "reset", "record", "replay", "seek", "timing", "practiceBall", "vehicle", "relief", "ping"}
+ALLOWED = {"profile", "input", "seat", "field", "pause", "reset", "record", "replay", "seek", "timing", "practiceBall", "vehicle", "relief", "targetMode", "revive", "heatMode", "ping"}
 
 
 def application(room, key="", open_url=None, peer=None):
@@ -65,20 +67,23 @@ def application(room, key="", open_url=None, peer=None):
     app = web.Application(middlewares=[check])
 
     async def hello(uid):
-        ws = clients[uid]
+        ws, _ = clients[uid]
         await ws.send_json(dict(type='hello', id=uid, version=VERSION, admin=next(iter(clients)) == uid))
 
     async def ws_connect(request):
         if len(clients) >= 32:
             raise web.HTTPServiceUnavailable(text="Room full")
-        ws = web.WebSocketResponse(max_msg_size=2048, heartbeat=10, compress=False)
+        ws = web.WebSocketResponse(max_msg_size=2048, heartbeat=10, compress=True)
         await ws.prepare(request)
         uid = secrets.token_hex(5)
-        clients[uid] = ws
+        # Keep the newest messages if a reader falls behind.
+        updates = deque(maxlen=128)
+        clients[uid] = ws, updates
         room.queue.put_nowait((uid,dict(type='_join'),time.monotonic()))
+        stream = None
         try:
             await hello(uid)
-            await ws.send_str(room.packet)
+            stream = asyncio.create_task(send_states(ws, updates))
             start, seen = time.monotonic(), 0
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
@@ -107,6 +112,10 @@ def application(room, key="", open_url=None, peer=None):
             was_host = uid == next(iter(clients), None)
             clients.pop(uid, None)
             room.queue.put_nowait((uid,dict(type='_quit'),time.monotonic()))
+            if stream:
+                stream.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await stream
             if clients and was_host:
                 with contextlib.suppress(ConnectionError, RuntimeError):
                     await hello(next(iter(clients)))
@@ -130,7 +139,7 @@ def application(room, key="", open_url=None, peer=None):
 
     async def file(request):
         name = request.match_info.get('name') or 'index.html'
-        if name == 'local-models/cross.glb':
+        if name in ('local-models/cross.glb', 'local-models/cross-turret-assembly.json'):
             path = ROOT / name
         elif name in ('profiles/import-example.json','profiles/demo.rmcar.json',
                     'profiles/ethercat.rmcar.json','profiles/cboard.rmcar.json'):
@@ -158,35 +167,50 @@ def application(room, key="", open_url=None, peer=None):
             response.content_type = 'text/javascript'
         return response
 
+    async def close_socket(ws, code=1000):
+        with contextlib.suppress(ConnectionError, RuntimeError, TimeoutError):
+            await asyncio.wait_for(ws.close(code=code), timeout=1.0)
+
     async def send(ws, message):
         try:
-            await asyncio.wait_for(ws.send_str(message), timeout=.25)
+            # Per-client senders can ride out a short Wi-Fi stall independently.
+            await asyncio.wait_for(ws.send_str(message), timeout=2)
         except (ConnectionError, RuntimeError, TimeoutError):
-            await ws.close()
+            await close_socket(ws)
+            return False
+        return True
+
+    async def send_states(ws, updates):
+        # A slow reader skips stale snapshots without stalling other seats.
+        last = None
+        while not ws.closed:
+            while updates:
+                if not await send(ws, updates.popleft()):
+                    return
+            packet = room.packet
+            if packet is not last:
+                if not await send(ws, packet):
+                    return
+                last = packet
+            await asyncio.sleep(.004)
 
     async def send_updates():
-        last = None
         while True:
             if not engine.is_alive():
                 LOG.error("Physics worker stopped")
-                for ws in list(clients.values()):
-                    await ws.close(code=1011)
+                await asyncio.gather(*(close_socket(ws, 1011) for ws, _ in clients.values()))
                 return
-            packet = room.packet
-            if packet != last:
-                last = packet
-                if clients:
-                    await asyncio.gather(*(send(ws, packet) for ws in list(clients.values())))
             while not room.notices.empty():
                 notice = json.dumps({'type':'notice','message':room.notices.get_nowait()},ensure_ascii=False)
-                await asyncio.gather(*(send(ws, notice) for ws in list(clients.values())))
+                for _, updates in clients.values():
+                    updates.append(notice)
             while not room.errors.empty():
                 target, message = room.errors.get_nowait()
                 notice = json.dumps({'type':'error','message':message},ensure_ascii=False)
-                for uid,ws in list(clients.items()):
+                for uid, (_, updates) in clients.items():
                     if target in (uid,None):
-                        await send(ws, notice)
-            await asyncio.sleep(.009 if clients else .05)
+                        updates.append(notice)
+            await asyncio.sleep(.004 if clients else .05)
 
     async def lifecycle(app):
         engine.start()
@@ -201,8 +225,8 @@ def application(room, key="", open_url=None, peer=None):
         await asyncio.to_thread(engine.join, 4)
 
     async def close(app):
-        for ws in list(clients.values()) + list(feeds.readers):
-            await ws.close(code=1001)
+        sockets = [ws for ws, _ in clients.values()] + list(feeds.readers)
+        await asyncio.gather(*(close_socket(ws, 1001) for ws in sockets))
 
     app.cleanup_ctx.append(lifecycle)
     app.on_shutdown.append(close)
@@ -249,17 +273,22 @@ def main():
     group = cli.add_mutually_exclusive_group()
     group.add_argument('--peer', type=ipaddress.IPv4Address, help='Allow just one additional private LAN address')
     group.add_argument('--lan', action='store_true', help="Enable room on local network with a temporary join key")
+    group.add_argument('--lan-key-file', type=Path, help="Serve on LAN using a private URL-safe key file")
     cli.add_argument('--open',action='store_true', help="Open local client")
     cli.add_argument('--recordings',type=Path,default=ROOT/'recordings')
     args = cli.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
     key = secrets.token_urlsafe(20) if args.lan else ''
+    if args.lan_key_file:
+        key = args.lan_key_file.read_text(encoding='ascii').strip()
+        if not re.fullmatch(r'[A-Za-z0-9_-]{27,128}', key):
+            cli.error('Invalid LAN key file')
     suffix = '/#key=' + key if key else '/'
     if args.peer and not args.peer.is_private:
         cli.error('Expected a private peer address')
-    host = '0.0.0.0' if (args.lan or args.peer) else "127.0.0.1"
+    host = '0.0.0.0' if (key or args.peer) else "127.0.0.1"
     url = f'http://127.0.0.1:{args.port}'+suffix
-    print('RM SIM', VERSION, url, flush=True)
+    print('RM SIM', VERSION, url.split('#')[0] if args.lan_key_file else url, flush=True)
     if args.lan:
         try:
             addresses = socket.gethostbyname_ex(socket.gethostname())[2]

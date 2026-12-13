@@ -1,26 +1,14 @@
-"""Chassis-fixed drive axes and the magazine and chain launcher.
+"""Offline omni chassis, articulated turret and pooled MuJoCo projectiles.
 
-The vehicle carries the launcher deployed from the crosstunnel-infantry
-firmware. The feed motor turns a drive sprocket and the chain below the
-magazine carries a single projectile up to the nip of two friction wheels.
-
-The launcher geometry lives in local-models/cross-shooter.json and the
-control law in arena/cross_shooter.py. The launcher and the armor modules
-are welded to the chassis. The projectile is a free body, so gravity gives a
-shot its real drop.
-
-How the projectile reaches the nip is not solved by the simulator: the
-firmware decides when the feeder pushes a projectile forward and the
-training room follows that decision. The chain links move with the drive
-sprocket so the mechanism reads correctly on screen, the projectile is
-placed at the nip when the turntable runs and it leaves the muzzle with the
-estimated surface speed of the friction wheels. Its flight, its drop and the
-hit on an armor module are a full dynamic solve.
+Magazine and nip positions follow the simulated chain. After release each
+free body integrates independently until the referee terminates its flight.
 """
+from itertools import combinations
 import json
 from math import atan2,cos,sin,sqrt,pi
 from pathlib import Path
 
+import mujoco as mj
 import numpy as np
 
 from . import cross_gimbal
@@ -44,10 +32,54 @@ NIP = 'nip'
 FLIGHT = 'flight'
 
 
+def point_velocity(model, data, body, point):
+    """World velocity at a point fixed to the body, relative to its inertial frame."""
+    twist = np.empty(6)
+    mj.mj_objectVelocity(model, data, mj.mjtObj.mjOBJ_BODY, body, twist, 0)
+    return twist[3:] + np.cross(twist[:3], point - data.xipos[body])
+
+
 def definition():
     if not INSTALLED:
         raise ValueError('未安装本地底盘')
-    return json.loads((LOCAL/'cross-model.json').read_text(encoding='utf8'))
+    spec = json.loads((LOCAL/'cross-model.json').read_text(encoding='utf8'))
+    assembly_file = LOCAL/'cross-turret-assembly.json'
+    if assembly_file.is_file():
+        source = json.loads(assembly_file.read_text(encoding='utf8'))['source']
+        angle = source.get('cad_yaw_offset_rad', 0.)
+        if angle:
+            if abs(abs(angle)-pi) > 1e-8:
+                raise ValueError('Expected an axial CAD frame (0 or ±π)')
+            _rotate_chassis(spec)
+    return spec
+
+
+def _rotate_chassis(spec):
+    """Convert the raw STEP export to +X forward, retaining the drive order."""
+    def turn(p):
+        p[0], p[1] = -p[0], -p[1]
+
+    chassis, groups, boxes = spec['chassis'], spec['groups'], spec['boxes']
+    turn(chassis['com_m'])
+    for group in groups.values():
+        turn(group['com_m'])
+        # R I R^T for R = diag(-1, -1, 1) changes only xz and yz.
+        inertia = group['inertia_kg_m2']
+        inertia[4], inertia[5] = -inertia[4], -inertia[5]
+    for box in boxes:
+        turn(box['pos'])
+    for hub in chassis['hubs']:
+        turn(hub)
+    # Opposite corners exchange places, as do opposite body panels.
+    for i in (0, 1):
+        j = i + 2
+        boxes[i], boxes[j] = boxes[j], boxes[i]
+        hubs = chassis['hubs']
+        hubs[i], hubs[j] = hubs[j], hubs[i]
+        for part in ('Wheel', 'Carrier'):
+            a, b = f'{part}{i}', f'{part}{j}'
+            groups[a], groups[b] = groups[b], groups[a]
+    spec['cad_half_turn'] = True
 
 
 def shooter_definition():
@@ -133,18 +165,15 @@ def launcher_geometry(spec, chassis_front=0.):
                                         max(nip_x+wheel_radius+.006, chassis_front+.012))),
                 feed_release_rpm=float(feed['feed_release_rpm']),
                 fire_speed_rpm=float(feed['fire_speed_rpm']),
-                reload_distance=float(feed['reload_distance_m']),
-                speed_limit=float(entry.get('muzzle_speed_limit_mps', 50.)))
+                ball_pitch=float(feed['ball_pitch_m']),
+                flight_timeout=float(projectile['flight_timeout_s']))
 
 
 def _launcher(name, spec, geo, pos=(0.,0.,0.)):
     """Return the launcher bodies, actuators and exclusions for one vehicle.
 
-    The magazine holds one projectile, the feed motor turns the drive
-    sprocket and the chain below the magazine carries the projectile to the
-    friction wheels. Both friction wheels spin about a vertical axis and
-    squeeze the projectile, so the firmware signs give the forward
-    direction.
+    The sprocket moves the chain under the magazine. The two vertical
+    wheels counter-rotate at the nip.
     """
     drive = spec['drive']
     motor = drive['motor']
@@ -206,7 +235,7 @@ def _launcher(name, spec, geo, pos=(0.,0.,0.)):
         <inertial pos="0 0 0" mass="{link_mass:.6g}" diaginertia="1e-6 1e-6 1e-6"/>
         <geom name="{name}_link{index}" type="box"
               size="{geo['link_length']/2:.6g} {geo['link_width']/2:.6g} {geo['link_thickness']/2:.6g}"
-              contype="0" conaffinity="0" friction="1.2 .002 .0001" rgba=".48 .50 .55 1"/>
+              group="3" contype="0" conaffinity="0" friction="1.2 .002 .0001" rgba=".48 .50 .55 1"/>
       </body>
     """)
     # Drive sprocket. The geared motor appears at the output shaft as its
@@ -222,7 +251,7 @@ def _launcher(name, spec, geo, pos=(0.,0.,0.)):
                   diaginertia="{0.00024+reflected:.6g} {0.0001+reflected:.6g} {0.00024+reflected:.6g}"/>
         <geom name="{name}_feeder" type="cylinder"
               size="{geo['sprocket_radius']:.6g} {float(feeder['half_length_m']):.6g}"
-              euler="1.5707963267948966 0 0" contype="0" conaffinity="0"
+              euler="1.5707963267948966 0 0" group="3" contype="0" conaffinity="0"
               friction="1.1 .002 .0001" rgba=".62 .64 .68 1"/>
       </body>
     """)
@@ -234,7 +263,7 @@ def _launcher(name, spec, geo, pos=(0.,0.,0.)):
         <inertial pos="0 0 0" mass="0.05" diaginertia="1.2e-5 1.2e-5 1.2e-5"/>
         <geom name="{name}_idler" type="cylinder"
               size="{geo['idler_radius']:.6g} {float(feeder['half_length_m']):.6g}"
-              euler="1.5707963267948966 0 0" contype="0" conaffinity="0" rgba=".62 .64 .68 1"/>
+              euler="1.5707963267948966 0 0" group="3" contype="0" conaffinity="0" rgba=".62 .64 .68 1"/>
       </body>
     """)
     for code in ('frictionL','frictionR'):
@@ -245,11 +274,11 @@ def _launcher(name, spec, geo, pos=(0.,0.,0.)):
         side = 1. if code == 'frictionL' else -1.
         parts.append(f"""
       <body name="{name}_{code}" pos="{geo['nip_x']:.6g} {side*geo['wheel_y']:.6g} {geo['ball_z']:.6g}">
-        <joint name="{name}_{code}" type="hinge" axis="{vec(wheel['axis'])}" damping=".002"/>
+        <joint name="{name}_{code}" type="hinge" axis="{vec(wheel['axis'])}" damping="5e-5"/>
         <inertial pos="0 0 0" mass="{motor_mass+float(friction['mass_kg']):.6g}"
                   diaginertia="{0.0004+reflected+extra:.6g} {0.0004+reflected+extra:.6g} {0.00018+reflected+spin+extra:.6g}"/>
         <geom name="{name}_{code}" type="cylinder" size="{geo['wheel_radius']:.6g} {geo['wheel_half']:.6g}"
-              contype="0" conaffinity="0" rgba=".72 .55 .18 1"/>
+              group="3" contype="0" conaffinity="0" rgba=".72 .55 .18 1"/>
       </body>
     """)
     parts.append('</body>')
@@ -272,9 +301,7 @@ def _gimbal(name, gimbal, launcher=''):
     muzzle direction into the forward axis of the packaged model.
 
     The launcher XML is nested inside the head body, so the whole mechanism
-    follows the head. The stand-in geoms carry no contact: the corridor is
-    guarded by the joint ranges, the firmware phase check and the clearance
-    assertions of the tests, never by a contact solve.
+    follows the head. Structural geoms collide with the field and other cars.
     """
     kin = gimbal['kinematics']
     axes = gimbal['axes']
@@ -311,7 +338,7 @@ def _gimbal(name, gimbal, launcher=''):
         return (f'<motor name="{name}_gimbal_{code}" joint="{name}_gimbal_{code}" '
                 f'gear="1 0 0 0 0 0" ctrllimited="true" ctrlrange="{-effort:.6g} {effort:.6g}"/>')
 
-    quiet = 'contype="0" conaffinity="0"'
+    solid = 'contype="1" conaffinity="1"'
     body = f"""
     <body name="{name}_yaw" pos="0 0 0" euler="0 0 {offset:.12g}">
       {joint('yaw', (0., 0., turntable))}
@@ -319,29 +346,30 @@ def _gimbal(name, gimbal, launcher=''):
                 diaginertia="{vec(yaw_mass['diaginertia_kg_m2'])}"/>
       <geom name="{name}_turntable" type="cylinder"
             size="{float(kin['turntable_diameter_m'])/2:.6g} 0.0075" pos="0 0 {turntable:.6g}"
-            {quiet} rgba=".30 .33 .38 1"/>
+            {solid} rgba=".30 .33 .38 1"/>
       <geom name="{name}_yaw_post" type="box" pos="0 0 {(turntable+big[2])/2:.6g}"
             size="0.02 0.028 {(big[2]-turntable)/2:.6g}"
-            {quiet} rgba=".26 .29 .33 1"/>
+            {solid} rgba=".26 .29 .33 1"/>
       <body name="{name}_lift" pos="{vec(big)}">
         {joint('big')}
         <inertial mass="{float(lift_mass['mass_kg']):.6g}" pos="{vec(lift_mass['com_m'])}"
                   diaginertia="{vec(lift_mass['diaginertia_kg_m2'])}"/>
         <geom name="{name}_arm" type="box" pos="{head[0]/2:.6g} 0 {head[2]/2:.6g}"
               size="{arm/2:.6g} 0.012 0.008" euler="0 {-tilt:.12g} 0"
-              {quiet} rgba=".34 .37 .42 1"/>
+              {solid} rgba=".34 .37 .42 1"/>
         <body name="{name}_head" pos="{vec(head)}">
           {joint('small')}
+          <camera name="{name}_camera" pos=".05 0 .045" xyaxes="0 -1 0 0 0 1" fovy="{CAMERA_FOV}"/>
           <inertial mass="{float(head_mass['mass_kg']):.6g}" pos="{vec(head_mass['com_m'])}"
                     diaginertia="{vec(head_mass['diaginertia_kg_m2'])}"/>
           <geom name="{name}_head_plate" type="box"
                 pos="{(px[0]+px[1])/2:.6g} 0 {(pz[0]+pz[1])/2:.6g}"
                 size="{(px[1]-px[0])/2:.6g} 0.04 {(pz[1]-pz[0])/2:.6g}"
-                {quiet} rgba=".22 .25 .30 1"/>
+                {solid} rgba=".22 .25 .30 1"/>
           <geom name="{name}_barrel" type="box"
                 pos="{(bx[0]+bx[1])/2:.6g} {(by[0]+by[1])/2:.6g} {(bz[0]+bz[1])/2:.6g}"
                 size="{(bx[1]-bx[0])/2:.6g} {(by[1]-by[0])/2:.6g} {(bz[1]-bz[0])/2:.6g}"
-                {quiet} rgba=".16 .18 .21 1"/>
+                {solid} rgba=".16 .18 .21 1"/>
           {launcher}
         </body>
       </body>
@@ -351,7 +379,7 @@ def _gimbal(name, gimbal, launcher=''):
 
 
 def _projectiles(name, spawn, spec, geo, gimbal=None):
-    """Return the projectile of one vehicle.
+    """Return the free bodies in one projectile pool.
 
     MuJoCo only allows a free joint on a top level body, so the projectile
     cannot be nested in the chassis. It is a free body without contacts: the
@@ -373,17 +401,47 @@ def _projectiles(name, spawn, spec, geo, gimbal=None):
         slot = (geo['magazine_x'], 0., geo['ball_z'])
         world = _spawn_point(spawn, slot)
     bodies = [f"""
-    <body name="{name}_ball0" pos="{world[0]:.9g} {world[1]:.9g} {world[2]:.9g}">
-      <freejoint name="{name}_ball0_root"/>
-      <geom name="{name}_ball0" type="sphere" size="{geo['radius']:.6g}" mass="{geo['mass']:.6g}"
-            condim="6" priority="2" contype="0" conaffinity="0"
+    <body name="{name}_ball{index}" pos="{world[0]:.9g} {world[1]:.9g} {world[2]:.9g}">
+      <freejoint name="{name}_ball{index}_root"/>
+      <geom name="{name}_ball{index}" type="sphere" size="{geo['radius']:.6g}" mass="{geo['mass']:.6g}"
+            condim="6" priority="2" group="3" contype="0" conaffinity="0"
             friction="{friction}" solref=".01 .5" rgba=".92 .92 .94 1"/>
-    </body>"""
-    ]
+    </body>""" for index in range(geo['count'])]
     return ''.join(bodies)
 
 
-def assembly(i, spawn, spec, team=0, shooter=None):
+def _guard_asset():
+    # Frame_394653 has two thin, rounded plates at each corner. Sample
+    # the outer 110 mm arc every 11.25 degrees (sagitta below 0.54 mm).
+    edge = [(.130, .232), (.130, .295), (.135, .300)]
+    edge.extend((.190+.110*sin(k*pi/16), .190+.110*cos(k*pi/16)) for k in range(9))
+    edge.extend([(.300, .135), (.295, .130), (.232, .130), (.171, .171)])
+    vertices = vec(v for z in (-.0015, .0015) for x,y in edge for v in (x,y,z))
+    return f'<asset><mesh name="cross_guard" vertex="{vertices}"/></asset>'
+
+
+def _guards(name, spec):
+    # Welded, massless contact proxies. Mass and inertia are already in Frame.
+    parts = [f'<body name="{name}_guards">']
+    for corner in range(4):
+        for layer,z in enumerate((-.08300152, -.03500152)):
+            parts.append(f'<geom name="{name}_guard{corner}_{layer}" type="mesh" mesh="cross_guard" '
+                         f'mass="0" pos="0 0 {z}" euler="0 0 {corner*pi/2}" />')
+    # Frame_26303c and Frame_44566a include a narrow projection beyond
+    # the main housing. Avoid filling its whole bounding box out to 285 mm.
+    sign = 1 if spec.get('cad_half_turn') else -1
+    for label,x,y,z,dx,dy,dz in (
+        ('shelf', .2151,-.154,.045, .035,.026,.0015),
+        ('case', .2258,-.1579,.0584, .0222,.0226,.0119),
+        ('cap', .225,-.1579,.07515, .015,.014,.00485),
+        ('pin', .2666,-.16575,.05185, .0186,.0018,.0018),
+    ):
+        parts.append(f'<geom name="{name}_{label}" type="box" mass="0" '
+                     f'pos="{sign*x} {sign*y} {z}" size="{dx} {dy} {dz}" />')
+    return ''.join(parts)+'</body>'
+
+
+def assembly(i, spawn, spec, team=0, shooter=None, gimbal=None):
     """Return body XML, actuator entries and excluded intra-vehicle pairs."""
     x,y,floor,yaw = map(float,spawn)
     g,c,s = spec['groups'],spec['chassis'],spec['suspension']
@@ -394,11 +452,14 @@ def assembly(i, spawn, spec, team=0, shooter=None):
       {inertial(g['Frame'])}
       <geom name="{name}_shell" type="box" size=".247 .247 .024" pos="0 0 -.059"
             rgba=".15 .20 .26 1" friction=".55 .005 .001"/>
-      <camera name="{name}_camera" pos="{vec(CAMERA_POS)}"
-              xyaxes="0 -1 0 {-sin(CAMERA_PITCH)} 0 {cos(CAMERA_PITCH)}" fovy="{CAMERA_FOV}"/>
     """]
-    for box in spec['boxes']:
-        parts.append(f'<geom type="box" pos="{vec(box["pos"])}" size="{vec(box["size"])}" rgba=".29 .36 .44 1"/>')
+    if not gimbal:
+        parts.append(f'<camera name="{name}_camera" pos="{vec(CAMERA_POS)}" '
+                     f'xyaxes="0 -1 0 {-sin(CAMERA_PITCH)} 0 {cos(CAMERA_PITCH)}" fovy="{CAMERA_FOV}"/>')
+    for index, box in enumerate(spec['boxes']):
+        parts.append(f'<geom name="{name}_panel{index}" type="box" pos="{vec(box["pos"])}" '
+                     f'size="{vec(box["size"])}" rgba=".29 .36 .44 1"/>')
+    parts.append(_guards(name, spec))
     actuators,exclude = [],[]
     for j,code in enumerate(WHEELS):
         hub = c['hubs'][j]
@@ -415,12 +476,13 @@ def assembly(i, spawn, spec, team=0, shooter=None):
             <joint name="{name}_spin{j}" type="ball" damping=".0006"/>
             <inertial pos="0 0 0" mass="{float(w['mass_kg'])}" diaginertia="{vec([w['spin_inertia']]*3)}"/>
             <geom type="sphere" size="{float(c['radius_m'])}" priority="1" friction="1.15 .002 .0001"
-                  solref=".006 1" rgba=".07 .08 .09 1"/>
+                  solref=".004 1" rgba=".07 .08 .09 1"/>
           </body>
         </body>""")
         actuators.append(f'<motor name="{name}_{code}" jointinparent="{name}_spin{j}" '
                          f'gear="{vec(axle)} 0 0 0" ctrllimited="true" ctrlrange="{-MAX_EFFORT} {MAX_EFFORT}"/>')
         exclude.append(f'<exclude body1="{name}" body2="{name}_wheel{j}"/>')
+        exclude.append(f'<exclude body1="{name}_guards" body2="{name}_wheel{j}"/>')
     return ''.join(parts)+'</body>', ''.join(actuators), ''.join(exclude)
 
 
@@ -430,7 +492,7 @@ def build(spawns, spec, shooter=None, gimbal=None):
     if gimbal is None and shooter and GIMBAL_INSTALLED:
         gimbal = gimbal_definition()
     teams = [int(i >= len(spawns)//2) for i in range(len(spawns))]
-    bodies,motors,contact = zip(*(assembly(i,s,spec,teams[i],shooter) for i,s in enumerate(spawns)))
+    bodies,motors,contact = zip(*(assembly(i,s,spec,teams[i],shooter,gimbal) for i,s in enumerate(spawns)))
     bodies,motors,contact = list(bodies),list(motors),list(contact)
     if shooter:
         geo = launcher_geometry(shooter, _front(spec))
@@ -445,9 +507,9 @@ def build(spawns, spec, shooter=None, gimbal=None):
                 # launcher rides on the head.
                 bodies[i] = bodies[i][:-len('</body>')] + turret + '</body>'
                 launchers.append(actuators+turret_actuators)
-                # The launcher frame now moves over the chassis it used to be
-                # welded to, so that pair must not collide.
-                contact[i] += exclude + f'<exclude body1="{name}" body2="{name}_launcher"/>'
+                structure = [name, *(name+'_'+part for part in ('yaw','lift','head','launcher'))]
+                contact[i] += exclude + ''.join(
+                    f'<exclude body1="{a}" body2="{b}"/>' for a,b in combinations(structure, 2))
             else:
                 body,actuators,exclude = _launcher(name,shooter,geo)
                 # The launcher is welded to the chassis, so it is emitted inside
@@ -459,7 +521,7 @@ def build(spawns, spec, shooter=None, gimbal=None):
         # The drive actuators follow the wheel actuators so the wheel order
         # of the sample car stays the same.
         motors = motors + launchers
-    return ''.join(bodies), '<contact>'+''.join(contact)+'</contact><actuator>'+''.join(motors)+'</actuator>'
+    return ''.join(bodies), _guard_asset()+'<contact>'+''.join(contact)+'</contact><actuator>'+''.join(motors)+'</actuator>'
 
 
 class CrossCart:
@@ -471,6 +533,7 @@ class CrossCart:
         self.spec = spec
         name = f'cart_{i}'
         self.camera_name = name+'_camera'
+        self.model = model
         self.body_id = model.body(name).id
         root = model.joint(name+'_root')
         self.qpos_adr = int(root.qposadr[0])
@@ -492,15 +555,13 @@ class CrossCart:
         self.projectile_qpos = []
         self.link_qpos = []
         self.link_dof = []
-        self.ball_prev = []
-        self.stage = MAGAZINE
-        self.supply_phase = 0.
-        self.launch_speed = 0.
-        self.loaded = True
         self.index = i
         self.referee = None
-        self.pending_shot = False
         self.chain_phase = 0.
+        self.ball_stage = []
+        self.disabled = False
+        self.wheel_dofs = [int(model.joint(f'{name}_spin{j}').dofadr[0])+axis
+                           for j in range(4) for axis in range(3)]
         self.projectile_type = self.geometry['type'] if self.geometry else 'small'
         self.gimbal_spec = gimbal
         self.gimbal = None
@@ -522,11 +583,20 @@ class CrossCart:
                     origin=cross_gimbal.raw_rad(float(axis['origin_code'])),
                     direction=float(axis['direction']),
                     reduction=float(axis['reduction']))
+        self.gimbal_dofs = [dof for _, dof, _ in self.gimbal_actuators.values()]
+        self.brake_dofs = self.wheel_dofs + self.gimbal_dofs
+        self.brake_joints = model.dof_jntid[self.gimbal_dofs]
+        self.brake_angles = model.jnt_qposadr[self.brake_joints]
+        self.running_damping = model.dof_damping[self.brake_dofs]
+        self.running_springs = model.jnt_stiffness[self.brake_joints]
+        self.running_refs = model.qpos_spring[self.brake_angles]
         if shooter:
             # The launcher frame carries the magazine, the nip and the muzzle,
             # so the projectile is placed in that frame and not in the chassis.
             self.launcher_body_id = int(model.body(f'{name}_launcher').id)
             self.shooter = build_controller(shooter)
+            self.armor_radius = max(np.linalg.norm(np.abs(box['pos']) + box['size'])
+                                    for box in spec['boxes'])
             for code in ('feed','frictionL','frictionR'):
                 actuator = model.actuator(f'{name}_{code}')
                 joint = model.joint(f'{name}_{code}')
@@ -544,20 +614,83 @@ class CrossCart:
                 self.projectile_bodies.append(int(body.id))
                 self.projectile_dofs.append(int(body.dofadr[0]))
                 self.projectile_qpos.append(int(model.joint(f'{name}_ball{index}_root').qposadr[0]))
-            self.ball_prev = [np.zeros(3) for _ in self.projectile_bodies]
+            count = len(self.projectile_bodies)
+            self.ball_prev = np.zeros((count, 3))
+            self.flight_age = np.zeros(count)
+            self.flight_distance = np.zeros(count)
             self.reset()
 
+    @property
+    def stage(self):
+        if FLIGHT in self.ball_stage:
+            return FLIGHT
+        return NIP if NIP in self.ball_stage else MAGAZINE
+
+    def flying(self):
+        return (i for i, stage in enumerate(self.ball_stage) if stage == FLIGHT)
+
     def reset(self):
-        """Park the projectile in the magazine and clear the control state."""
-        self.stage = MAGAZINE
-        self.supply_phase = -self.geometry['run'] if self.geometry else 0.
-        self.launch_speed = 0.
-        self.loaded = True
+        self.enable()
+        self.controller.reset()
+        self.angles.fill(0.)
         if self.gimbal is not None:
             self.gimbal.reset()
+        if self.shooter is not None:
+            self.shooter.reset()
+            self.ball_stage = [MAGAZINE] * len(self.projectile_bodies)
+            self.flight_age.fill(0.)
+            self.flight_distance.fill(0.)
+            self.ball_prev.fill(0.)
+            self.supply_phase = None
+            self.launch_speed = 0.
+
+    def enable(self):
+        if self.disabled:
+            self.model.dof_damping[self.brake_dofs] = self.running_damping
+            self.model.jnt_stiffness[self.brake_joints] = self.running_springs
+            self.model.qpos_spring[self.brake_angles] = self.running_refs
+            self.disabled = False
+
+    def disable(self, data):
+        """Remove drive effort without freezing passive dynamics or airborne rounds."""
+        if not self.disabled:
+            self.controller.reset()
+            self.command = self.controller.step(self.dt, 0., 0., 0., False, True,
+                                                data.actuator_velocity[self.motors])
+            self.shooter.reset()
+            # Passive parking brakes. The unpowered arm would otherwise fall
+            # through its travel and throw the chassis out of alignment. A
+            # finite spring holds the current pose, allowing external impacts.
+            brake = self.shooter_spec['robot']['parking_brake']
+            self.model.dof_damping[self.wheel_dofs] = brake['wheel_damping_nm_s_rad']
+            self.model.dof_damping[self.gimbal_dofs] = brake['gimbal_damping_nm_s_rad']
+            self.model.qpos_spring[self.brake_angles] = data.qpos[self.brake_angles]
+            self.model.jnt_stiffness[self.brake_joints] = brake['gimbal_stiffness_nm_rad']
+            self.disabled = True
+        data.ctrl[self.motors] = 0.
+        for actuator, *_ in (*self.gimbal_actuators.values(), *self.shooter_actuators.values()):
+            data.ctrl[actuator] = 0.
+
+    def observe_disabled(self, data):
+        """Keep motor feedback telemetry synced with passive coast-down while disabled."""
+        now_ms = int(round(data.time * 1000))
+        if self.shooter is not None:
+            for code, (actuator, dof) in self.shooter_actuators.items():
+                reduction = float(self.shooter_spec['motors'][code]['reduction'])
+                rpm = data.qvel[dof] * 60. / (2 * pi) * reduction
+                current = data.actuator_force[actuator] / TORQUE_PER_AMP * TICKS_PER_AMP
+                self.shooter.update_feedback(code, rpm, current, now_ms)
+        if self.gimbal is not None:
+            for code, (actuator, dof, qpos_adr) in self.gimbal_actuators.items():
+                axis = self.gimbal_axes[code]
+                sign, reduction = axis['direction'], axis['reduction']
+                position = axis['origin'] + sign * data.qpos[qpos_adr] * reduction
+                velocity = sign * data.qvel[dof] * reduction
+                effort = data.actuator_force[actuator] / (sign * reduction)
+                self.gimbal.update_feedback(code, position, velocity, effort, now_ms)
 
     def drive(self, data, forward, left, turn, boost, brake, feed=False, fire=False,
-              yaw=0., pitch=0., posture=None):
+              yaw=0., pitch=0., posture=None, yaw_step=0., pitch_step=0., frame='chassis'):
         if data.time<=self.time:
             self.controller.reset()
             self.angles.fill(0.)
@@ -566,33 +699,48 @@ class CrossCart:
             if self.gimbal is not None:
                 self.gimbal.reset()
         self.time = data.time
+        turret_drive = frame == 'turret' and self.gimbal is not None
+        if turret_drive and (forward or left):
+            _, _, yaw_q = self.gimbal_actuators['yaw']
+            theta = float(data.qpos[yaw_q])
+            c, s = cos(theta), sin(theta)
+            forward, left = forward*c - left*s, forward*s + left*c
         rates = data.actuator_velocity[self.motors]
         self.angles += self.dt*rates
         self.command = self.controller.step(self.dt,forward,left,turn,boost,brake,rates)
         data.ctrl[self.motors] = self.command.torques
         if self.gimbal is not None:
-            self._aim(data, yaw, pitch, posture)
+            self._aim(data, yaw, pitch, posture, yaw_step, pitch_step, stabilize=turret_drive)
         if self.shooter is not None:
             # The firmware only feeds while the head is extended and healthy.
-            allowed = self.gimbal is None or self.gimbal.shooter_allowed()
+            allowed = self.gimbal is None or (self.gimbal.shooter_allowed()
+                                               and posture not in ('retract', 'retracted'))
             self._shoot(data, feed and allowed, fire and allowed)
+            return self._release(data)
+        return False
 
-    def _aim(self, data, yaw, pitch, posture):
+    def _aim(self, data, yaw, pitch, posture, yaw_step=0., pitch_step=0., stabilize=False):
         """Feed the gimbal controller and convert its torque commands.
 
-        The room input is a rate command in [-1, 1]. The firmware manual path
-        integrates mouse counts, so a rate is the same command expressed per
-        tick. A positive yaw turns the turret counter-clockwise and a positive
-        pitch raises the muzzle.
+        The room input carries keyboard rates in [-1, 1] plus optional one-shot
+        mouse angular deltas (yaw_step, pitch_step in rad). Positive yaw turns
+        counter-clockwise and positive pitch raises the muzzle. When stabilize
+        is enabled (operator turret-frame driving), counter-feed the chassis
+        yaw rate so chassis turns/spins keep the view steady in world space.
         """
         now_ms = int(round(data.time*1000))
         goal = {'extend': cross_gimbal.GOAL_EXTENDED,
                 'extended': cross_gimbal.GOAL_EXTENDED,
                 'retract': cross_gimbal.GOAL_RETRACTED,
                 'retracted': cross_gimbal.GOAL_RETRACTED}.get(posture, cross_gimbal.KEEP)
+        yaw_delta = float(yaw)*self.gimbal_rates[0]*self.dt + float(yaw_step)
+        if stabilize and self.gimbal.shooter_allowed() and posture not in ('retract', 'retracted'):
+            chassis_wz = float(data.qvel[self.qvel_adr + 5])
+            if abs(chassis_wz) > .01:
+                yaw_delta -= chassis_wz * self.dt
         intent = cross_gimbal.Intent(
-            yaw_delta=float(yaw)*self.gimbal_rates[0]*self.dt,
-            pitch_delta=float(pitch)*self.gimbal_rates[1]*self.dt,
+            yaw_delta=yaw_delta,
+            pitch_delta=float(pitch)*self.gimbal_rates[1]*self.dt + float(pitch_step),
             posture=goal)
         for code,(actuator,dof,qpos_adr) in self.gimbal_actuators.items():
             axis = self.gimbal_axes[code]
@@ -623,15 +771,19 @@ class CrossCart:
         for code,ticks in (('feed',output[0]),('frictionL',output[1]),('frictionR',output[3])):
             actuator,_ = self.shooter_actuators[code]
             data.ctrl[actuator] = ticks/TICKS_PER_AMP*TORQUE_PER_AMP
-        self._drag(data)
 
-    def _drag(self, data):
-        """Air resistance on the projectile."""
+    def begin_flight_step(self, data):
+        """Save segment starts and apply drag, including on the launch step."""
+        if FLIGHT not in self.ball_stage:
+            return
         projectile = self.shooter_spec['projectile']
         linear = float(projectile.get('drag_linear', 0.))
         quadratic = float(projectile.get('drag_quadratic', 0.))
         mass = self.geometry['mass']
-        for dof in self.projectile_dofs:
+        for i in self.flying():
+            dof = self.projectile_dofs[i]
+            q = self.projectile_qpos[i]
+            self.ball_prev[i] = data.qpos[q:q+3]
             velocity = data.qvel[dof:dof+3]
             speed = float(np.sqrt(velocity @ velocity))
             # The applied force survives the step, so it is written and not
@@ -640,11 +792,7 @@ class CrossCart:
 
     # -- the launcher ------------------------------------------------------
     def _drive_chain(self, data):
-        """Move the chain links with the drive sprocket.
-
-        The chain passes one projectile at a time, so its length is the
-        distance between two projectiles on the feeder.
-        """
+        """Move the chain links with the drive sprocket."""
         geo = self.geometry
         phase = data.qpos[self.sprocket_qpos]*geo['sprocket_radius']
         speed = data.qvel[self.sprocket_dof]*geo['sprocket_radius']
@@ -657,91 +805,74 @@ class CrossCart:
         data.qpos[self.idler_qpos] = data.qpos[self.sprocket_qpos]*ratio
         data.qvel[self.idler_dof] = speed/geo['idler_radius']
         self.chain_phase = phase
-        return speed, phase
 
-    def _place(self, data, base, origin, qpos, local_x, speed=0.):
-        """Put the projectile at a station of the launcher."""
-        dof = self.projectile_dofs[0]
-        slot = np.array([local_x, 0., self.geometry['ball_z']])
-        data.qpos[qpos:qpos+3] = origin + base @ slot
-        data.qpos[qpos+3:qpos+7] = data.xquat[self.launcher_body_id]
-        data.qvel[dof:dof+6] = 0.
-        if speed:
-            data.qvel[dof:dof+3] = base[:,0]*speed
+    def _station(self, data, x):
+        base = data.xmat[self.launcher_body_id].reshape(3, 3)
+        return data.xpos[self.launcher_body_id] + base[:, 0]*x + base[:, 2]*self.geometry['ball_z']
+
+    def prepare(self, data):
+        """Set kinematic link and parked pool coordinates before mj_step1."""
+        if self.shooter is None:
+            return
+        self._drive_chain(data)
+        # Free joints are consecutive in each cart's pool.
+        q, v = self.projectile_qpos[0], self.projectile_dofs[0]
+        count = len(self.ball_stage)
+        positions = data.qpos[q:q+7*count].reshape(count, 7)
+        velocities = data.qvel[v:v+6*count].reshape(count, 6)
+        parked = slice(None)
+        if FLIGHT in self.ball_stage:
+            parked = [i for i,stage in enumerate(self.ball_stage) if stage != FLIGHT]
+        positions[parked, :3] = self._station(data, self.geometry['magazine_x'])
+        positions[parked, 3:] = data.xquat[self.launcher_body_id]
+        velocities[parked] = 0.
+        if NIP in self.ball_stage:
+            positions[self.ball_stage.index(NIP), :3] = self._station(data, self.geometry['nip_x'])
+
+    def recycle(self, data, i):
+        q, v = self.projectile_qpos[i], self.projectile_dofs[i]
+        self.ball_stage[i] = MAGAZINE
+        self.flight_age[i] = self.flight_distance[i] = 0.
+        data.qpos[q:q+3] = self._station(data, self.geometry['magazine_x'])
+        data.qvel[v:v+6] = 0.
+        data.qfrc_applied[v:v+3] = 0.
 
     def _may_fire(self):
-        """The referee may lock the launcher of this vehicle."""
-        if self.referee is None:
-            return True
-        if self.referee.hp.get(self.index, 0.) <= 0.:
-            return False
-        return self.referee.can_fire(self.index)
+        return self.referee is None or self.referee.can_fire(self.index)
 
     def _estimated_speed(self, wheel_rpm):
-        """Estimated muzzle speed of the friction wheels.
+        return abs(wheel_rpm)*2*pi/60*self.geometry['wheel_radius']
 
-        The contact between a 17 mm projectile and a wheel that turns at
-        7500 rpm cannot be resolved on a 2 ms step, so the projectile leaves
-        with the surface speed of the wheel, capped by the official muzzle
-        speed limit of the projectile.
-        """
-        geo = self.geometry
-        speed = abs(wheel_rpm)*2*pi/60*geo['wheel_radius']
-        return min(speed, geo['speed_limit'])
-
-    def prepare(self, data, forward=0., left=0., turn=0., boost=False,
-                 brake=False, feed=False, fire=False, yaw=0., pitch=0., posture=None):
-        """Run the magazine, the chain and the nip of one launcher.
-
-        The feeder decides when a projectile is pushed forward and the
-        friction wheels decide when it leaves. Everything after the muzzle
-        is a dynamic solve.
-        """
-        geo = self.geometry
-        if geo is None or not self.projectile_bodies:
-            return
-        # The launcher rides on the head, so its own frame carries the
-        # magazine, the nip and the muzzle.
-        base = data.xmat[self.launcher_body_id].reshape(3,3)
-        origin = data.xpos[self.launcher_body_id]
-        speed, phase = self._drive_chain(data)
-        qpos = self.projectile_qpos[0]
-        state = self.shooter.state()
-        feed_command = float(state['feed_target_rpm'])
-        feed_rpm = float(state['feed_rpm'])
-        wheel_command = max(abs(float(state['friction1_target_rpm'])),
-                            abs(float(state['friction2_target_rpm'])))
-        wheel_actual = max(abs(float(state['friction1_rpm'])),
-                           abs(float(state['friction2_rpm'])))
-        if self.stage == MAGAZINE:
-            if (feed_command > 0. and feed_rpm >= geo['feed_release_rpm']
-                    and phase - self.supply_phase >= geo['run']):
-                # The turntable pushes one projectile up to the nip.
-                self._place(data, base, origin, qpos, geo['nip_x'])
-                self.supply_phase = phase
-                self.stage = NIP
-            else:
-                self._place(data, base, origin, qpos, geo['magazine_x'])
-        elif self.stage == NIP:
-            if (wheel_command >= geo['fire_speed_rpm']
-                    and wheel_actual >= geo['fire_speed_rpm'] and self._may_fire()):
-                self.launch_speed = self._estimated_speed(wheel_command)
-                self._place(data, base, origin, qpos, geo['muzzle_x'], self.launch_speed)
-                self.stage = FLIGHT
-                self.pending_shot = True
-            else:
-                self._place(data, base, origin, qpos, geo['nip_x'])
-        else:
-            local = (data.qpos[qpos:qpos+3]-origin) @ base
-            # The spent projectile is recycled once it reached the floor or
-            # left the training room.
-            floor = data.xpos[self.body_id][2]-.17
-            if (local[0] > geo['muzzle_x']+geo['reload_distance']
-                    or data.qpos[qpos+2] < floor+.02):
-                # The spent projectile is recycled into the magazine.
-                self._place(data, base, origin, qpos, geo['magazine_x'])
-                self.stage = MAGAZINE
-        self.ball_prev[0] = data.qpos[qpos:qpos+3].copy()
+    def _release(self, data):
+        """Use this tick's controller outputs, including the explicit trigger gate."""
+        geo, motor = self.geometry, self.shooter
+        if self.referee and self.referee.ammo[self.index] <= 0:
+            return False
+        if (NIP not in self.ball_stage and MAGAZINE in self.ball_stage
+                and motor.ramped_turntable > 0. and motor.feed.speed >= geo['feed_release_rpm']
+                and (self.supply_phase is None
+                     or self.chain_phase - self.supply_phase >= geo['ball_pitch'])):
+            i = self.ball_stage.index(MAGAZINE)
+            self.ball_stage[i] = NIP
+            self.supply_phase = self.chain_phase
+            q = self.projectile_qpos[i]
+            data.qpos[q:q+3] = self._station(data, geo['nip_x'])
+        if NIP not in self.ball_stage or not motor.enabled or not self._may_fire():
+            return False
+        command = max(abs(motor.ramped_shooter1), abs(motor.ramped_shooter2))
+        actual = (abs(motor.friction1.speed) + abs(motor.friction2.speed)) / 2.
+        if min(command, actual) < geo['fire_speed_rpm']:
+            return False
+        i = self.ball_stage.index(NIP)
+        q, v = self.projectile_qpos[i], self.projectile_dofs[i]
+        muzzle = self._station(data, geo['muzzle_x'])
+        self.launch_speed = self._estimated_speed(actual)
+        axis = data.xmat[self.launcher_body_id].reshape(3, 3)[:, 0]
+        data.qpos[q:q+3] = muzzle
+        data.qvel[v:v+3] = point_velocity(self.model, data, self.launcher_body_id, muzzle) + axis*self.launch_speed
+        self.ball_stage[i] = FLIGHT
+        self.supply_phase = self.chain_phase
+        return True
 
     # -- reporting ---------------------------------------------------------
     def telemetry(self, data):
@@ -754,7 +885,11 @@ class CrossCart:
             state['shooter'] = self.shooter.state()
             shooter = state['shooter']
             state['launcher'] = dict(
-                stage=self.stage,
+                stage=self.stage, in_flight=self.ball_stage.count(FLIGHT),
+                ammo=self.referee.ammo[self.index] if self.referee else None,
+                ammo_max=self.referee.ammo_max if self.referee else None,
+                friction1_rpm=round(float(shooter['friction1_rpm']),1),
+                friction2_rpm=round(float(shooter['friction2_rpm']),1),
                 launch_speed=round(self.launch_speed,4),
                 chain_phase=round(float(self.chain_phase % self.geometry['run']),6),
                 chain_speed=round(float(data.qvel[self.sprocket_dof])*self.geometry['sprocket_radius'],5),
@@ -762,13 +897,18 @@ class CrossCart:
                 friction_rpm=round(float(shooter['friction1_rpm']),1))
         if self.gimbal is not None:
             state['gimbal'] = self.gimbal.state()
+            if self.disabled:
+                state['gimbal'].update(enabled=False, shooter_allowed=False, manual=False)
+                for axis in state['gimbal']['axes'].values():
+                    axis['effort'] = 0.
+            state['gimbal']['joints'] = {code: round(float(data.qpos[q]), 5)
+                                          for code, (_, _, q) in self.gimbal_actuators.items()}
         return state
 
     def projectiles(self, data):
-        """World positions of the launcher projectiles."""
-        if not self.projectile_qpos:
-            return []
-        return np.array([data.qpos[a:a+3] for a in self.projectile_qpos]).round(5).tolist()
+        """Only publish airborne positions to the renderer."""
+        return [data.qpos[self.projectile_qpos[i]:self.projectile_qpos[i]+3].round(5).tolist()
+                for i in self.flying()]
 
     def armor_world(self, data):
         """World oriented faces of the armor modules of this vehicle.
@@ -799,7 +939,8 @@ class CrossCart:
             face = origin + base @ face_local
             # The CAD export stores half sizes, so the face of a module is
             # twice the stored size and its half extents are the sizes.
-            plates.append(dict(index=index, center=face, normal=base @ normal,
+            gid = int(self.model.body_geomadr[self.body_id]) + 1 + int(plate['box'])
+            plates.append(dict(index=index, geom=gid, center=face, normal=base @ normal,
                                tangent=base @ tangent, up=base[:,2], face=face,
                                half=(float(size[others[0]]), float(size[others[1]]))))
         return plates
@@ -807,7 +948,7 @@ class CrossCart:
     def info(self,spec):
         info = dict(spec['chassis'],revision=SOURCE_REVISION,
                     controller='C++' if self.controller.native else 'Python',
-                    order=WHEELS)
+                    total_mass_kg=float(self.model.body_subtreemass[self.body_id]), order=WHEELS)
         if self.shooter_spec:
             geo = self.geometry
             info['launcher'] = dict(
@@ -832,6 +973,9 @@ class CrossCart:
                 projectile_count=geo['count'],
                 projectile_type=geo['type'])
         if self.gimbal_spec:
+            assembly_file = LOCAL/'cross-turret-assembly.json'
+            if assembly_file.is_file():
+                info['turret_assembly'] = json.loads(assembly_file.read_text(encoding='utf8'))
             kin = self.gimbal_spec['kinematics']
             info['gimbal'] = dict(
                 turret_yaw_offset=kin['turret_yaw_offset_rad'],

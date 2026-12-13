@@ -35,7 +35,7 @@ export RM_ZIG_PYTHON="$HOME/.local/share/rm-sim/wasm/bin/python"
 .venv-Linux/bin/python -m tools.build_drive profiles/control/comfort.cpp --output "$HOME/Downloads/comfort.wasm"
 ```
 
-在其他电脑可以使用安装了 `ziglang==0.13.0` 的 Python 运行相同的构建模块。用「控制程序 → 导入自己的 .wasm 文件」选择产物。模块留在浏览器内的独立 Worker 中，单文件不超过 256 KiB，禁止导入宿主函数。手动输入约 25 Hz，模块异步返回时会有控制周期延迟。没有按键时输出归零。失焦、换座、暂停、无效模块、超时或越界输出会退出控制程序。网络输入超过 250 ms 未更新，服务器制动当前样车。
+在其他电脑可以使用安装了 `ziglang==0.13.0` 的 Python 运行相同的构建模块。用「控制程序 → 导入自己的 .wasm 文件」选择产物。模块留在浏览器内的独立 Worker 中，单文件不超过 256 KiB，禁止导入宿主函数。浏览器每 16 ms 轮询一次驾驶输入，实际频率受浏览器调度影响，模块异步返回时会有控制周期延迟。没有按键时输出归零。失焦、换座、暂停、无效模块、超时或越界输出会退出控制程序。网络输入超过 250 ms 未更新，服务器制动当前样车。
 
 ## 比赛时钟与控区
 

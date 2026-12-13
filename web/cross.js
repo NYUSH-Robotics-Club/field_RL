@@ -17,6 +17,43 @@ const postures = {unknown: '未知', extended: '伸头', align_yaw: 'yaw 对齐'
 const faults = {configuration: '配置', feedback: '反馈超时', travel: '行程越界', alignment: '对齐失败',
   timeout: '超时', no_progress: '无进展'};
 
+export function carLabel(cars, id) {
+  const car = cars[id];
+  if (!car) return '—';
+  const number = 1 + id % Math.ceil(cars.length / 2);
+  return (car.team ? '蓝' : '红') + String(number).padStart(2, '0');
+}
+
+export function hitLabel(cars, hit) {
+  return `${carLabel(cars, hit.shooter)} → ${carLabel(cars, hit.target)} · ${hit.plate} −${hit.damage}`;
+}
+
+export function matchStatus(referee) {
+  if (referee?.dead) {
+    const seconds = Math.ceil(referee.respawn_s * 10) / 10;
+    return seconds > 0 ? `已阵亡 · ${seconds.toFixed(1)} 秒后复活` : '已阵亡';
+  }
+  return referee?.locked ? (lockText[referee.lock_reason] || '锁定') : '';
+}
+
+export function postureLabel(gimbal) {
+  if (!gimbal) return '';
+  const fault = gimbal.fault && gimbal.fault !== 'none' ? (faults[gimbal.fault] || gimbal.fault) : '';
+  return [postures[gimbal.posture] || gimbal.posture, fault, gimbal.shooter_allowed ? '' : '禁止发射']
+    .filter(Boolean).join(' · ');
+}
+
+export function powerReadings(car) {
+  const value = key => car?.[key] ?? car?.drive?.[key];
+  const pair = (key, max, unit) => Number.isFinite(value(key))
+    ? `${value(key).toFixed(1)} / ${value(max) ?? '—'} ${unit}` : '—';
+  return {
+    watts: pair('power_w', 'power_limit_w', 'W'),
+    buffer: pair('power_buffer_j', 'power_buffer_max_j', 'J'),
+    limited: !!value('power_limited'),
+  };
+}
+
 function format(value, scale, digits) {
   if (!Number.isFinite(value)) return '—';
   const text = (value * scale).toFixed(digits);
@@ -42,9 +79,17 @@ function createPanel() {
           ${columns.map(([key]) => `<td data-metric="${key}">—</td>`).join('')}
         </tr>`).join('')}</tbody>
       </table>
+      <table class="cross-plain" aria-label="底盘能耗">
+        <tbody>
+          <tr><th scope="row">底盘功率</th><td data-metric="power_w">—</td></tr>
+          <tr><th scope="row">缓冲能量</th><td data-metric="power_buffer_j">—</td></tr>
+        </tbody>
+      </table>
       <div class="cross-head"><strong>发射机构</strong><span id="crossStage"></span></div>
       <table class="cross-plain" aria-label="发射机构遥测">
         <tbody>
+          <tr><th scope="row">剩余弹量</th><td data-metric="ammo">—</td></tr>
+          <tr><th scope="row">飞行中</th><td data-metric="in_flight">—</td></tr>
           <tr><th scope="row">拨弹电机</th><td data-metric="feed_rpm">—</td></tr>
           <tr><th scope="row">摩擦轮</th><td data-metric="friction_rpm">—</td></tr>
           <tr><th scope="row">弹链速度</th><td data-metric="chain_speed">—</td></tr>
@@ -93,11 +138,16 @@ function createPanel() {
                           row => Array.from(row.querySelectorAll('td')));
   const turretRows = Array.from(root.querySelectorAll('#crossTurret tbody tr'),
                                 row => Array.from(row.querySelectorAll('td')));
-  const metric = key => root.querySelector(`td[data-metric="${key}"]`);
-  let drive, massKg, source, referee, ledger=[];
+  const cells = new Map(Array.from(root.querySelectorAll('.cross-plain td[data-metric]'),
+                                   cell => [cell.dataset.metric, cell]));
+  const metric = key => cells.get(key);
+  let car, state, lastLedger = '';
 
   function render() {
     if (panel.hidden) return;
+    const drive = car?.drive, referee = car?.referee;
+    const massKg = state.chassis?.total_mass_kg ?? state.chassis?.mass_kg;
+    const source = state.chassis?.total_mass_kg == null ? '底盘' : '整车';
     setText(mass, Number.isFinite(massKg) ? `${source} · ${format(massKg, 1, 2)} kg` : '');
     const limited = drive?.limited;
     const clipping = Array.isArray(limited) ? limited.some(Boolean) : limited;
@@ -109,6 +159,12 @@ function createPanel() {
       });
     });
     const launcher = drive?.launcher;
+    const power = powerReadings(car);
+    setText(metric('power_w'), power.watts + (power.limited ? ' · 限功率' : ''));
+    setText(metric('power_buffer_j'), power.buffer);
+    const ammo = referee?.ammo ?? launcher?.ammo;
+    setText(metric('ammo'), ammo == null ? '—' : `${ammo} / ${referee?.ammo_max ?? launcher?.ammo_max ?? '—'}`);
+    setText(metric('in_flight'), String(launcher?.in_flight ?? car?.projectiles?.length ?? '—'));
     setText(stage, launcher ? (stages[launcher.stage] || launcher.stage) : '等待遥测');
     setText(metric('feed_rpm'), format(launcher?.feed_rpm, 1, 0));
     setText(metric('friction_rpm'), format(Math.abs(launcher?.friction_rpm), 1, 0));
@@ -117,11 +173,8 @@ function createPanel() {
     const gimbal = drive?.gimbal;
     turret.hidden = !gimbal;
     if (gimbal) {
-      const fault = gimbal.fault !== 'none' ? (faults[gimbal.fault] || gimbal.fault) : '';
-      const notes = [postures[gimbal.posture] || gimbal.posture, fault, gimbal.shooter_allowed ? '' : '禁止发射']
-        .filter(Boolean);
-      setText(posture, notes.join(' · '));
-      posture.classList.toggle('limited', !!fault || !gimbal.shooter_allowed);
+      setText(posture, postureLabel(gimbal));
+      posture.classList.toggle('limited', !!(gimbal.fault && gimbal.fault !== 'none') || !gimbal.shooter_allowed);
       turretRows.forEach((cells, i) => {
         const axis = gimbal.axes?.[turretAxes[i][0]];
         turretColumns.forEach(([key,,scale,digits], j) => setText(cells[j], format(axis?.[key], scale, digits)));
@@ -130,14 +183,18 @@ function createPanel() {
     const hp = referee?.hp, heat = referee?.heat;
     setText(metric('hp'), hp == null ? '—' : `${hp} / ${referee.max}`);
     setText(metric('heat'), heat == null ? '—' : `${heat} / ${referee.heat_max}`);
-    setText(lock, referee?.locked ? (lockText[referee.lock_reason] || '锁定') : '');
-    lock.classList.toggle('limited', !!referee?.locked);
-    const list = ledger.slice(-4).reverse();
-    hits.textContent = '';
-    for (const hit of list) {
-      const item = document.createElement('li');
-      item.textContent = `${hit.t.toFixed(2)}s ${hit.plate} −${hit.damage} 血 ${hit.speed.toFixed(1)} m/s`;
-      hits.append(item);
+    setText(lock, matchStatus(referee));
+    lock.classList.toggle('limited', !!(referee?.dead || referee?.locked));
+    const list = (state.referee?.hits || []).slice(-4).reverse().map(hit =>
+      `${hit.t.toFixed(2)}s ${hitLabel(state.cars, hit)}血 ${hit.speed.toFixed(1)}m/s`);
+    const signature = list.join('\n');
+    if (lastLedger !== signature) {
+      lastLedger = signature;
+      hits.replaceChildren(...list.map(text => {
+        const item = document.createElement('li');
+        item.textContent = text;
+        return item;
+      }));
     }
   }
 
@@ -154,13 +211,10 @@ function createPanel() {
     toggle.click();
   });
 
-  return (s, car) => {
+  return (s, current) => {
     root.hidden = s.profile !== 'cross';
-    drive = car?.drive;
-    referee = car?.referee;
-    ledger = s.referee?.hits || [];
-    massKg = s.chassis?.mass_kg;
-    source = s.chassis?.controller||'模型';
+    state = s;
+    car = current;
     if (!root.hidden) render();
   };
 }

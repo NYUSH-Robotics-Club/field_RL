@@ -96,6 +96,20 @@
     <button data-timing="free">自由训练<small>不限时</small></button>
   </div>
   <button id="practiceBall" hidden>荧光运动球碰撞实验 <small id="ballState">关闭</small></button>
+  <div id="crossTraining" hidden>
+    <div role="group" aria-label="靶车模式">
+      <span>靶车</span>
+      <button data-target-mode="static">静止</button>
+      <button data-target-mode="patrol">巡逻</button>
+      <button data-target-mode="spin">小陀螺</button>
+    </div>
+    <div role="group" aria-label="热量模式">
+      <span>热量</span>
+      <button data-heat-mode="standard">1级(40)</button>
+      <button data-heat-mode="practice">高热连发</button>
+    </div>
+    <button id="revive">复活 / 补弹 <small>全场车辆</small></button>
+  </div>
   <h2>训练场地</h2>
   <button data-field="ul3">RMUL 2027 · 3V3 <small>12 × 8 m</small></button>
   <button data-field="ul1">RMUL 2027 · 1V1 <small>5 × 5 m</small></button>

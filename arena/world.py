@@ -27,6 +27,7 @@ class World:
         self.relief = bool(relief and field == 'ul3')
         self.vehicles = {}
         self.free = free
+        self.target_mode = 'static'
         self.spawns = terrain.spawns(field, relief=True) if self.relief else terrain.spawns(field)
         options = dict(relief=True) if self.relief else {}
         if custom:
@@ -50,18 +51,16 @@ class World:
             self.carts = [Cart(self.model, i, configuration) for i in range(len(self.spawns))]
         self.referee = None
         if self.shooter:
-            self.referee = Referee(self.shooter)
-            for i, cart in enumerate(self.carts):
+            self.referee = Referee(self.shooter, free=free)
+            self.referee.bind_field(self.model)
+            self.power_limit_w = float(self.shooter['robot']['chassis_power_limit_w'])
+            self.power_buffer_max_j = float(self.shooter['robot']['chassis_power_buffer_j'])
+            for cart in self.carts:
                 cart.referee = self.referee
-                self._bind_armor(i, cart)
         if custom:
             self.chassis = self.carts[0].info(configuration)
         self.teams = [int(i >= len(self.carts) // 2) for i in range(len(self.carts))]
         self.reset()
-
-    def _bind_armor(self, index, cart):
-        """Publish the armor modules of one vehicle."""
-        self.referee.register(index, cart.geometry['type'])
 
     def set_vehicle(self, seat, definition):
         """Reconfigure the existing chassis topology without moving any vehicle."""
@@ -105,35 +104,97 @@ class World:
     def ended(self):
         return not self.free and (self.tick >= self.duration * 500 or self.league.finished)
 
+    @property
+    def winner(self):
+        if self.ended and self.field == 'ul1' and self.referee:
+            red, blue = self.referee.team_hp(self.teams)
+            return None if red == blue else ('red' if red > blue else 'blue')
+        return self.league.winner
+
+    def _reset_round(self):
+        self.tick = 0
+        self.league = League(self.field, free=self.free)
+        self.output = [0.] * len(self.carts)
+        if self.chassis:
+            for car in self.carts:
+                car.reset()
+        if self.shooter:
+            self.power_buffer_j = [self.power_buffer_max_j] * len(self.carts)
+            self.power_w = [3.] * len(self.carts)
+            self.power_limited = [False] * len(self.carts)
+            self.output = [3. / self.power_limit_w] * len(self.carts)
+        if self.referee:
+            self.referee.free = self.free
+            if not self.free:
+                self.referee.set_heat_mode('standard')
+            self.referee.reset()
+            for i, cart in enumerate(self.carts):
+                self.referee.register(i, cart.projectile_type)
+
     def reset(self):
         mj.mj_resetData(self.model, self.data)
         mj.mj_forward(self.model, self.data)
-        self.tick = 0
-        self.league = League(self.field, free=self.free)
-        self.output = [0.] * len(self.carts)
-        # Start after settling, with no residual drive from the previous round.
+        self._reset_round()
+        if not self.free:
+            self.target_mode = 'static'
+        # Settle first. Match timestamps, encoders and energy start at zero elapsed time.
         for _ in range(400):
             self.step([STOP] * len(self.carts))
-        self.tick = 0
-        self.output = [0.] * len(self.carts)
-        self.league = League(self.field, free=self.free)
-
-        if self.chassis:
-            # Zero the displayed encoders once the initial drop has settled.
-            for car in self.carts:
-                car.angles.fill(0.)
-                car.reset()
-        if self.referee is not None:
-            self.referee.reset()
-            for i, cart in enumerate(self.carts):
-                cart.pending_shot = False
-                self._bind_armor(i, cart)
+        self._reset_round()
         if self.ball:
             self.ball.release(self.data)
 
     def _occupants(self):
         return [(self.teams[i], *self.data.qpos[c.qpos_adr:c.qpos_adr+2])
-                for i, c in enumerate(self.carts)]
+                for i, c in enumerate(self.carts) if self.alive(i)]
+
+    def alive(self, i):
+        return self.referee is None or self.referee.hp.get(i, 0.) > 0.
+
+    def revive(self):
+        if not self.free or not self.referee:
+            raise ValueError('仅限过洞步兵自由训练')
+        for i, car in enumerate(self.carts):
+            self.referee.revive(i)
+            self.league.clear_seat(i)
+            car.enable()
+
+    def set_heat_mode(self, mode):
+        if not self.free or not self.referee:
+            raise ValueError('仅限过洞步兵自由训练')
+        self.referee.set_heat_mode(mode)
+
+    def target_control(self):
+        if self.free and self.target_mode == 'spin':
+            return (0., 0., 1., True, False)
+        if self.free and self.target_mode == 'patrol':
+            direction = 1. if self.tick % 1500 < 750 else -1.
+            return (direction, 0., 0., False, False)
+        return STOP
+
+    def _power(self, i, car):
+        """Scale all wheel torques together, preserving the requested drive direction."""
+        torque = self.data.ctrl[car.motors]
+        # Native commands are float32 and can round just past the MJCF limit.
+        bounds = self.model.actuator_ctrlrange[car.motors]
+        np.clip(torque, bounds[:, 0], bounds[:, 1], out=torque)
+        omega = self.data.actuator_velocity[car.motors]
+        mechanical = float(np.abs(torque * omega).sum()) / .85
+        copper = .08 * float(torque @ torque)
+        watts = 3. + mechanical + copper
+        limit, energy = self.power_limit_w, self.power_buffer_j[i]
+        self.power_limited[i] = watts > limit and energy < 10.
+        if self.power_limited[i]:
+            # Taper the excess draw to zero. Solve a*s^2 + b*s = budget
+            # for the common torque scale, including quadratic copper loss.
+            excess = min(energy / PERIOD, (watts - limit) * energy / 10.)
+            budget = limit + excess - 3.
+            scale = 2.*budget / (mechanical + math.sqrt(mechanical**2 + 4.*copper*budget))
+            torque *= scale
+            watts = 3. + mechanical*scale + copper*scale**2
+        self.power_w[i] = watts
+        self.power_buffer_j[i] = min(self.power_buffer_max_j, max(0., energy + (limit-watts)*PERIOD))
+        self.output[i] = min(1., watts/limit)
 
     @staticmethod
     def _fields(car, control):
@@ -146,40 +207,68 @@ class World:
         return control if getattr(car, 'gimbal', None) is not None else control[:7]
 
     def step(self, controls):
+        if self.ended:
+            return
         data = self.data
         if self.chassis:
-            # The launcher updates its magazine constraint before the solver
-            # builds the constraint rows for this step.
             for i, car in enumerate(self.carts):
-                car.prepare(data, *self._fields(car, controls[i]))
-            # Evaluate the current contact and velocity state before the controller.
-            mj.mj_step1(self.model,data)
+                if self.alive(i):
+                    car.enable()
+                else:
+                    car.disable(data)
+                car.prepare(data)
+            mj.mj_step1(self.model, data)
+        shots = []
         for i, car in enumerate(self.carts):
-            car.drive(data, *self._fields(car, controls[i]))
+            if not self.chassis or not car.disabled:
+                control = controls[i]
+                if control is None:
+                    control = self.target_control()
+                if car.drive(data, *self._fields(car, control)):
+                    shots.append(i)
+            elif self.chassis:
+                car.observe_disabled(data)
+            if self.shooter:
+                self._power(i, car)
+                car.begin_flight_step(data)
         if self.chassis:
-            mj.mj_step2(self.model,data)
-        if self.referee is not None:
-            now_ms = int(round(data.time*1000))
-            for i, car in enumerate(self.carts):
-                if car.pending_shot:
-                    car.pending_shot = False
-                    self.referee.shot(i, car.projectile_type, car.launch_speed, now_ms)
-            self.referee.tick(now_ms)
-            self.referee.scan(data, self.carts, now_ms)
+            if shots:
+                # Release changed free-joint positions and velocities after feedback.
+                # Rebuild derived state once for all launches, without integrating.
+                mj.mj_step1(self.model, data)
+            mj.mj_step2(self.model, data)
+            if self.referee is not None:
+                # Refresh body/geom world transforms to match post-integration qpos
+                # before segment raycast and armor-face hit detection.
+                mj.mj_kinematics(self.model, data)
         else:
             mj.mj_step(self.model, data)
         self.tick += 1
+        if self.referee is not None:
+            now_ms = int(round(self.tick * PERIOD * 1000))
+            self.referee.tick(now_ms)
+            for i in shots:
+                car = self.carts[i]
+                self.referee.shot(i, car.projectile_type, car.launch_speed, now_ms)
+            hits = self.referee.scan(self.model, data, self.carts, self.teams, now_ms)
+            for hit in hits:
+                if hit['hp'] <= 0.:
+                    self.carts[hit['target']].disable(data)
+                    self.league.clear_seat(hit['target'])
+            if not self.free and self.field == 'ul1':
+                self.league.finished = min(self.referee.team_hp(self.teams)) <= 0.
         if self.ball:
             self.ball.step(data, self.tick * PERIOD)
         if self.league.zones and self.tick % 10 == 0:
             occupants = self._occupants()
-            self.league.observe(occupants, self.tick * PERIOD)
+            seats = [i for i in range(len(self.carts)) if self.alive(i)]
+            self.league.observe(occupants, self.tick * PERIOD, seats=seats)
             if self.tick % 500 == 0:
-                self.league.step(occupants)
+                self.league.step(occupants, seats=seats)
         if self.tick % 25 == 0:
             if not np.isfinite(data.qpos).all() or any(w.number for w in data.warning):
                 raise RuntimeError("物理求解异常，请重置本局")
-        if self.tick % 10 == 0:
+        if not self.shooter and self.tick % 10 == 0:
             for i, car in enumerate(self.carts):
                 k = car.qvel_adr + 6
                 if self.chassis:
@@ -208,6 +297,16 @@ class World:
             if self.chassis:
                 cars[-1]['drive'] = car.telemetry(self.data)
                 cars[-1]['projectiles'] = car.projectiles(self.data)
+                if cars[-1]['projectiles']:
+                    # Position arrays compact as objects disappear. Keep the
+                    # pool identity alongside them for render interpolation.
+                    cars[-1]['projectile_ids'] = list(car.flying())
+            if self.shooter:
+                power = dict(power_w=round(self.power_w[i], 5), power_limit_w=self.power_limit_w,
+                             power_buffer_j=round(self.power_buffer_j[i], 6),
+                             power_buffer_max_j=self.power_buffer_max_j, power_limited=self.power_limited[i])
+                cars[-1].update(power)
+                cars[-1]['drive'].update(power)
             if self.referee is not None:
                 cars[-1]['referee'] = self.referee.snapshot(i)
         return dict(t=round(self.tick * PERIOD, 3), cars=cars,
@@ -215,4 +314,6 @@ class World:
                     scores=[self.league.scores.get(k) for k in ('red', 'blue')],
                     heldSeconds=self.league.held_seconds.copy() if self.free and self.league.zones else {},
                     ball=self.ball.frame(self.data) if self.ball else None,
-                    ended=self.ended, winner=self.league.winner, zones=self.league.zones)
+                    ended=self.ended, winner=self.winner, targetMode=self.target_mode,
+                    heatMode=self.referee.heat_mode if self.referee else 'standard',
+                    zones=self.league.zones)

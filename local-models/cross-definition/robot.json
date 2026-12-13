@@ -11,7 +11,8 @@
     "up"
   ],
   "step_s": 0.002,
-  "mass_note": "底盘估重，含四台电机的替代质量。原装上部外观只用于显示。",
+  "total_mass_kg": 13.902111391379947,
+  "mass_note": "total_mass_kg 为房间中 cross 整车的仿真质量。chassis.mass_kg 为本底盘导出包的估重，含四台电机的替代质量。",
   "motors": [
     {
       "id": "RF",
@@ -128,9 +129,63 @@
   ],
   "gimbal": null,
   "gimbal_motors": [],
+  "bundled_mjcf_scope": "chassis_only (4 wheel actuators and fixed chassis camera in archived model.xml/physics.xml)",
+  "runtime_upper_assembly": {
+    "gimbal_definition": "local-models/cross-gimbal.json",
+    "turret_assembly": "local-models/cross-turret-assembly.json",
+    "launcher_definition": "local-models/cross-shooter.json",
+    "chain": [
+      "chassis",
+      "yaw",
+      "lift",
+      "head",
+      "launcher"
+    ],
+    "collision": true,
+    "gimbal_motors": [
+      {
+        "id": "yaw",
+        "model": "DM4310P",
+        "can": "CAN2",
+        "esc_id": 5,
+        "joint": "cart_0_gimbal_yaw",
+        "actuator": "cart_0_gimbal_yaw",
+        "effort_limit_nm": 4.0
+      },
+      {
+        "id": "small",
+        "model": "DM4310P",
+        "can": "CAN1",
+        "esc_id": 1,
+        "joint": "cart_0_gimbal_small",
+        "actuator": "cart_0_gimbal_small",
+        "effort_limit_nm": 1.28
+      },
+      {
+        "id": "big",
+        "model": "DM4340P",
+        "can": "CAN1",
+        "esc_id": 2,
+        "joint": "cart_0_gimbal_big",
+        "actuator": "cart_0_gimbal_big",
+        "effort_limit_nm": 10.24
+      }
+    ],
+    "launcher_projectile_pool": 16,
+    "observation_camera": {
+      "name": "cart_0_camera",
+      "mount": "head",
+      "pos_m": [
+        0.05,
+        0.0,
+        0.045
+      ]
+    }
+  },
   "original_appearance": {
     "source": "车架.STEP",
-    "mount": "fixed",
+    "mount": "fixed_in_bundled_mjcf_articulated_at_runtime",
+    "turret_assembly": "local-models/cross-turret-assembly.json",
     "visual_only": true,
     "collision": false,
     "extra_mass_kg": 0,

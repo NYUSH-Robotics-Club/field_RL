@@ -1,11 +1,12 @@
 import {sideOf,teamOf,displayTime,numberText,phase,result,metric,progress,padName} from './match.js';
-import {OrthographicCamera, WebGLRenderTarget, SRGBColorSpace} from 'three';
 import {fields} from './arena.js';
+import {carLabel,hitLabel,matchStatus,powerReadings,postureLabel} from './cross.js';
 
 const pad = n => String(n).padStart(2,'0');
 const clock = t => pad(Math.floor(t/60)) + ':' + pad(Math.floor(t%60));
 const teamNames = ['红方','蓝方'];
 const colors = ['#ff606b','#55abff'];
+const wrapDegrees = angle => (angle%360+540)%360-180;
 const drivingKeys = [
   ['KeyQ','Q'],['KeyW','W'],['KeyE','E'],['ShiftLeft','Shift','加速'],
   ['KeyA','A'],['KeyS','S'],['KeyD','D'],['Space','空格','制动']
@@ -17,71 +18,76 @@ const region = (side,id) => `
     <strong data-ref="${id}">0</strong>
   </div>`;
 
-// One orthographic terrain pass per loaded scene. Never sample the chase camera
-// or display another vehicle's position on the driver's practice map.
-function terrainMap(arena,w,h,width,height){
+// Static field geometry in metres, with +Y up. Only the live overlay changes.
+function terrainMap(field,w,h,width,height){
   const map=document.createElement('canvas');
   map.width=width;map.height=height;
-  const ctx=map.getContext('2d');
-  ctx.fillStyle='#213949';ctx.fillRect(0,0,width,height);
-  if(arena?.ready){
-    const {scene, render}=arena;
-    const top=new OrthographicCamera(-w/2,w/2,h/2,-h/2,.1,50);
-    top.position.set(0,0,20);top.lookAt(0,0,0);
-    const target=new WebGLRenderTarget(width,height);
-    target.texture.colorSpace=SRGBColorSpace;
-    const prior=render.getRenderTarget(),fog=scene.fog;
-    const hidden=[arena.hall,arena.ball,...arena.cars].filter(Boolean);
-    const visibility=hidden.map(o=>o.visible);
-    try{
-      scene.fog=null;
-      hidden.forEach(o=>o.visible=false);
-      render.setRenderTarget(target);
-      render.render(scene,top);
-      const pixels=new Uint8Array(4*width*height);
-      render.readRenderTargetPixels(target,0,0,width,height,pixels);
-      const frame=ctx.createImageData(width,height);
-      for(let i=0;i<height;i++)
-        frame.data.set(pixels.subarray(i*4*width,(i+1)*4*width),(height-i-1)*4*width);
-      ctx.putImageData(frame,0,0);
-      ctx.fillStyle='#162c4263';ctx.fillRect(0,0,width,height);
-    }catch(error){
-      console.warn('场地俯视图不可用，保留场地示意图',error);
-    }finally{
-      hidden.forEach((obj,i)=>obj.visible=visibility[i]);
-      scene.fog=fog;
-      render.setRenderTarget(prior);
-      target.dispose();
+  const ctx=map.getContext('2d',{alpha:false});
+  ctx.fillStyle='#1b3041';ctx.fillRect(0,0,width,height);
+  ctx.fillStyle='#93c4db23';
+  const step=field==='uc'?2:1;
+  for(let x=step;x<w;x+=step)ctx.fillRect(Math.round(width*x/w),0,1,height);
+  for(let y=step;y<h;y+=step)ctx.fillRect(0,Math.round(height*y/h),width,1);
+
+  // Mirror the red half about the origin to get the blue half.
+  for(const side of [1,-1]){
+    ctx.setTransform(side*width/w,0,0,-side*height/h,width/2,height/2);
+    ctx.fillStyle=colors[side===1?0:1]+'33';
+    ctx.strokeStyle='#a2bfce';ctx.lineWidth=2*w/width;
+    if(field==='ul3'){
+      ctx.fillRect(-6,2,2.5,2);
+      ctx.fillStyle='#526f83';
+      ctx.fillRect(-3.5,-1,2,4.06);
+      ctx.strokeRect(-3.5,-1,2,4.06);
+      ctx.fillRect(-3.5,3.86,2,.14);
+      ctx.fillStyle='#bed4de';
+      ctx.fillRect(-6,3.55,.75,.45);
+      ctx.fillRect(-1.65,-.1,.15,1.8);
+      // Keep the 0.8 m passage visible under the bridge.
+      ctx.fillStyle='#9ebed35e';ctx.fillRect(-2.675,3.06,.35,.8);
+      ctx.strokeRect(-2.675,3.06,.35,.8);
+      ctx.setLineDash([.14,.1]);
+      ctx.beginPath();ctx.moveTo(-3.5,3.46);ctx.lineTo(-1.5,3.46);ctx.stroke();
+      ctx.setLineDash([]);
+    }else if(field==='ul1'){
+      ctx.fillRect(-2.5,1.5,1,1);
+      ctx.fillStyle='#7994a7';
+      ctx.beginPath();
+      ctx.moveTo(-1.353,-.328);ctx.lineTo(-1.176,-.328);
+      ctx.lineTo(-.611,.238);ctx.lineTo(-.434,.238);
+      ctx.lineTo(-.434,.45);ctx.lineTo(-.611,.45);
+      ctx.lineTo(-1.176,-.116);ctx.lineTo(-1.353,-.116);
+      ctx.closePath();ctx.fill();ctx.stroke();
     }
   }
-  ctx.beginPath();
-  for(let i=1;i<8;i++){
-    const x=width*i/8;ctx.moveTo(x,0);ctx.lineTo(x,height);
-  }
-  for(let i=1;i<6;i++){
-    const y=height*i/6;ctx.moveTo(0,y);ctx.lineTo(width,y);
-  }
-  ctx.strokeStyle='#a9d8fa24';ctx.stroke();
+  ctx.resetTransform();
+  ctx.lineWidth=4;ctx.strokeStyle='#9eb8c9';ctx.strokeRect(2,2,width-4,height-4);
   return map;
 }
 
-function localMap(canvas,arena){
+function localMap(canvas){
   const ctx=canvas.getContext('2d');
-  let map,field,ticket,last=-Infinity;
+  const backgrounds=new Map();
+  let field,last=-Infinity;
   return (s,car,now)=>{
     const [w,h]=fields[s.field];
-    if(!map||field!==s.field||ticket!==arena?.ticket){
+    if(field!==s.field){
+      field=s.field;
       const scale=Math.min(500/w,310/h);
       canvas.width=Math.round(w*scale);
       canvas.height=Math.round(h*scale);
-      map=terrainMap(arena,w,h,canvas.width,canvas.height);
-      field=s.field;ticket=arena?.ticket;
-    }else if(now-last<60)return;
-    last=now;
+      if(!backgrounds.has(field))backgrounds.set(field,terrainMap(field,w,h,canvas.width,canvas.height));
+      last=now;
+    }else{
+      const interval=1000/15;
+      if(now-last<interval)return;
+      last=now-(now-last)%interval;
+    }
     const unit=canvas.width/w;
     const X=x=>canvas.width/2+x*unit,Y=y=>canvas.height/2-y*unit;
-    ctx.drawImage(map,0,0);
-    ctx.lineWidth=3;ctx.font='bold 23px Arial';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.drawImage(backgrounds.get(field),0,0);
+    ctx.lineWidth=3;ctx.font='bold 23px "Noto Sans CJK SC","Microsoft YaHei",sans-serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';
     for(const z of s.zones){
       const color=colors[sideOf(z.owner)]||'#c3efff';
       ctx.beginPath();ctx.rect(X(z.x-z.w/2),Y(z.y+z.h/2),unit*z.w,unit*z.h);
@@ -98,6 +104,17 @@ function localMap(canvas,arena){
     ctx.translate(X(car.p[0]),Y(car.p[1]));
     ctx.rotate(-Math.atan2(2*(a*d+b*c),1-2*(c*c+d*d)));
     ctx.lineJoin='round';
+    const yaw=car.drive?.gimbal?.joints?.yaw;
+    if(Number.isFinite(yaw)){
+      // On the north-up map, positive turret yaw turns left from the chassis.
+      ctx.save();ctx.rotate(-yaw);
+      ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,53,-.45,.45);ctx.closePath();
+      ctx.fillStyle='#7df4ff48';ctx.fill();
+      ctx.strokeStyle='#99f7ff';ctx.lineWidth=2;ctx.stroke();
+      ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(59,0);
+      ctx.strokeStyle='#eaffff';ctx.lineWidth=3;ctx.stroke();
+      ctx.restore();
+    }
     ctx.beginPath();ctx.moveTo(17,0);ctx.lineTo(-11,11);ctx.lineTo(-7,0);ctx.lineTo(-11,-11);ctx.closePath();
     ctx.fillStyle=colors[car.team];ctx.fill();ctx.strokeStyle='#fff';ctx.stroke();
     ctx.restore();
@@ -155,26 +172,72 @@ export function mountOperator({onExit,arena}){
     </div>
     <div class="op-map">
       <div class="op-map-title"><span>场地定位</span><span data-ref="size"></span></div>
-      <canvas data-ref="map" aria-label="本车方位与控制区归属"></canvas>
+      <canvas data-ref="map" aria-label="底盘朝向、云台视野与控制区归属"></canvas>
       <div class="op-zones" data-ref="zones"></div>
+    </div>
+    <div class="op-summary" data-ref="summary" hidden>
+      <div class="op-health" aria-label="双方血量">
+        <span data-ref="redHp"></span><span data-ref="blueHp"></span>
+      </div>
+      <div class="op-feed" data-ref="feed" aria-label="近期命中记录"></div>
     </div>
     <div class="op-event" data-ref="event" role="status" hidden>
       <div><b>训练裁判</b><time data-ref="at"></time></div>
       <strong data-ref="message"></strong>
     </div>
     <div class="op-alert" data-ref="alert" hidden></div>
+    <div class="op-reticle" data-ref="reticle" aria-hidden="true" hidden>
+      <svg viewBox="-24 -24 48 48">
+        <path id="opTicks" d="M-19 0h10M9 0h10M0 -19v10M0 9v10M-15 -2v4M15 -2v4M-2 15h4"/>
+        <use href="#opTicks" stroke="#c5ff41"/>
+        <circle r="2.5" fill="white" stroke-width="1.5"/>
+        <g class="op-marker">
+          <path id="opDiagonals" d="M-16 -16l8 8M16 -16l-8 8M-16 16l8 -8M16 16l-8 -8"/>
+          <use href="#opDiagonals" stroke="#ff735e"/>
+        </g>
+      </svg>
+    </div>
     <div class="op-identity">
+      <div class="op-vitals" data-ref="vitals" hidden>
+        <div class="op-warning" data-ref="warning" hidden></div>
+        <div class="op-gauge"><span>血量</span><i><span data-ref="hpBar"></span></i><b data-ref="hp"></b></div>
+        <div class="op-gauge"><span>热量</span><i><span data-ref="heatBar"></span></i><b data-ref="heat"></b></div>
+        <div class="op-count"><span>弹量 <b data-ref="ammo"></b></span><span data-ref="posture"></span></div>
+      </div>
       <div class="op-id"><strong data-ref="number">01</strong><div><b data-ref="seat"></b><span data-ref="model"></span></div></div>
       <div class="op-device"><span>CTRL</span><b data-ref="ctrl"></b></div>
       <div class="op-device"><span>CHASSIS</span><b data-ref="chassis"></b></div>
     </div>
     <div class="op-meters">
+      <div class="op-compass" data-ref="compass" hidden>
+        <svg viewBox="0 0 76 76" role="img" aria-label="云台朝上，黄色箭头指向底盘前方">
+          <circle cx="38" cy="32" r="29" fill="#061523e6" stroke="#89b0c39c"/>
+          <path d="M10 32h4m48 0h4M38 56v4" stroke="#aac3d2"/>
+          <path d="M31 8l7 -6 7 6M38 3v7" stroke="var(--op-ice)" stroke-width="3"/>
+          <g data-ref="chassisDial" style="visibility:hidden">
+            <rect x="27" y="19" width="22" height="26" rx="5" fill="#385168" stroke="#d8edf7"/>
+            <g fill="#d8edf7" stroke="#08182b" stroke-width="1">
+              <rect x="22" y="19" width="6" height="11" rx="2"/>
+              <rect x="48" y="19" width="6" height="11" rx="2"/>
+              <rect x="22" y="34" width="6" height="11" rx="2"/>
+              <rect x="48" y="34" width="6" height="11" rx="2"/>
+            </g>
+            <path d="M38 12l9 12 -9 -3 -9 3Z" fill="#ffda65" stroke="#172535" stroke-width="1"/>
+          </g>
+          <circle cx="38" cy="32" r="3" fill="var(--op-ice)" stroke="none"/>
+        </svg>
+        <b data-ref="degrees">—</b>
+        <span data-ref="spin" hidden>小陀螺</span>
+      </div>
       <div class="op-motion">
         <div><span>车速</span><b data-ref="speed"></b><small>m/s</small></div>
         <i></i>
         <div><span>转速</span><b data-ref="turn"></b><small>rad/s</small></div>
       </div>
-      <div class="op-power">
+      <div class="op-energy" data-ref="energy" hidden>
+        <span>功率 <b data-ref="watts"></b></span><span>缓冲 <b data-ref="buffer"></b></span>
+      </div>
+      <div class="op-power" data-ref="simPower">
         <span>POWER</span><small>SIM</small>
         <div class="op-track"><div data-ref="power"></div></div>
         <b data-ref="percent"></b>
@@ -183,18 +246,82 @@ export function mountOperator({onExit,arena}){
     <div class="op-controls">
       <div class="op-keyset" data-ref="keys">${drivingKeys.map(([code,key,desc])=>`<kbd data-key="${code}">${key}${desc?'<small>'+desc+'</small>':''}</kbd>`).join('')}</div>
       <div class="op-readonly" data-ref="readonly" hidden></div>
-      <span class="op-help"><b>U</b> 队内图层　 <b>O</b> 切换视角</span>
+      <span class="op-help"><span><b>WASD</b> 视角移动</span> · <span><b>Q/E</b> 底盘/小陀螺</span> · <span><b>鼠标</b> 控云台/左键连发</span> · <span><b>Z/X</b> 缩伸头</span> · <span><b>O</b> 退出</span></span>
     </div>`;
   document.body.append(hud);
   const ref=Object.fromEntries([...hud.querySelectorAll('[data-ref]')].map(e=>[e.dataset.ref,e]));
   const set=(key,str)=>{if(ref[key].textContent!==str)ref[key].textContent=str};
+  const hide=(key,value)=>{if(ref[key].hidden!==value)ref[key].hidden=value};
   const keys=[...ref.keys.children];
-  const drawMap=localMap(ref.map,arena);
+  const drawMap=localMap(ref.map);
   ref.exit.onclick=()=>onExit();
-  let old=null,until=0,zones='',seats='';
+  let old=null,until=0,zones='',seats='',lastHitAt=null,hitFlashUntil=0;
   function show(active){
     hud.hidden=!active;
-    ref.event.hidden=true;until=0;old=null;
+    ref.event.hidden=true;until=0;old=null;lastHitAt=null;hitFlashUntil=0;
+    ref.reticle.classList.remove('op-hit');
+  }
+  let dialAngle=null;
+  function updateCompass(car){
+    hide('spin',!(Math.abs(car.w)>1.8));
+    const yaw=car.drive?.gimbal?.joints?.yaw;
+    if(!Number.isFinite(yaw)){
+      if(dialAngle===null)return;
+      dialAngle=null;
+      ref.chassisDial.style.visibility='hidden';
+      set('degrees','—');
+      return;
+    }
+    // Turret is fixed up here, so +π/2 puts the chassis to the right (SVG clockwise).
+    const angle=yaw*180/Math.PI;
+    if(dialAngle===null||Math.abs(wrapDegrees(angle-dialAngle))>=.25){
+      if(dialAngle===null)ref.chassisDial.style.visibility='';
+      ref.chassisDial.setAttribute('transform',`rotate(${angle} 38 32)`);
+      dialAngle=angle;
+    }
+    const degrees=Math.round(wrapDegrees(angle));
+    set('degrees',Math.abs(degrees)===180?'180°':(degrees>0?'+':'')+degrees+'°');
+  }
+  function updateCrossHud(s,car,mine){
+    const r=car.referee,cross=s.profile==='cross';
+    hide('vitals',!cross||!r);hide('summary',!cross||!r);
+    hide('reticle',!cross);
+    hide('compass',!cross);
+    if(cross)updateCompass(car);
+    hud.classList.toggle('op-cross',cross);
+    const hits=s.referee?.hits||[];
+    const latestT=hits.length?hits[hits.length-1].t:-1;
+    if(lastHitAt===null||s.t<lastHitAt||s.paused||s.mode==='replay'){
+      lastHitAt=latestT;
+    }else if(latestT>lastHitAt){
+      if(hits.some(h=>h.t>lastHitAt&&h.shooter===mine))hitFlashUntil=performance.now()+220;
+      lastHitAt=latestT;
+    }
+    ref.reticle.classList.toggle('op-hit',performance.now()<hitFlashUntil);
+    hide('energy',!cross||!Number.isFinite(car.power_w??car.drive?.power_w));
+    hide('simPower',!ref.energy.hidden);
+    if(!ref.energy.hidden){
+      const power=powerReadings(car);
+      set('watts',power.watts);set('buffer',power.buffer);
+      ref.watts.classList.toggle('op-low',power.limited);
+    }
+    if(ref.vitals.hidden)return;
+    for(const [key,max] of [['hp',r.max],['heat',r.heat_max]]){
+      const value=r[key];
+      set(key,`${value??'—'} / ${max??'—'}`);
+      const fraction=max>0&&Number.isFinite(value)?Math.min(1,Math.max(0,value/max)):0;
+      const style=ref[key+'Bar'].style,transform=`scaleX(${fraction})`;
+      if(style.transform!==transform)style.transform=transform;
+    }
+    set('ammo',`${r.ammo??'—'} / ${r.ammo_max??'—'}`);
+    set('posture',postureLabel(car.drive?.gimbal));
+    const warning=matchStatus(r);
+    hide('warning',!warning);set('warning',warning);
+    for(const [i,key] of ['redHp','blueHp'].entries()){
+      set(key,s.cars.filter(c=>c.team===i).map(c=>
+        `${carLabel(s.cars,c.i)} ${c.referee?.hp??'—'}`).join('　'));
+    }
+    set('feed',(s.referee?.hits||[]).slice(-3).reverse().map(hit=>hitLabel(s.cars,hit)).join('\n'));
   }
   function update(s,car,{mine,admin,held,online,fps,latency,controller}){
     if(hud.hidden||!s?.ready||!car)return;
@@ -230,10 +357,11 @@ export function mountOperator({onExit,arena}){
     ref.dot.classList.toggle('op-offline',!online);
     set('fps',fps>0?Math.round(fps)+' FPS':'');
     set('rate',s.hz>0&&!s.paused&&!replay?Math.round(s.hz)+' Hz':'');
-    ref.record.hidden=!rec;
+    hide('record',!rec);
     set('number',pad(car.i%(s.cars.length/2)+1));
     set('seat',teamNames[car.team]+' · '+(replay?'回放':spectator?'观战':'操作手'));
-    set('model',def?.name||(s.profile==='heavy'?'重载样车':'标准样车'));
+    set('model',s.profile==='cross'?(s.chassis?.name||'过洞步兵'):def?.name||(s.profile==='heavy'?'重载样车':'标准样车'));
+    updateCrossHud(s,car,mine);
     set('ctrl',replay?'回放':spectator?'观战':controller||'标准驾驶');
     const brake=held?.has('Space'),fast=held?.has('ShiftLeft')||held?.has('ShiftRight');
     const chassis=replay?'回放':s.paused?'待命':spectator?'观战':brake?'制动':fast?'加速':'常规';
@@ -242,9 +370,11 @@ export function mountOperator({onExit,arena}){
     set('speed',car.v.toFixed(2));set('turn',Math.abs(car.w)<.005?'0.00':car.w.toFixed(2));
     const power=Math.max(0,Math.min(100,Math.round(100*car.power)));
     set('percent',power+'%');
-    ref.power.style.width=power+'%';
-    ref.power.style.backgroundColor=power>=90?'#ff89bd':power>=70?'#ffbe53':'#70f5b2';
-    ref.keys.hidden=spectator||replay;ref.readonly.hidden=!ref.keys.hidden;
+    if(!ref.simPower.hidden&&ref.power.style.width!==power+'%'){
+      ref.power.style.width=power+'%';
+      ref.power.style.backgroundColor=power>=90?'#ff89bd':power>=70?'#ffbe53':'#70f5b2';
+    }
+    hide('keys',spectator||replay);hide('readonly',!ref.keys.hidden);
     if(ref.keys.hidden)set('readonly',replay?clock(s.replayTime||0)+' / '+clock(s.replayDuration||0):'观战模式');
     else for(const k of keys)k.classList.toggle('op-pressed',k.dataset.key==='ShiftLeft'?fast:!!held?.has(k.dataset.key));
     const state=s.zones.map(z=>z.owner+progress(z)).join(',');
@@ -260,10 +390,10 @@ export function mountOperator({onExit,arena}){
     if(info){
       until=now+3500;set('at',clock(s.t));set('message',info);
     }
-    ref.event.hidden=now>=until;
+    hide('event',now>=until);
     const alert=!online?'连接断开':replay&&s.replayTime>=s.replayDuration?'回放结束':
       end&&!replay?result(s):s.paused?(admin?'已暂停　按 P 继续':'已暂停　等待房主继续'):'';
-    ref.alert.hidden=!alert;set('alert',alert);
+    hide('alert',!alert);set('alert',alert);
     drawMap(s,car,now);
     old=s;
   }

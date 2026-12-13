@@ -1,4 +1,5 @@
 """Local acceptance for the installed STEP-derived drive base."""
+import hashlib
 import json
 import tempfile
 import unittest
@@ -16,6 +17,21 @@ from server import application
 
 @unittest.skipUnless(cross.INSTALLED,'Team-local model is absent')
 class CrossWorld(unittest.TestCase):
+    def test_definition_manifest(self):
+        root = cross.LOCAL / 'cross-definition'
+        manifest = (root / 'SHA256SUMS').read_text().splitlines()
+        entries = {path: digest for digest, path in (line.split('  ', 1) for line in manifest)}
+        self.assertEqual(len(entries), len(manifest))
+        self.assertIn('robot.json', entries)
+        for name, expected in entries.items():
+            with self.subTest(name=name):
+                self.assertEqual(hashlib.sha256((root / name).read_bytes()).hexdigest(), expected)
+        robot = json.loads((root / 'robot.json').read_text())
+        chassis = World('ul1', profile='cross').chassis
+        self.assertEqual(robot['name'], chassis['name'])
+        self.assertAlmostEqual(robot['chassis']['mass_kg'], chassis['mass_kg'])
+        self.assertAlmostEqual(robot['total_mass_kg'], chassis['total_mass_kg'])
+
     def test_mass_and_links(self):
         w = World('ul3',profile='cross')
         m = w.model
@@ -40,9 +56,55 @@ class CrossWorld(unittest.TestCase):
                 self.assertAlmostEqual(np.linalg.norm(a.gear),1.)
             slides = w.data.qpos[cart.slides]
             self.assertTrue(np.all((slides>0)&(slides<.02)))
-            self.assertGreater(np.ptp(slides),.0005)
+            # A half turn of the CAD frame changes how the payload balances
+            # the chassis. Check static force and moments, not a minimum tilt.
+            loads = slides*w.default['suspension']['stiffness'] + 9.81*np.array([
+                m.body_subtreemass[m.body(f'cart_{i}_carrier{j}').id] for j in range(4)])
+            self.assertAlmostEqual(loads.sum(), 9.81*m.body_subtreemass[cart.body_id], delta=.03)
+            origin = w.data.xpos[cart.body_id]
+            rotation = w.data.xmat[cart.body_id].reshape(3, 3)
+            com = (w.data.subtree_com[cart.body_id]-origin) @ rotation
+            center = np.average(w.chassis['hubs'], axis=0, weights=loads)
+            np.testing.assert_allclose(center[:2], com[:2], atol=.00015)
         with self.assertRaises(ValueError):
             w.set_vehicle(0,None)
+
+    def test_chassis_basis_and_contacts(self):
+        raw = json.loads((cross.LOCAL/'cross-model.json').read_text())
+        w = World('ul3',profile='cross')
+        m, d = w.model, w.data
+        self.assertEqual(w.chassis['hubs'], raw['chassis']['hubs'])
+        sign = np.array([-1, -1, 1])
+        np.testing.assert_allclose(w.chassis['com_m'], sign*raw['chassis']['com_m'])
+        frame = raw['groups']['Frame']
+        np.testing.assert_allclose(m.body('cart_0').ipos, sign*frame['com_m'])
+        np.testing.assert_allclose(w.default['groups']['Frame']['inertia_kg_m2'],
+                                   np.array([1,1,1,1,-1,-1])*frame['inertia_kg_m2'])
+        for j, source in enumerate((2,3,0,1,4,5,6,7)):
+            panel = m.geom(f'cart_0_panel{j}')
+            box = raw['boxes'][source]
+            np.testing.assert_allclose(panel.pos, sign*box['pos'])
+            np.testing.assert_allclose(panel.size, box['size'])
+            self.assertTrue(panel.contype[0] & m.geom('red_end').conaffinity[0])
+        self.assertEqual(d.ncon, 24)
+        for contact in d.contact:
+            self.assertGreater(contact.dist, -.0002)
+            self.assertTrue(any(m.geom(int(g)).name in ('red_pad','blue_pad') for g in contact.geom))
+
+        # Put the guard exactly 1 mm inside each obstacle, then 1 mm clear.
+        # Count unique meshes, since one convex pair can make several contacts.
+        root = w.carts[0].qpos_adr
+        for obstacle,x,direction in [('red_end',-5.7,-1),('red_platform',-3.8,1)]:
+            for offset,count in ((.001,4),(-.001,0)):
+                d.qpos[root:root+7] = [x+direction*offset,.4,.134,1,0,0,0]
+                mj.mj_forward(m,d)
+                guards = set()
+                for contact in d.contact:
+                    pair = [m.geom(int(g)).name for g in contact.geom]
+                    if obstacle in pair and any('_guard' in name for name in pair):
+                        guards.update(name for name in pair if '_guard' in name)
+                        self.assertAlmostEqual(contact.dist, -.001, delta=1e-6)
+                self.assertEqual(len(guards), count)
 
     def test_independent_torque(self):
         w = World('ul1',profile='cross')
@@ -56,7 +118,7 @@ class CrossWorld(unittest.TestCase):
             # Free-body reaction can turn a passive wheel relative to its carrier.
             # Only the selected motor may exert effort. The other car must not move.
             np.testing.assert_allclose(np.delete(d.actuator_force,j),0.,atol=1e-10)
-            np.testing.assert_allclose(d.actuator_velocity[4:2*len(w.carts)],0.,atol=1e-10)
+            np.testing.assert_allclose(d.actuator_velocity[4:8],0.,atol=1e-10)
             self.assertAlmostEqual(d.actuator_force[j],.12)
             np.testing.assert_allclose(d.qfrc_applied,0.)
 
@@ -97,6 +159,21 @@ class CrossWorld(unittest.TestCase):
             self.assertLess(abs(settled['w']),.01)
         w.reset()
         np.testing.assert_allclose(w.frame()['cars'][0]['drive']['angles'],0.,atol=.01)
+
+    def test_driving_into_side_wall(self):
+        w = World('ul3', profile='cross')
+        wall = w.model.geom('red_side').id
+        peak = 0.0
+        for _ in range(1050):
+            w.step([(-1, 0, 0, True, False)] + [STOP]*5)
+            for c in w.data.contact:
+                if wall in c.geom:
+                    peak = max(peak, -c.dist)
+        self.assertGreater(peak, 0)
+        self.assertLess(peak, .002)
+        # Remain inside the field even under sustained drive.
+        y = w.data.qpos[w.carts[0].qpos_adr + 1]
+        self.assertAlmostEqual(y, 4 - .22701704 - .0765, delta=.003)
 
     def test_inter_vehicle_contact(self):
         w=World('ul3',profile='cross')
@@ -151,9 +228,17 @@ class CrossPrivacy(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as td:
             app=application(Room('ul1',Path(td),profile='cross'),key='test')
             async with TestClient(TestServer(app)) as client:
-                for name in ('cross-budget.json','cross-model.json','cross-motion-linux-x86_64.so','frame.step'):
+                for name in ('cross-budget.json','cross-model.json','cross-motion-linux-x86_64.so','frame.step',
+                             'cross-definition/robot.json','cross-definition/SHA256SUMS',
+                             'cross-gimbal.json','cross-shooter.json','cross-turret-assembly.json.bak'):
                     self.assertEqual((await client.get('/local-models/'+name+'?key=test')).status,404)
-                self.assertEqual((await client.get('/local-models/cross.glb')).status,403)
+                for name in ('cross.glb', 'cross-turret-assembly.json'):
+                    for query in ('', '?key=wrong'):
+                        self.assertEqual((await client.get('/local-models/'+name+query)).status,403)
+                async with client.get('/local-models/cross-turret-assembly.json?key=test') as r:
+                    self.assertEqual(r.status,200)
+                    self.assertEqual(r.content_type,'application/json')
+                    self.assertEqual(await r.read(),(cross.LOCAL/'cross-turret-assembly.json').read_bytes())
                 async with client.get('/local-models/cross.glb?key=test') as r:
                     self.assertEqual(r.status,200)
                     self.assertEqual((await r.read())[:4],b'glTF')

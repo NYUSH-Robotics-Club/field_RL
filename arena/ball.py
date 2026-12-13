@@ -1,6 +1,7 @@
 """An indoor sports ball for free driving practice. Only gravity and contacts move it."""
 from collections import deque
 from math import cos, hypot, sin
+import re
 
 import mujoco as mj
 import numpy as np
@@ -36,9 +37,9 @@ class Ball:
             mj.mj_name2id(model, mj.mjtObj.mjOBJ_GEOM, name)
             for name in ("red_side", "red_end", "blue_side", "blue_end")
         } - {-1}
-        # The root body identifies the same car for shell and wheel contacts.
+        # Match only chassis root bodies (cart_0, cart_1, ...), never projectile pools (cart_0_ball0).
         carts = [i for i in range(model.nbody)
-                 if model.body(i).name.startswith("cart_") and model.body_rootid[i] == i]
+                 if re.fullmatch(r"cart_\d+", model.body(i).name) and model.body_rootid[i] == i]
         side = max(1, len(carts) // 2)
         self._cars = {cart: f"{'红' if i < side else '蓝'}方 {i % side + 1:02d}"
                       for i, cart in enumerate(carts)}

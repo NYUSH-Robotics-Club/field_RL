@@ -4,7 +4,9 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from server import Room, application
 
@@ -17,6 +19,42 @@ class RoomTest(unittest.TestCase):
         self.r.load()
         self.r.command("first", dict(type="_join"), 0)
         self.r.command("first", dict(type="seat", i=0), 0)
+
+    def test_pending_steps_discarded(self):
+        r = self.r
+        for action in ('pause', 'reset', 'expiry', 'replay'):
+            with self.subTest(action=action):
+                if action == 'replay':
+                    r.start_record()
+                    r.advance(0., 1)
+                r.command('first', dict(type='input', yaw_step=.1, pitch_step=-.2), 0.)
+                self.assertEqual(r.step_deltas['first'], (.1, -.2))
+                if action == 'expiry':
+                    r.advance(.25, 1)
+                else:
+                    r.command('first', dict(type=action, value=True), .1)
+                self.assertNotIn('first', r.step_deltas)
+                if action == 'pause':
+                    r.command('first', dict(type='pause', value=False), .2)
+
+    def test_invalid_pitch_step_preserves_input(self):
+        r = self.r
+        r.command('first', dict(type='input', f=1, yaw_step=.1), 0.)
+        previous = r.controls['first']
+        with self.assertRaises(ValueError):
+            r.command('first', dict(type='input', f=-1, yaw_step=.3, pitch_step='bad'), .1)
+        self.assertEqual(r.controls['first'], previous)
+        self.assertEqual(r.step_deltas['first'], (.1, 0.))
+
+    def test_match_restores_standard_heat(self):
+        r = self.r
+        r.command('first', dict(type='profile', profile='cross'), 0.)
+        r.load()
+        r.command('first', dict(type='timing', timing='free'), 0.)
+        r.command('first', dict(type='heatMode', value='practice'), 0.)
+        self.assertEqual(r.world.frame()['heatMode'], 'practice')
+        r.command('first', dict(type='timing', timing='match'), 1.)
+        self.assertEqual(r.world.frame()['heatMode'], 'standard')
 
     def test_input_expiry_and_disconnect(self):
         r = self.r
@@ -122,6 +160,40 @@ class NetworkTest(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         self.tmp.cleanup()
 
+    async def test_slow_reader_does_not_block_other_seats(self):
+        stalled, release = asyncio.Event(), asyncio.Event()
+        original = web.WebSocketResponse.send_str
+        slow = None
+
+        async def delayed(ws, message, *args, **kwargs):
+            nonlocal slow
+            if slow is None:
+                slow = ws
+            if ws is slow and json.loads(message).get('type') in ('state', 'notice', 'error'):
+                stalled.set()
+                await release.wait()
+            return await original(ws, message, *args, **kwargs)
+
+        with patch.object(web.WebSocketResponse, 'send_str', delayed):
+            one = await self.client.ws_connect('/ws', compress=15)
+            self.assertTrue(one.compress)
+            await asyncio.wait_for(stalled.wait(), 2)
+            try:
+                two = await self.client.ws_connect('/ws')
+                states = [await expect(two, lambda s: s['type']=='state') for _ in range(3)]
+                self.room.notices.put('first notice')
+                self.room.errors.put((None, 'shared error'))
+                for kind in ('notice', 'error'):
+                    await expect(two, lambda s: s['type'] == kind, timeout=1)
+                await asyncio.sleep(.3)
+                self.assertFalse(slow.closed)
+                self.assertGreater(states[-1]['seq'], states[0]['seq'])
+            finally:
+                release.set()
+            await expect(one, lambda s: s['type']=='state')
+            await one.close()
+            await two.close()
+
     async def test_lobby(self):
         c=self.client
         one=await c.ws_connect('/ws')
@@ -140,10 +212,11 @@ class NetworkTest(unittest.IsolatedAsyncioTestCase):
         await two.send_json(dict(type='seat',i=3))
         await expect(one,lambda m:m['cars'][3]['driver']==b['id'])
         await one.send_json(dict(type='record',value=True))
-        for _ in range(12):
+        # Match the desktop polling interval over the same 480 ms drive.
+        for _ in range(30):
             for ws in (one,two):
                 await ws.send_json(dict(type='input',f=1,boost=True))
-            await asyncio.sleep(.04)
+            await asyncio.sleep(.016)
         await one.send_json(dict(type='record',value=False))
         s=await expect(one,lambda m:m.get('hasReplay'))
         self.assertGreater(s['cars'][0]['v'],.5)

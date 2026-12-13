@@ -127,10 +127,68 @@ def resolve(definition: dict, lo, hi):
     return assigned
 
 
+def _rot_axis(axis: np.ndarray, angle: float) -> np.ndarray:
+    axis = np.asarray(axis, dtype=np.float64)
+    axis = axis / np.linalg.norm(axis)
+    x, y, z = axis
+    c, s = np.cos(angle), np.sin(angle)
+    C = 1.0 - c
+    return np.array([
+        [c + x*x*C, x*y*C - z*s, x*z*C + y*s],
+        [y*x*C + z*s, c + y*y*C, y*z*C - x*s],
+        [z*x*C - y*s, z*y*C + x*s, c + z*z*C],
+    ], dtype=np.float64)
+
+
+def verify_kinematics(definition: dict, position: np.ndarray, index: np.ndarray, ids: np.ndarray, assigned: dict[int, str]):
+    """Verify CAD-to-physics alignment and folded-posture tunnel clearance."""
+    yaw_offset = float(definition.get("source", {}).get("cad_yaw_offset_rad", 0.0))
+    rz = _rot_axis([0.0, 0.0, 1.0], yaw_offset)
+    tree = {n["id"]: n for n in definition["tree"]}
+    lift_pivot = np.array(tree["lift"]["joint"]["pivot_m"], dtype=np.float64)
+    head_pivot = np.array(tree["head"]["joint"]["pivot_m"], dtype=np.float64)
+    lift_axis = np.array(tree["lift"]["joint"]["axis"], dtype=np.float64)
+    head_axis = np.array(tree["head"]["joint"]["axis"], dtype=np.float64)
+
+    tri_ids = ids.reshape(-1, 3)[:, 0]
+    tri_idx = index.reshape(-1, 3)
+
+    def part_verts(part_name: str) -> np.ndarray:
+        cids = {c for c, name in assigned.items() if name == part_name}
+        mask = np.isin(tri_ids, list(cids))
+        v = position[np.unique(tri_idx[mask])]
+        return v @ rz.T
+
+    # Check friction wheels (66, 70) and yaw bracket (142, 146, 147)
+    for cid in (66, 70):
+        assert assigned.get(cid) == "head", f"friction wheel cid={cid} must be assigned to head"
+    for cid in (142, 146, 147):
+        assert assigned.get(cid) == "yaw", f"yaw bracket cid={cid} must be assigned to yaw"
+
+    head_v = part_verts("head")
+    muzzle_x = float(head_v[:, 0].max())
+    assert 0.165 <= muzzle_x <= 0.185, f"expected rotated barrel tip near +0.174 m, got {muzzle_x:.4f}"
+
+    # Verify folded pose (q_big = q_small = 1.166934 rad keeps head level and below UL3 bridge)
+    q_fold = 1.166934
+    r_big = _rot_axis(lift_axis, q_fold)
+    r_small = _rot_axis(head_axis, q_fold)
+    head_pivot_folded = lift_pivot + (head_pivot - lift_pivot) @ r_big.T
+    head_rot_folded = r_big @ r_small
+    # Head should stay level (world +Z stays +Z)
+    up_err = float(np.linalg.norm(head_rot_folded @ np.array([0.0, 0.0, 1.0]) - np.array([0.0, 0.0, 1.0])))
+    assert up_err < 1e-6, f"folded head not level: up_err={up_err}"
+    head_folded_v = head_pivot_folded + (head_v - head_pivot) @ head_rot_folded.T
+    world_z_max = float(head_folded_v[:, 2].max()) + 0.1388  # settled chassis origin height
+    assert world_z_max < 0.24, f"folded head world Z {world_z_max:.4f} m exceeds 0.24 m clearance"
+    return dict(muzzle_x=round(muzzle_x, 4), folded_head_world_z=round(world_z_max, 4), level_err=up_err)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--definition", type=pathlib.Path, default=DEFINITION)
     ap.add_argument("--report", action="store_true", help="print every component and its part")
+    ap.add_argument("--verify", action="store_true", help="verify rotated kinematics and folded clearance")
     args = ap.parse_args()
 
     position, index = upper_mesh()
@@ -155,6 +213,9 @@ def main() -> int:
               f"lo={np.round(box_lo, 4).tolist()} hi={np.round(box_hi, 4).tolist()}")
     if missing:
         print("UNASSIGNED:", missing[:40])
+    if args.verify:
+        stats = verify_kinematics(definition, position, index, ids, assigned)
+        print(f"KINEMATICS OK: muzzle_x={stats['muzzle_x']} m  folded_head_world_z={stats['folded_head_world_z']} m")
     if args.report:
         for cid in range(len(lo)):
             print(f"{cid:4d} {assigned.get(cid, '-'):8s} tris={int(tris[cid]):7d} "

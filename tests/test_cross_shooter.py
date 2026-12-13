@@ -238,9 +238,15 @@ class LauncherInTheRoom(unittest.TestCase):
     def test_a_shot_scores_a_hit_on_the_armor(self):
         w = World('ul1', profile='cross', free=True)
         shooter, target = w.carts[0], w.carts[1]
+        # The former diagonal crossed red_cap2. Keep the 3.6 m shot
+        # and front face in a clear lane parallel to the north wall.
+        t = target.qpos_adr
+        w.data.qpos[t:t+2] = [2., 1.2]
+        w.data.qpos[t+3:t+7] = [0., 0., 0., 1.]
+        mj.mj_forward(w.model, w.data)
         plate = target.armor_world(w.data)[0]
         center = plate['center']
-        yaw = -np.pi/4
+        yaw = 0.
         forward = np.array([np.cos(yaw), np.sin(yaw), 0.])
         distance = 3.6
         geo = shooter.geometry
@@ -253,7 +259,7 @@ class LauncherInTheRoom(unittest.TestCase):
         origin = origin - forward*(distance+muzzle_x)
         q = shooter.qpos_adr
         w.data.qpos[q:q+3] = origin
-        w.data.qpos[q+3:q+7] = [np.cos(-np.pi/8), 0, 0, np.sin(-np.pi/8)]
+        w.data.qpos[q+3:q+7] = [np.cos(yaw/2), 0, 0, np.sin(yaw/2)]
         w.data.qvel[shooter.qvel_adr:shooter.qvel_adr+6] = 0.
         mj.mj_forward(w.model, w.data)
         fire = (0., 0., 0., False, False, True, True)
@@ -296,11 +302,18 @@ class LauncherInTheRoom(unittest.TestCase):
         mj.mj_forward(w.model, w.data)
         self.assertEqual(shooter.gimbal.state()['posture'], 'extended')
         self.assertAlmostEqual(float(w.data.qpos[small]), -aim, delta=.004)
+        # Spin up before feeding a single round. The pooled launcher can
+        # otherwise send a second round before the first reaches this face.
+        spin = (*idle[:6], True)
+        for _ in range(500):
+            w.step([spin, idle])
+        initial = w.referee.ammo[0]
         for _ in range(1400):
-            w.step([fire]+[idle]*5)
+            w.step([fire if w.referee.ammo[0] == initial else spin, idle])
             if w.referee.hits:
                 break
         self.assertTrue(w.referee.hits, 'the shot did not reach the armor module')
+        self.assertEqual(w.referee.ammo[0], initial-1)
         hit = w.referee.hits[-1]
         self.assertEqual(hit['plate'], 'front')
         self.assertEqual(hit['projectile'], 'small')

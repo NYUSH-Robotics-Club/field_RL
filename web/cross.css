@@ -27,8 +27,12 @@
 #crossToggle[aria-expanded=false] svg:last-child {transform:rotate(180deg)}
 #crossToggle kbd {margin:0;font-size:10px;min-width:16px;padding:0 3px;line-height:14px}
 #crossPanel {
-  width:min(298px,calc(100vw - var(--gap) * 2));
+  width:min(328px,calc(100vw - var(--gap) * 2));
   padding:10px 12px 6px;
+  max-height:calc(100dvh - var(--header) - 280px);
+  overflow:auto;
+  pointer-events:auto;
+  overscroll-behavior:contain;
   font-variant-numeric:tabular-nums;
 }
 #crossPanel .cross-head {display:flex;align-items:center;gap:9px;line-height:18px;padding-bottom:8px}
@@ -56,7 +60,7 @@
 #crossTurretKeys kbd {margin:0;min-width:16px;padding:0 3px;line-height:14px;font-size:10px}
 #crossHits {list-style:none;margin:6px 0 2px;padding:0;font-size:11px;color:var(--muted);display:grid;gap:2px}
 #crossHits:empty {display:none}
-#crossHits li {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#crossHits li {line-height:1.5}
 #crossHits li:first-child {color:var(--accent)}
 #telemetry:has(#crossDrive:not([hidden])) .tele-head {gap:5px;white-space:nowrap}
 #telemetry:has(#crossDrive:not([hidden])) #carTag {min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -74,7 +78,15 @@
   #crossPanel th,#crossPanel td {padding-block:2px}
   #crossPanel thead small {display:inline;margin-left:2px}
 }
-/* Keep the selected car unobstructed when two Mac clients are tiled. */
-@media (max-width:920px) and (min-height:620px) {
-  #crossPanel {position:fixed;left:var(--gap);top:clamp(148px,24vh,214px)}
+@media (max-height:620px), (pointer:coarse) {
+  #telemetry:has(#crossPanel:not([hidden])) {z-index:3;backdrop-filter:none}
+  #crossDrive:has(#crossPanel:not([hidden])) {
+    position:fixed;inset:calc(var(--header) + 8px) auto auto var(--gap);
+    display:flex;flex-direction:column-reverse;
+    align-items:flex-start;
+  }
+  #crossPanel {max-height:calc(100dvh - var(--header) - 56px)}
+}
+@media (pointer:coarse) and (max-height:480px) {
+  #crossDrive {top:calc(100% + 6px);bottom:auto}
 }

@@ -80,7 +80,12 @@ class League:
     def _running(self):
         return self.zones and not self.finished and (self.free or self._seconds < self._limit)
 
-    def observe(self, positions, time_s):
+    def clear_seat(self, seat):
+        """Immediately cancel any lingering grace-period hold for an eliminated/revived seat."""
+        for key in [k for k in self._until if k[2] == seat]:
+            self._until.pop(key, None)
+
+    def observe(self, positions, time_s, *, seats=None):
         """Sample at simulation time in seconds from this game's start, e.g. at 50 Hz.
 
         Call step at each whole second before supplying samples from the next one.
@@ -93,20 +98,30 @@ class League:
         points = [(_team(team), float(x), float(y)) for team, x, y in positions]
         if any(not isfinite(x) or not isfinite(y) for _, x, y in points):
             raise ValueError("Expected finite position in metres")
+        # Keep the two-second hold per vehicle. Death cancels only that
+        # seat's hold, including when a teammate recently left the same pad.
+        if seats is None:
+            seats = [side for side, _, _ in points]
+            eligible = _TEAMS
+        else:
+            eligible = set(seats)
+            for key in [k for k in self._until if k[2] not in eligible]:
+                self._until.pop(key, None)
         updated = []
         for z in self.zones:
-            for side, x, y in points:
+            for seat, (side, x, y) in zip(seats, points, strict=True):
                 if _inside(z, x, y):
-                    self._until[z["id"], side] = time_s + _HOLD
+                    self._until[z["id"], side, seat] = time_s + _HOLD
             active = [side for side in _TEAMS if
-                      self._until.get((z["id"], side), -1) + 1e-9 >= time_s]
+                      any(self._until.get((z["id"], side, seat), -1) + 1e-9 >= time_s
+                          for seat in eligible)]
             updated.append(z if z["active"] == active else dict(z, active=active))
         self.zones = updated
 
-    def step(self, positions):
+    def step(self, positions, *, seats=None):
         if not self._running:
             return
-        self.observe(positions, self._seconds + 1)
+        self.observe(positions, self._seconds + 1, seats=seats)
         self._seconds += 1
 
         # Account for the full second just held. Apply all three zone charges

@@ -19,10 +19,12 @@ found by testing the flight segment of the projectile against the armor
 module. The 2027 season gives a robot a single pool of hit points, so a
 detected hit is taken from that pool.
 """
-from math import isfinite
-
+import mujoco as mj
 import numpy as np
 
+from .cross import FLIGHT, point_velocity
+
+SOLIDS = np.array([1, 0, 0, 0, 0, 0], dtype=np.uint8)
 MAX_HITS = 32
 COOLING_PERIOD_MS = 100
 
@@ -54,6 +56,20 @@ def _face_hit(start, end, plate):
     return point
 
 
+def _obstacle(model, data, root, start, direction, length):
+    """Find the first solid surface on the finite ray outside the shooter's tree."""
+    gid = np.empty(1, dtype=np.int32)
+    offset = 0.
+    while offset <= length:
+        t = mj.mj_ray(model, data, start + direction*offset, direction, SOLIDS, True, root, gid)
+        if t < 0. or offset + t > length:
+            break
+        if model.body_rootid[model.geom_bodyid[gid[0]]] != root:
+            return offset + t, int(gid[0])
+        offset += t + 1e-7
+    return None, None
+
+
 class Referee:
     """Hit points, firing heat and the launcher locks of the 2027 season.
 
@@ -61,16 +77,45 @@ class Referee:
     vehicle, the heat of every launcher and the ledger of the scored hits.
     """
 
-    def __init__(self, spec):
+    def __init__(self, spec, *, free=False, respawn_delay_s=5., friendly_fire=False):
+        self.free = free
+        self.respawn_delay_s = respawn_delay_s
+        self.friendly_fire = friendly_fire
         self.spec = spec
         self.scoring = spec['scoring']
         self.robot = spec['robot']
         self.plates = spec['armor']['plates']
+        self.heat_mode = 'standard'
+        self.hidden_solids = np.empty(0, dtype=int)
         self.reset()
 
+    def _heat_limits(self):
+        if self.free and self.heat_mode == 'practice':
+            return 400., 60.
+        return float(self.robot['heat_max']), float(self.robot['heat_cooling_per_s'])
+
+    def set_heat_mode(self, mode):
+        if mode not in ('standard', 'practice'):
+            raise ValueError('无效热量模式')
+        self.heat_mode = mode
+        if mode == 'practice':
+            for car in list(self.locks):
+                if self.locks[car].get('reason') == 'heat' and not self.locks[car].get('permanent'):
+                    del self.locks[car]
+
     # -- lifecycle --------------------------------------------------------
+    def bind_field(self, model):
+        """Normalize imported collision groups only in this combat model."""
+        solid = (model.geom_contype != 0) | (model.geom_conaffinity != 0)
+        model.geom_group[solid] = 0
+        self.hidden_solids = np.flatnonzero(solid & (model.geom_rgba[:, 3] == 0.))
+
     def reset(self):
         """Restore every vehicle to its starting hit points and heat."""
+        self.ammo_max = int(self.robot['ammo_free' if self.free else 'ammo_initial'])
+        self.ammo = {}
+        self._respawn_at = {}
+        self._now_ms = 0
         self.hp = {}
         self.max = {}
         self.heat = {}
@@ -83,8 +128,15 @@ class Referee:
     def register(self, car, projectile_type):
         """Bind one vehicle and give it the starting hit points."""
         self.cars[car] = projectile_type
-        self.hp[car] = float(self.robot['hp'])
         self.max[car] = float(self.robot['hp'])
+        self.revive(car)
+
+    def revive(self, car):
+        self.hp[car] = self.max[car]
+        self.ammo[car] = self.ammo_max
+        self._respawn_at.pop(car, None)
+        for index in range(len(self.plates)):
+            self._last.pop((car, index), None)
         self.heat[car] = 0.
         self.locks.pop(car, None)
 
@@ -98,7 +150,7 @@ class Referee:
 
     def can_fire(self, car):
         """The launcher of one vehicle may shoot when no lock is active."""
-        return car not in self.locks
+        return self.hp.get(car, 0.) > 0. and self.ammo.get(car, 0) > 0 and car not in self.locks
 
     def shot(self, car, projectile_type, muzzle_speed, now_ms):
         """One projectile left the launcher.
@@ -106,6 +158,9 @@ class Referee:
         The referee adds the heat of the shot and checks the shooting speed
         against the limit of the rules.
         """
+        if not self.can_fire(car):
+            return self.heat.get(car, 0.)
+        self.ammo[car] -= 1
         self.heat[car] = self.heat.get(car, 0.) + float(self.scoring['heat_per_shot'][projectile_type])
         limit = float(self.scoring['muzzle_speed_limit_mps'][projectile_type])
         if muzzle_speed > limit:
@@ -127,7 +182,7 @@ class Referee:
     def _check_heat(self, car, projectile_type):
         """5.1.3: too much heat locks the launcher."""
         heat = self.heat.get(car, 0.)
-        limit = float(self.robot['heat_max'])
+        limit, _ = self._heat_limits()
         if heat <= limit:
             return
         margin = float(self.scoring['heat_q2_margin'][projectile_type])
@@ -136,33 +191,45 @@ class Referee:
         elif not self.locks.get(car, {}).get('permanent'):
             self.locks.setdefault(car, dict(reason='heat', permanent=False, until_ms=None))
 
+    def _death(self, car, now_ms):
+        if self.free:
+            self._respawn_at.setdefault(car, now_ms + round(self.respawn_delay_s * 1000))
+
     def tick(self, now_ms):
-        """Cool the launchers at 10 Hz and release the expired locks."""
-        if now_ms - self._cooled < COOLING_PERIOD_MS:
-            return
-        self._cooled = now_ms
-        cooling = float(self.robot['heat_cooling_per_s'])/10.
-        for car in list(self.heat):
-            self.heat[car] = max(0., self.heat.get(car, 0.)-cooling)
+        """Use match time for respawns, timed penalties and 10 Hz cooling."""
+        previous = self._now_ms
+        self._now_ms = now_ms
+        periods = (now_ms - self._cooled) // COOLING_PERIOD_MS
+        self._cooled += periods * COOLING_PERIOD_MS
+        _, cooling_per_s = self._heat_limits()
+        cooling = cooling_per_s * periods / 10.
+        for car in self.hp:
+            if self.free and self.hp[car] <= 0:
+                self._death(car, previous)
+                if now_ms >= self._respawn_at[car]:
+                    self.revive(car)
+            if periods:
+                self.heat[car] = max(0., round(self.heat[car]-cooling, 8))
             lock = self.locks.get(car)
-            if not lock or lock.get('permanent'):
+            if not lock or lock['permanent']:
                 continue
-            if lock['reason'] == 'heat':
-                if self.heat[car] <= 0.:
-                    self.locks.pop(car, None)
-            elif lock['reason'] == 'speed' and lock.get('until_ms') is not None:
-                if now_ms >= lock['until_ms']:
-                    self.locks.pop(car, None)
+            if lock['reason'] == 'heat' and self.heat[car] <= 0.:
+                del self.locks[car]
+            elif lock['reason'] == 'speed' and now_ms >= lock['until_ms']:
+                del self.locks[car]
+                self._check_heat(car, self._projectile(car))
 
     # -- reporting --------------------------------------------------------
     def snapshot(self, car):
         """Hit points, heat and lock state of one vehicle."""
         value = self.hp.get(car, 0.)
         lock = self.locks.get(car)
+        heat_max, _ = self._heat_limits()
         return dict(hp=round(value, 2), max=round(self.max.get(car, 0.), 2),
-                    dead=value <= 0.,
+                    dead=value <= 0., ammo=self.ammo[car], ammo_max=self.ammo_max,
+                    respawn_s=max(0., (self._respawn_at.get(car, self._now_ms) - self._now_ms)/1000.),
                     heat=round(self.heat.get(car, 0.), 2),
-                    heat_max=float(self.robot['heat_max']),
+                    heat_max=heat_max,
                     locked=lock is not None,
                     lock_reason=lock['reason'] if lock else None)
 
@@ -184,51 +251,96 @@ class Referee:
         """The hit point cost of one detected hit."""
         return float(self.scoring['damage_base'][projectile_type])
 
-    def scan(self, data, carts, now_ms):
-        """Score every new hit of a projectile on an armor module.
-
-        Call this after the integration step so the flight segment of the
-        projectile covers the whole step.
-        """
-        events = []
-        for shooter, cart in enumerate(carts):
-            if self.hp.get(shooter, 0.) <= 0.:
+    def _nearest_armor(self, data, carts, teams, shooter, start, end, length, armor):
+        """Return the first eligible face, independent of seat ordering."""
+        nearest = None
+        for target, other in enumerate(carts):
+            if shooter == target or (not self.friendly_fire and teams[shooter] == teams[target]):
                 continue
-            projectile_type = self._projectile(shooter)
-            minimum = float(self.scoring['min_normal_speed_mps'][projectile_type])
-            interval = float(self.scoring['detection_interval_ms'][projectile_type])
-            for index, body in enumerate(cart.projectile_bodies):
-                start = cart.ball_prev[index]
-                # The split step leaves xpos at the start of the step, so the
-                # integrated state gives the end of the flight segment.
-                end = data.qpos[cart.projectile_qpos[index]:cart.projectile_qpos[index]+3]
-                if not np.all(np.isfinite(end)):
+            # Conservative bounding sphere around all CAD armor faces.
+            delta = data.xpos[other.body_id] - start
+            if delta @ delta > (other.armor_radius + length)**2:
+                continue
+            if target not in armor:
+                armor[target] = other.armor_world(data)
+            for plate in armor[target]:
+                point = _face_hit(start, end, plate)
+                if point is None:
                     continue
-                velocity = data.qvel[cart.projectile_dofs[index]:cart.projectile_dofs[index]+3]
-                for target, other in enumerate(carts):
-                    if target == shooter:
-                        continue
-                    for plate in other.armor_world(data):
-                        if _face_hit(start, end, plate) is None:
-                            continue
-                        normal = plate['normal']
-                        speed = abs(float(velocity @ normal))
-                        if speed <= minimum:
-                            continue
-                        key = (shooter, target, plate['index'])
-                        last = self._last.get(key)
-                        if last is not None and now_ms-last < interval:
-                            continue
-                        self._last[key] = now_ms
-                        value = self.damage(target, projectile_type)
-                        self.hp[target] = max(0., self.hp.get(target, 0.)-value)
-                        events.append(dict(t=round(now_ms/1000., 3), shooter=shooter,
-                                           target=target, plate=self.plates[plate['index']]['name'],
-                                           projectile=projectile_type,
-                                           speed=round(speed, 3), damage=round(value, 2),
-                                           hp=round(self.hp[target], 2),
-                                           effective=True))
-                        break
+                t = float(np.linalg.norm(point-start))
+                if nearest is None or t < nearest[0]:
+                    nearest = t, target, plate, point
+        return nearest
+
+    def _score(self, model, data, carts, shooter, target, plate, point, velocity, now_ms):
+        """Only an effective contact starts this module's detection interval."""
+        relative = velocity - point_velocity(model, data, carts[target].body_id, point)
+        speed = abs(float(relative @ plate['normal']))
+        kind = self._projectile(shooter)
+        key = target, plate['index']
+        interval = self.scoring['detection_interval_ms'][kind]
+        if (speed <= self.scoring['min_normal_speed_mps'][kind]
+                or (key in self._last and now_ms - self._last[key] < interval)):
+            return None
+        self._last[key] = now_ms
+        damage = self.damage(target, kind)
+        self.hp[target] = max(0., self.hp[target]-damage)
+        if self.hp[target] <= 0.:
+            self._death(target, now_ms)
+        return dict(t=round(now_ms/1000., 3), shooter=shooter, target=target,
+                    plate=self.plates[plate['index']]['name'], projectile=kind,
+                    speed=round(speed, 3), damage=round(damage, 2),
+                    hp=round(self.hp[target], 2), effective=True)
+
+    def scan(self, model, data, carts, teams, now_ms):
+        """Resolve each integrated segment once, including shots by disabled cars."""
+        self._now_ms = now_ms
+        if not any(FLIGHT in cart.ball_stage for cart in carts):
+            return []
+        if not self.hidden_solids.size:
+            return self._scan(model, data, carts, teams, now_ms)
+        # mj_ray ignores zero-alpha geoms even when their group is selected.
+        # UC's invisible contact proxies must stay hidden for camera rendering.
+        alpha = model.geom_rgba[:, 3]
+        alpha[self.hidden_solids] = 1.
+        try:
+            return self._scan(model, data, carts, teams, now_ms)
+        finally:
+            alpha[self.hidden_solids] = 0.
+
+    def _scan(self, model, data, carts, teams, now_ms):
+        events = []
+        armor = {}
+        for shooter, cart in enumerate(carts):
+            for index in cart.flying():
+                start = cart.ball_prev[index]
+                q = cart.projectile_qpos[index]
+                end = data.qpos[q:q+3]
+                segment = end - start
+                length = float(np.linalg.norm(segment))
+                if length < 1e-9:
+                    continue
+                direction = segment / length
+                distance, gid = _obstacle(model, data, cart.body_id, start, direction, length)
+                nearest = self._nearest_armor(data, carts, teams, shooter, start, end, length, armor)
+                cart.flight_age[index] += cart.dt
+                cart.flight_distance[index] += length
+                if nearest is None:
+                    # A miss over the boundary can fall forever outside the floor.
+                    if distance is not None or cart.flight_age[index] >= cart.geometry['flight_timeout']:
+                        cart.recycle(data, index)
+                    continue
+                t, target, plate, point = nearest
+                dof = cart.projectile_dofs[index]
+                velocity = data.qvel[dof:dof+3].copy()
+                cart.recycle(data, index)
+                if distance is not None and distance < t - .001 and gid != plate['geom']:
+                    continue
+                if self.hp[target] <= 0.:
+                    continue
+                event = self._score(model, data, carts, shooter, target, plate, point, velocity, now_ms)
+                if event:
+                    events.append(event)
         if events:
             self.hits.extend(events)
             del self.hits[:-MAX_HITS]

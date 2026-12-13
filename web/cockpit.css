@@ -2,7 +2,8 @@
 #operatorBtn kbd{font-size:10px;padding:0 4px;min-width:16px;height:17px}
 body.operating #surface{inset:0;background:#000}
 body.operating header, body.operating #surface>:not(#track,#teamUI,#banner,#notice),body.operating:not(.teamLayer) #teamUI{display:none!important}
-body.operating #track{pointer-events:none}
+body.operating #track{pointer-events:auto;cursor:default}
+body.operating:has(#operatorHud.op-cross:not([hidden])) #track{cursor:none}
 body.operating #teamUI{z-index:2}
 body.operating #notice{top:13%;z-index:5}
 #fieldList{width:330px}
@@ -30,6 +31,12 @@ body.operating #notice{top:13%;z-index:5}
 #fieldList .timing{display:flex;gap:6px}
 #fieldList .timing button{display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid var(--line);padding:.55em 0}
 #fieldList .timing button.active{border-color:var(--accent)}
+#crossTraining{border-block:1px solid var(--line);padding-top:8px;margin-bottom:8px}
+#crossTraining [role=group],#revive{display:flex;align-items:center;gap:5px;width:100%}
+#crossTraining span{padding:0 10px;color:var(--muted)}
+#crossTraining [data-target-mode]{flex:1;padding-inline:6px;border:1px solid var(--line)}
+#crossTraining [aria-pressed=true]{background:#56c7e513;color:var(--accent);border-color:currentColor}
+#revive{justify-content:space-between;min-height:42px}
 #operatorHud .op-wing strong{white-space:nowrap}
 #operatorHud .op-wing strong.long,.score strong.long{font-size:1.05em}
 #controllerTest{border-inline-start:2px solid #38868e;padding:0 0 0 12px;margin:12px 0}
