@@ -1,0 +1,89 @@
+<mujoco model="CrossTunnel Gen 1">
+  <compiler angle="radian" autolimits="true" />
+  <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81" />
+  <statistic center="0 0 .18" extent="1.15" />
+  <visual>
+    <headlight ambient=".4 .4 .4" diffuse=".65 .65 .65" specular=".15 .15 .15" />
+    <global azimuth="130" elevation="-22" offwidth="1280" offheight="720" />
+  </visual>
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1=".19 .22 .27" rgb2=".23 .27 .33" width="256" height="256" />
+    <material name="floor" texture="grid" texrepeat="2 2" texuniform="true" />
+  </asset>
+  <worldbody>
+    <light pos="1 -2 3" dir="-.2 .3 -1" />
+    <geom name="floor" type="plane" size="0 0 .05" material="floor" friction="1 .005 .0001" />
+    <body name="cart_0" pos="0.0 0.0 0.17" euler="0 0 0.0">
+      <freejoint name="cart_0_root" />
+      <inertial mass="5.878757013820441" pos="-0.0244045782241 0.00825486824789 -0.04442048727" fullinertia="0.151750487547 0.179678847399 0.306780718986 0.00210855468921 0.00195166118841 -0.00268694485239" />
+      <geom name="cart_0_shell" type="box" size=".247 .247 .024" pos="0 0 -.059" rgba=".15 .20 .26 1" friction=".55 .005 .001" />
+      <camera name="cart_0_camera" pos="0.16 0 0.21" xyaxes="0 -1 0 0.13917310096006544 0 0.9902680687415704" fovy="65" />
+      <geom type="box" pos="0.266202878202 2.12857689807e-09 -0.0395166461249" size="0.0258214416013 0.0705000013113 0.06331576969" rgba=".29 .36 .44 1" />
+      <geom type="box" pos="2.12857415027e-09 -0.266202878202 -0.0380166461249" size="0.0705000013113 0.0258214416013 0.06331576969" rgba=".29 .36 .44 1" />
+      <geom type="box" pos="-0.266202878202 -2.12864618987e-09 -0.0395166461249" size="0.0258214416013 0.0705000013113 0.06331576969" rgba=".29 .36 .44 1" />
+      <geom type="box" pos="-2.12864893767e-09 0.266202878202 -0.0380166461249" size="0.0705000013113 0.0258214416013 0.06331576969" rgba=".29 .36 .44 1" />
+      <geom type="box" pos="0.00499999402698 0.184470463518 0.0168811305151" size="0.142499993555 0.0435058423027 0.0533730536699" rgba=".29 .36 .44 1" />
+      <geom type="box" pos="-0.189551286456 2.35638622798e-07 -0.0153041769028" size="0.0344487171682 0.0479948203963 0.0767979851903" rgba=".29 .36 .44 1" />
+      <geom type="box" pos="-0.1 4.36510890723e-05 -0.090401524622" size="0.0528373010457 0.0607936512679 0.00889999978244" rgba=".29 .36 .44 1" />
+      <geom type="box" pos="-0.199981885466 0.07225 0.0736751822449" size="0.0368181150407 0.0379999987781 0.00767670664936" rgba=".29 .36 .44 1" />
+      <body name="cart_0_carrier0" pos="0.22701704 -0.22701704 -0.065">
+        <joint name="cart_0_slide0" type="slide" axis="0 0 1" limited="true" range="-0.012 0.02" stiffness="3500.0" damping="95.0" />
+        <inertial mass="0.5169109994642102" pos="-0.0120780251109 0.0114494379627 -0.00031280411523" fullinertia="0.000377794635265 0.000380161904148 0.000518337016796 -0.00012016422349 -1.30488524327e-06 3.06847032602e-07" />
+        <body name="cart_0_wheel0">
+          <joint name="cart_0_spin0" type="ball" damping=".0006" />
+          <inertial pos="0 0 0" mass="0.43142759492566823" diaginertia="0.00159246001287 0.00159246001287 0.00159246001287" />
+          <geom type="sphere" size="0.0765" priority="1" friction="1.15 .002 .0001" solref=".006 1" rgba=".07 .08 .09 1" />
+        </body>
+      </body>
+      <body name="cart_0_carrier1" pos="0.22701704 0.22701704 -0.065">
+        <joint name="cart_0_slide1" type="slide" axis="0 0 1" limited="true" range="-0.012 0.02" stiffness="3500.0" damping="95.0" />
+        <inertial mass="0.5169109994642102" pos="-0.0114494379627 -0.0120780251109 -0.00031280411523" fullinertia="0.000380161904148 0.000377794635265 0.000518337016796 0.00012016422349 -3.06847032603e-07 -1.30488524327e-06" />
+        <body name="cart_0_wheel1">
+          <joint name="cart_0_spin1" type="ball" damping=".0006" />
+          <inertial pos="0 0 0" mass="0.43142759492566823" diaginertia="0.00159246001287 0.00159246001287 0.00159246001287" />
+          <geom type="sphere" size="0.0765" priority="1" friction="1.15 .002 .0001" solref=".006 1" rgba=".07 .08 .09 1" />
+        </body>
+      </body>
+      <body name="cart_0_carrier2" pos="-0.22701704 0.22701704 -0.065">
+        <joint name="cart_0_slide2" type="slide" axis="0 0 1" limited="true" range="-0.012 0.02" stiffness="3500.0" damping="95.0" />
+        <inertial mass="0.5169109994642102" pos="0.0120780251109 -0.0114494379627 -0.00031280411523" fullinertia="0.000377794635265 0.000380161904148 0.000518337016796 -0.00012016422349 1.30488524327e-06 -3.06847032602e-07" />
+        <body name="cart_0_wheel2">
+          <joint name="cart_0_spin2" type="ball" damping=".0006" />
+          <inertial pos="0 0 0" mass="0.43142759492566823" diaginertia="0.00159246001287 0.00159246001287 0.00159246001287" />
+          <geom type="sphere" size="0.0765" priority="1" friction="1.15 .002 .0001" solref=".006 1" rgba=".07 .08 .09 1" />
+        </body>
+      </body>
+      <body name="cart_0_carrier3" pos="-0.22701704 -0.22701704 -0.065">
+        <joint name="cart_0_slide3" type="slide" axis="0 0 1" limited="true" range="-0.012 0.02" stiffness="3500.0" damping="95.0" />
+        <inertial mass="0.5169109994642102" pos="0.0114494379627 0.0120780251109 -0.00031280411523" fullinertia="0.000380161904148 0.000377794635265 0.000518337016796 0.00012016422349 3.06847032603e-07 1.30488524327e-06" />
+        <body name="cart_0_wheel3">
+          <joint name="cart_0_spin3" type="ball" damping=".0006" />
+          <inertial pos="0 0 0" mass="0.43142759492566823" diaginertia="0.00159246001287 0.00159246001287 0.00159246001287" />
+          <geom type="sphere" size="0.0765" priority="1" friction="1.15 .002 .0001" solref=".006 1" rgba=".07 .08 .09 1" />
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <contact>
+    <exclude body1="cart_0" body2="cart_0_wheel0" />
+    <exclude body1="cart_0" body2="cart_0_wheel1" />
+    <exclude body1="cart_0" body2="cart_0_wheel2" />
+    <exclude body1="cart_0" body2="cart_0_wheel3" />
+  </contact>
+  <actuator>
+    <motor name="cart_0_RF" jointinparent="cart_0_spin0" gear="-0.707106781187 0.707106781187 0 0 0 0" ctrllimited="true" ctrlrange="-4.3944 4.3944" />
+    <motor name="cart_0_LF" jointinparent="cart_0_spin1" gear="0.707106781187 0.707106781187 0 0 0 0" ctrllimited="true" ctrlrange="-4.3944 4.3944" />
+    <motor name="cart_0_LR" jointinparent="cart_0_spin2" gear="-0.707106781187 0.707106781187 0 0 0 0" ctrllimited="true" ctrlrange="-4.3944 4.3944" />
+    <motor name="cart_0_RR" jointinparent="cart_0_spin3" gear="0.707106781187 0.707106781187 0 0 0 0" ctrllimited="true" ctrlrange="-4.3944 4.3944" />
+  </actuator>
+  <sensor>
+    <actuatorvel name="RF_rad_s" actuator="cart_0_RF" />
+    <actuatorfrc name="RF_Nm" actuator="cart_0_RF" />
+    <actuatorvel name="LF_rad_s" actuator="cart_0_LF" />
+    <actuatorfrc name="LF_Nm" actuator="cart_0_LF" />
+    <actuatorvel name="LR_rad_s" actuator="cart_0_LR" />
+    <actuatorfrc name="LR_Nm" actuator="cart_0_LR" />
+    <actuatorvel name="RR_rad_s" actuator="cart_0_RR" />
+    <actuatorfrc name="RR_Nm" actuator="cart_0_RR" />
+  </sensor>
+</mujoco>

@@ -99,7 +99,9 @@ function programs(api){
   };
   function control(raw,force){
     if(!ready||force)return raw;
-    const car=api.getState()?.cars[api.getSeat()];if(!car)return halt;
+    // The turret fields are not part of the drive program, so they pass through.
+    const turret={yaw:raw.yaw||0,pitch:raw.pitch||0,posture:raw.posture??null};
+    const car=api.getState()?.cars[api.getSeat()];if(!car)return {...halt,...turret};
     const profile=api.getState()?.vehicles?.[api.getSeat()];
     const limits=[profile?.max_linear_mps??.9,profile?.max_angular_radps??1.2];
     const now=performance.now(),dt=last?Math.max(.001,Math.min(.12,(now-last)/1000)):.04;
@@ -110,8 +112,9 @@ function programs(api){
       worker.postMessage({signature,limits,args:[dt,car.v,car.w,raw.f,raw.l,raw.r,+raw.boost,+(raw.brake||idle)]});
       timer=setTimeout(()=>fail('程序响应超时，已回到手动驾驶'),240);
     }
-    if(raw.brake)return halt;
-    return idle?blank:output||blank;
+    const shot={feed:!!raw.feed,fire:!!raw.fire,...turret};
+    if(raw.brake)return {...halt,...shot};
+    return {...(idle?blank:output||blank),...shot};
   }
   return {stop,control,prepare,controller:()=>controllerName};
 }

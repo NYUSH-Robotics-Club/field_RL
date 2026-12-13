@@ -1,0 +1,189 @@
+<mujoco model="CrossTunnel Gen 1">
+  <compiler angle="radian" autolimits="true" />
+  <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81" />
+  <statistic center="0 0 .18" extent="1.15" />
+  <visual>
+    <headlight ambient=".4 .4 .4" diffuse=".65 .65 .65" specular=".15 .15 .15" />
+    <global azimuth="130" elevation="-22" offwidth="1280" offheight="720" />
+  </visual>
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1=".19 .22 .27" rgb2=".23 .27 .33" width="256" height="256" />
+    <material name="floor" texture="grid" texrepeat="2 2" texuniform="true" />
+    <mesh name="display_Frame_98b0bc" file="meshes/display_Frame_98b0bc.msh" inertia="shell" />
+    <mesh name="display_Carrier3_e0a252" file="meshes/display_Carrier3_e0a252.msh" inertia="shell" />
+    <mesh name="display_Wheel3_3c434b" file="meshes/display_Wheel3_3c434b.msh" inertia="shell" />
+    <mesh name="display_Wheel3_c39956" file="meshes/display_Wheel3_c39956.msh" inertia="shell" />
+    <mesh name="display_Wheel3_88929d" file="meshes/display_Wheel3_88929d.msh" inertia="shell" />
+    <mesh name="display_Carrier3_586775" file="meshes/display_Carrier3_586775.msh" inertia="shell" />
+    <mesh name="display_Carrier3_406474" file="meshes/display_Carrier3_406474.msh" inertia="shell" />
+    <mesh name="display_Frame_939da9" file="meshes/display_Frame_939da9.msh" inertia="shell" />
+    <mesh name="display_Frame_b4c2cd" file="meshes/display_Frame_b4c2cd.msh" inertia="shell" />
+    <mesh name="display_Frame_db9737" file="meshes/display_Frame_db9737.msh" inertia="shell" />
+    <mesh name="display_Carrier3_95a9b9" file="meshes/display_Carrier3_95a9b9.msh" inertia="shell" />
+    <mesh name="display_Frame_253542" file="meshes/display_Frame_253542.msh" inertia="shell" />
+    <mesh name="display_Frame_454e57" file="meshes/display_Frame_454e57.msh" inertia="shell" />
+    <mesh name="display_Team_dedede" file="meshes/display_Team_dedede.msh" inertia="shell" />
+    <mesh name="display_Frame_f3ad4f" file="meshes/display_Frame_f3ad4f.msh" inertia="shell" />
+    <mesh name="display_Frame_394653" file="meshes/display_Frame_394653.msh" inertia="shell" />
+    <mesh name="display_Carrier0_e0a252" file="meshes/display_Carrier0_e0a252.msh" inertia="shell" />
+    <mesh name="display_Wheel0_3c434b" file="meshes/display_Wheel0_3c434b.msh" inertia="shell" />
+    <mesh name="display_Wheel0_c39956" file="meshes/display_Wheel0_c39956.msh" inertia="shell" />
+    <mesh name="display_Wheel0_88929d" file="meshes/display_Wheel0_88929d.msh" inertia="shell" />
+    <mesh name="display_Carrier0_586775" file="meshes/display_Carrier0_586775.msh" inertia="shell" />
+    <mesh name="display_Carrier0_406474" file="meshes/display_Carrier0_406474.msh" inertia="shell" />
+    <mesh name="display_Carrier0_95a9b9" file="meshes/display_Carrier0_95a9b9.msh" inertia="shell" />
+    <mesh name="display_Team_fafafa" file="meshes/display_Team_fafafa.msh" inertia="shell" />
+    <mesh name="display_Frame_dbe2e4" file="meshes/display_Frame_dbe2e4.msh" inertia="shell" />
+    <mesh name="display_Carrier2_e0a252" file="meshes/display_Carrier2_e0a252.msh" inertia="shell" />
+    <mesh name="display_Wheel2_3c434b" file="meshes/display_Wheel2_3c434b.msh" inertia="shell" />
+    <mesh name="display_Wheel2_c39956" file="meshes/display_Wheel2_c39956.msh" inertia="shell" />
+    <mesh name="display_Wheel2_88929d" file="meshes/display_Wheel2_88929d.msh" inertia="shell" />
+    <mesh name="display_Carrier2_586775" file="meshes/display_Carrier2_586775.msh" inertia="shell" />
+    <mesh name="display_Carrier2_406474" file="meshes/display_Carrier2_406474.msh" inertia="shell" />
+    <mesh name="display_Carrier2_95a9b9" file="meshes/display_Carrier2_95a9b9.msh" inertia="shell" />
+    <mesh name="display_Carrier1_e0a252" file="meshes/display_Carrier1_e0a252.msh" inertia="shell" />
+    <mesh name="display_Wheel1_3c434b" file="meshes/display_Wheel1_3c434b.msh" inertia="shell" />
+    <mesh name="display_Wheel1_c39956" file="meshes/display_Wheel1_c39956.msh" inertia="shell" />
+    <mesh name="display_Wheel1_88929d" file="meshes/display_Wheel1_88929d.msh" inertia="shell" />
+    <mesh name="display_Carrier1_586775" file="meshes/display_Carrier1_586775.msh" inertia="shell" />
+    <mesh name="display_Carrier1_406474" file="meshes/display_Carrier1_406474.msh" inertia="shell" />
+    <mesh name="display_Carrier1_95a9b9" file="meshes/display_Carrier1_95a9b9.msh" inertia="shell" />
+    <mesh name="display_Frame_536c7f" file="meshes/display_Frame_536c7f.msh" inertia="shell" />
+    <mesh name="display_Frame_dc8537" file="meshes/display_Frame_dc8537.msh" inertia="shell" />
+    <mesh name="display_Frame_244056" file="meshes/display_Frame_244056.msh" inertia="shell" />
+    <mesh name="display_Frame_26303c" file="meshes/display_Frame_26303c.msh" inertia="shell" />
+    <mesh name="display_Frame_44566a" file="meshes/display_Frame_44566a.msh" inertia="shell" />
+    <mesh name="display_Frame_27303a" file="meshes/display_Frame_27303a.msh" inertia="shell" />
+    <mesh name="display_Frame_23756c" file="meshes/display_Frame_23756c.msh" inertia="shell" />
+    <mesh name="display_Frame_374551" file="meshes/display_Frame_374551.msh" inertia="shell" />
+    <mesh name="display_Frame_47766f" file="meshes/display_Frame_47766f.msh" inertia="shell" />
+    <mesh name="display_Frame_28384b" file="meshes/display_Frame_28384b.msh" inertia="shell" />
+    <mesh name="display_Surface_cad1ee" file="meshes/display_Surface_cad1ee.msh" inertia="shell" />
+  </asset>
+  <worldbody>
+    <light pos="1 -2 3" dir="-.2 .3 -1" />
+    <geom name="floor" type="plane" size="0 0 .05" material="floor" friction="1 .005 .0001" />
+    <body name="cart_0" pos="0.0 0.0 0.17" euler="0 0 0.0">
+      <freejoint name="cart_0_root" />
+      <inertial mass="5.878757013820441" pos="-0.0244045782241 0.00825486824789 -0.04442048727" fullinertia="0.151750487547 0.179678847399 0.306780718986 0.00210855468921 0.00195166118841 -0.00268694485239" />
+      <geom name="cart_0_shell" type="box" size=".247 .247 .024" pos="0 0 -.059" rgba="0 0 0 0" friction=".55 .005 .001" group="3" />
+      <camera name="cart_0_camera" pos="0.16 0 0.21" xyaxes="0 -1 0 0.13917310096006544 0 0.9902680687415704" fovy="65" />
+      <geom type="box" pos="0.266202878202 2.12857689807e-09 -0.0395166461249" size="0.0258214416013 0.0705000013113 0.06331576969" rgba="0 0 0 0" group="3" />
+      <geom type="box" pos="2.12857415027e-09 -0.266202878202 -0.0380166461249" size="0.0705000013113 0.0258214416013 0.06331576969" rgba="0 0 0 0" group="3" />
+      <geom type="box" pos="-0.266202878202 -2.12864618987e-09 -0.0395166461249" size="0.0258214416013 0.0705000013113 0.06331576969" rgba="0 0 0 0" group="3" />
+      <geom type="box" pos="-2.12864893767e-09 0.266202878202 -0.0380166461249" size="0.0705000013113 0.0258214416013 0.06331576969" rgba="0 0 0 0" group="3" />
+      <geom type="box" pos="0.00499999402698 0.184470463518 0.0168811305151" size="0.142499993555 0.0435058423027 0.0533730536699" rgba="0 0 0 0" group="3" />
+      <geom type="box" pos="-0.189551286456 2.35638622798e-07 -0.0153041769028" size="0.0344487171682 0.0479948203963 0.0767979851903" rgba="0 0 0 0" group="3" />
+      <geom type="box" pos="-0.1 4.36510890723e-05 -0.090401524622" size="0.0528373010457 0.0607936512679 0.00889999978244" rgba="0 0 0 0" group="3" />
+      <geom type="box" pos="-0.199981885466 0.07225 0.0736751822449" size="0.0368181150407 0.0379999987781 0.00767670664936" rgba="0 0 0 0" group="3" />
+      <body name="cart_0_carrier0" pos="0.22701704 -0.22701704 -0.065">
+        <joint name="cart_0_slide0" type="slide" axis="0 0 1" limited="true" range="-0.012 0.02" stiffness="3500.0" damping="95.0" />
+        <inertial mass="0.5169109994642102" pos="-0.0120780251109 0.0114494379627 -0.00031280411523" fullinertia="0.000377794635265 0.000380161904148 0.000518337016796 -0.00012016422349 -1.30488524327e-06 3.06847032602e-07" />
+        <body name="cart_0_wheel0">
+          <joint name="cart_0_spin0" type="ball" damping=".0006" />
+          <inertial pos="0 0 0" mass="0.43142759492566823" diaginertia="0.00159246001287 0.00159246001287 0.00159246001287" />
+          <geom type="sphere" size="0.0765" priority="1" friction="1.15 .002 .0001" solref=".006 1" rgba="0 0 0 0" group="3" />
+        </body>
+        <geom name="display_Carrier0_e0a252" mesh="display_Carrier0_e0a252" type="mesh" rgba="0.878431372549 0.635294117647 0.321568627451 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Wheel0_3c434b" mesh="display_Wheel0_3c434b" type="mesh" rgba="0.235294117647 0.262745098039 0.294117647059 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Wheel0_c39956" mesh="display_Wheel0_c39956" type="mesh" rgba="0.764705882353 0.6 0.337254901961 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Wheel0_88929d" mesh="display_Wheel0_88929d" type="mesh" rgba="0.533333333333 0.572549019608 0.61568627451 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Carrier0_586775" mesh="display_Carrier0_586775" type="mesh" rgba="0.345098039216 0.403921568627 0.458823529412 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Carrier0_406474" mesh="display_Carrier0_406474" type="mesh" rgba="0.250980392157 0.392156862745 0.454901960784 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Carrier0_95a9b9" mesh="display_Carrier0_95a9b9" type="mesh" rgba="0.58431372549 0.662745098039 0.725490196078 1" group="2" contype="0" conaffinity="0" mass="0" />
+      </body>
+      <body name="cart_0_carrier1" pos="0.22701704 0.22701704 -0.065">
+        <joint name="cart_0_slide1" type="slide" axis="0 0 1" limited="true" range="-0.012 0.02" stiffness="3500.0" damping="95.0" />
+        <inertial mass="0.5169109994642102" pos="-0.0114494379627 -0.0120780251109 -0.00031280411523" fullinertia="0.000380161904148 0.000377794635265 0.000518337016796 0.00012016422349 -3.06847032603e-07 -1.30488524327e-06" />
+        <body name="cart_0_wheel1">
+          <joint name="cart_0_spin1" type="ball" damping=".0006" />
+          <inertial pos="0 0 0" mass="0.43142759492566823" diaginertia="0.00159246001287 0.00159246001287 0.00159246001287" />
+          <geom type="sphere" size="0.0765" priority="1" friction="1.15 .002 .0001" solref=".006 1" rgba="0 0 0 0" group="3" />
+        </body>
+        <geom name="display_Carrier1_e0a252" mesh="display_Carrier1_e0a252" type="mesh" rgba="0.878431372549 0.635294117647 0.321568627451 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Wheel1_3c434b" mesh="display_Wheel1_3c434b" type="mesh" rgba="0.235294117647 0.262745098039 0.294117647059 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Wheel1_c39956" mesh="display_Wheel1_c39956" type="mesh" rgba="0.764705882353 0.6 0.337254901961 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Wheel1_88929d" mesh="display_Wheel1_88929d" type="mesh" rgba="0.533333333333 0.572549019608 0.61568627451 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Carrier1_586775" mesh="display_Carrier1_586775" type="mesh" rgba="0.345098039216 0.403921568627 0.458823529412 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Carrier1_406474" mesh="display_Carrier1_406474" type="mesh" rgba="0.250980392157 0.392156862745 0.454901960784 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Carrier1_95a9b9" mesh="display_Carrier1_95a9b9" type="mesh" rgba="0.58431372549 0.662745098039 0.725490196078 1" group="2" contype="0" conaffinity="0" mass="0" />
+      </body>
+      <body name="cart_0_carrier2" pos="-0.22701704 0.22701704 -0.065">
+        <joint name="cart_0_slide2" type="slide" axis="0 0 1" limited="true" range="-0.012 0.02" stiffness="3500.0" damping="95.0" />
+        <inertial mass="0.5169109994642102" pos="0.0120780251109 -0.0114494379627 -0.00031280411523" fullinertia="0.000377794635265 0.000380161904148 0.000518337016796 -0.00012016422349 1.30488524327e-06 -3.06847032602e-07" />
+        <body name="cart_0_wheel2">
+          <joint name="cart_0_spin2" type="ball" damping=".0006" />
+          <inertial pos="0 0 0" mass="0.43142759492566823" diaginertia="0.00159246001287 0.00159246001287 0.00159246001287" />
+          <geom type="sphere" size="0.0765" priority="1" friction="1.15 .002 .0001" solref=".006 1" rgba="0 0 0 0" group="3" />
+        </body>
+        <geom name="display_Carrier2_e0a252" mesh="display_Carrier2_e0a252" type="mesh" rgba="0.878431372549 0.635294117647 0.321568627451 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Wheel2_3c434b" mesh="display_Wheel2_3c434b" type="mesh" rgba="0.235294117647 0.262745098039 0.294117647059 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Wheel2_c39956" mesh="display_Wheel2_c39956" type="mesh" rgba="0.764705882353 0.6 0.337254901961 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Wheel2_88929d" mesh="display_Wheel2_88929d" type="mesh" rgba="0.533333333333 0.572549019608 0.61568627451 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Carrier2_586775" mesh="display_Carrier2_586775" type="mesh" rgba="0.345098039216 0.403921568627 0.458823529412 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Carrier2_406474" mesh="display_Carrier2_406474" type="mesh" rgba="0.250980392157 0.392156862745 0.454901960784 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Carrier2_95a9b9" mesh="display_Carrier2_95a9b9" type="mesh" rgba="0.58431372549 0.662745098039 0.725490196078 1" group="2" contype="0" conaffinity="0" mass="0" />
+      </body>
+      <body name="cart_0_carrier3" pos="-0.22701704 -0.22701704 -0.065">
+        <joint name="cart_0_slide3" type="slide" axis="0 0 1" limited="true" range="-0.012 0.02" stiffness="3500.0" damping="95.0" />
+        <inertial mass="0.5169109994642102" pos="0.0114494379627 0.0120780251109 -0.00031280411523" fullinertia="0.000380161904148 0.000377794635265 0.000518337016796 0.00012016422349 3.06847032603e-07 1.30488524327e-06" />
+        <body name="cart_0_wheel3">
+          <joint name="cart_0_spin3" type="ball" damping=".0006" />
+          <inertial pos="0 0 0" mass="0.43142759492566823" diaginertia="0.00159246001287 0.00159246001287 0.00159246001287" />
+          <geom type="sphere" size="0.0765" priority="1" friction="1.15 .002 .0001" solref=".006 1" rgba="0 0 0 0" group="3" />
+        </body>
+        <geom name="display_Carrier3_e0a252" mesh="display_Carrier3_e0a252" type="mesh" rgba="0.878431372549 0.635294117647 0.321568627451 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Wheel3_3c434b" mesh="display_Wheel3_3c434b" type="mesh" rgba="0.235294117647 0.262745098039 0.294117647059 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Wheel3_c39956" mesh="display_Wheel3_c39956" type="mesh" rgba="0.764705882353 0.6 0.337254901961 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Wheel3_88929d" mesh="display_Wheel3_88929d" type="mesh" rgba="0.533333333333 0.572549019608 0.61568627451 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Carrier3_586775" mesh="display_Carrier3_586775" type="mesh" rgba="0.345098039216 0.403921568627 0.458823529412 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Carrier3_406474" mesh="display_Carrier3_406474" type="mesh" rgba="0.250980392157 0.392156862745 0.454901960784 1" group="2" contype="0" conaffinity="0" mass="0" />
+        <geom name="display_Carrier3_95a9b9" mesh="display_Carrier3_95a9b9" type="mesh" rgba="0.58431372549 0.662745098039 0.725490196078 1" group="2" contype="0" conaffinity="0" mass="0" />
+      </body>
+      <geom name="display_Frame_98b0bc" mesh="display_Frame_98b0bc" type="mesh" rgba="0.596078431373 0.690196078431 0.737254901961 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_939da9" mesh="display_Frame_939da9" type="mesh" rgba="0.576470588235 0.61568627451 0.662745098039 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_b4c2cd" mesh="display_Frame_b4c2cd" type="mesh" rgba="0.705882352941 0.760784313725 0.803921568627 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_db9737" mesh="display_Frame_db9737" type="mesh" rgba="0.858823529412 0.592156862745 0.21568627451 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_253542" mesh="display_Frame_253542" type="mesh" rgba="0.145098039216 0.207843137255 0.258823529412 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_454e57" mesh="display_Frame_454e57" type="mesh" rgba="0.270588235294 0.305882352941 0.341176470588 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Team_dedede" mesh="display_Team_dedede" type="mesh" rgba="0.870588235294 0.870588235294 0.870588235294 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_f3ad4f" mesh="display_Frame_f3ad4f" type="mesh" rgba="0.952941176471 0.678431372549 0.309803921569 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_394653" mesh="display_Frame_394653" type="mesh" rgba="0.223529411765 0.274509803922 0.325490196078 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Team_fafafa" mesh="display_Team_fafafa" type="mesh" rgba="0.980392156863 0.980392156863 0.980392156863 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_dbe2e4" mesh="display_Frame_dbe2e4" type="mesh" rgba="0.858823529412 0.886274509804 0.894117647059 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_536c7f" mesh="display_Frame_536c7f" type="mesh" rgba="0.325490196078 0.423529411765 0.498039215686 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_dc8537" mesh="display_Frame_dc8537" type="mesh" rgba="0.862745098039 0.521568627451 0.21568627451 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_244056" mesh="display_Frame_244056" type="mesh" rgba="0.141176470588 0.250980392157 0.337254901961 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_26303c" mesh="display_Frame_26303c" type="mesh" rgba="0.149019607843 0.188235294118 0.235294117647 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_44566a" mesh="display_Frame_44566a" type="mesh" rgba="0.266666666667 0.337254901961 0.41568627451 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_27303a" mesh="display_Frame_27303a" type="mesh" rgba="0.152941176471 0.188235294118 0.227450980392 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_23756c" mesh="display_Frame_23756c" type="mesh" rgba="0.137254901961 0.458823529412 0.423529411765 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_374551" mesh="display_Frame_374551" type="mesh" rgba="0.21568627451 0.270588235294 0.317647058824 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_47766f" mesh="display_Frame_47766f" type="mesh" rgba="0.278431372549 0.462745098039 0.435294117647 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Frame_28384b" mesh="display_Frame_28384b" type="mesh" rgba="0.156862745098 0.219607843137 0.294117647059 1" group="2" contype="0" conaffinity="0" mass="0" />
+      <geom name="display_Surface_cad1ee" mesh="display_Surface_cad1ee" type="mesh" rgba="0.792156862745 0.819607843137 0.933333333333 1" group="2" contype="0" conaffinity="0" mass="0" />
+    </body>
+  </worldbody>
+  <contact>
+    <exclude body1="cart_0" body2="cart_0_wheel0" />
+    <exclude body1="cart_0" body2="cart_0_wheel1" />
+    <exclude body1="cart_0" body2="cart_0_wheel2" />
+    <exclude body1="cart_0" body2="cart_0_wheel3" />
+  </contact>
+  <actuator>
+    <motor name="cart_0_RF" jointinparent="cart_0_spin0" gear="-0.707106781187 0.707106781187 0 0 0 0" ctrllimited="true" ctrlrange="-4.3944 4.3944" />
+    <motor name="cart_0_LF" jointinparent="cart_0_spin1" gear="0.707106781187 0.707106781187 0 0 0 0" ctrllimited="true" ctrlrange="-4.3944 4.3944" />
+    <motor name="cart_0_LR" jointinparent="cart_0_spin2" gear="-0.707106781187 0.707106781187 0 0 0 0" ctrllimited="true" ctrlrange="-4.3944 4.3944" />
+    <motor name="cart_0_RR" jointinparent="cart_0_spin3" gear="0.707106781187 0.707106781187 0 0 0 0" ctrllimited="true" ctrlrange="-4.3944 4.3944" />
+  </actuator>
+  <sensor>
+    <actuatorvel name="RF_rad_s" actuator="cart_0_RF" />
+    <actuatorfrc name="RF_Nm" actuator="cart_0_RF" />
+    <actuatorvel name="LF_rad_s" actuator="cart_0_LF" />
+    <actuatorfrc name="LF_Nm" actuator="cart_0_LF" />
+    <actuatorvel name="LR_rad_s" actuator="cart_0_LR" />
+    <actuatorfrc name="LR_Nm" actuator="cart_0_LR" />
+    <actuatorvel name="RR_rad_s" actuator="cart_0_RR" />
+    <actuatorfrc name="RR_Nm" actuator="cart_0_RR" />
+  </sensor>
+</mujoco>

@@ -172,8 +172,13 @@ class Cart:
         self._target = np.zeros(3)
         self._time = -1.
 
-    def drive(self, data, forward: float, left: float, turn: float, boost: bool, brake: bool):
-        """Apply new wheel torques. Brake overrides movement and cancels slew."""
+    def drive(self, data, forward: float, left: float, turn: float, boost: bool, brake: bool,
+              feed: bool = False, fire: bool = False):
+        """Apply new wheel torques. Brake overrides movement and cancels slew.
+
+        The sample vehicle has no launcher, so the feed and fire flags are
+        accepted and ignored.
+        """
         now = data.time
         target = self._target
         if now <= self._time:

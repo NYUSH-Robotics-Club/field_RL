@@ -1,0 +1,428 @@
+{
+  "name": "过洞步兵云台（yaw + 双 pitch）",
+  "revision": 1,
+  "source": {
+    "repository": "https://github.com/NYUSH-Robotics-Club/crosstunnel-infantry",
+    "cascade": "control/board/legacy_gimbal.hpp",
+    "controller": "control/src/modules.cpp（AxisController::step、GimbalModule::update）",
+    "planner": "control/src/posture.cpp、control/include/infantry/posture.hpp",
+    "configuration": "control/include/infantry/config.hpp、control/board/pitch_limit_calibration.hpp、control/board/robot_config.hpp",
+    "motors": "EcatV2_Master/src/application/basic_move/config/damiao_motors.yaml、EcatV2_Master/docs/cboard-master-control.md",
+    "gravity": "control/board/small_pitch_gravity.hpp（候选系数，板级未启用）",
+    "geometry": "原车 CAD 上装外观网格 Surface_cad1ee（本地模型包 CrossTunnel-Gen1），按连通部件量出铰点、摆臂、头部与摩擦轮",
+    "note": "控制律、姿态状态机、端点码值、三轴增益与电机型号与实车固件一致。云台几何来自原车 CAD 上装网格的连通部件测量；模型包 robot.json 的 gimbal 为 null、gimbal_motors 为空，CAD 提取文档说明上装子树被整体跳过，因此本文件是新增定义，不改动车体网格、CAD 碰撞盒与轮组。"
+  },
+  "units": {
+    "length": "m",
+    "mass": "kg",
+    "angle": "rad",
+    "torque": "N·m",
+    "code": "DM 协议原始码（0..65535），raw_rad(code)=code*25/65535-12.5"
+  },
+  "frames": {
+    "vehicle": "forward/left/up，原点在底盘悬挂安装面；车体 +X 为模型包定义的车头方向",
+    "turret": "绕 yaw 轴旋转的云台坐标系；零位（关节角 0）时炮口指向车体 +X",
+    "head": "原点在小 pitch 铰点，+X 为炮口方向，头部水平时 +Z 向上",
+    "note": "所有刚体在伸头姿态下建模，关节角 0 即伸头姿态；关节角增大表示离开伸头姿态。"
+  },
+  "protocol": {
+    "raw_rad": "code*25/65535-12.5",
+    "code_per_rad": 2621.4,
+    "pmax_rad": 12.5,
+    "pitch_period_codes": 16384,
+    "yaw_period_codes": 16470.741964240566,
+    "note": "达妙 MIT 模式只传力矩，驱动侧 kp/kd 为 0。PMAX 是协议映射范围，不是机械行程。yaw 控制坐标是合成单圈码（周期 2π rad），pitch 控制坐标按 16384 码取模显示。"
+  },
+  "motors": {
+    "yaw": {
+      "role": "yaw",
+      "model": "DM4310P",
+      "can": "CAN2",
+      "esc_id": 5,
+      "mst_id": 21,
+      "mode": "mit",
+      "pmax_rad": 12.5,
+      "vmax_rad_s": 50,
+      "tmax_nm": 10,
+      "effort_limit_nm": 4,
+      "software_id": 5,
+      "note": "复用原 yaw 控制环，输出按 effort_limit 映射为 MIT 力矩。"
+    },
+    "small": {
+      "role": "小 pitch（头部俯仰 / 找平）",
+      "model": "DM4310P",
+      "can": "CAN1",
+      "esc_id": 1,
+      "mst_id": 17,
+      "mode": "mit",
+      "pmax_rad": 12.5,
+      "vmax_rad_s": 30,
+      "tmax_nm": 10,
+      "effort_limit_nm": 1.28,
+      "software_id": 8,
+      "note": "原软件编号 8 的位置环与速度环 PID；伸头时允许手动，过渡时用于找平。"
+    },
+    "big": {
+      "role": "大 pitch（抬升摆臂）",
+      "model": "DM4340P",
+      "can": "CAN1",
+      "esc_id": 2,
+      "mst_id": 18,
+      "mode": "mit",
+      "pmax_rad": 12.5,
+      "vmax_rad_s": 10,
+      "tmax_nm": 28,
+      "effort_limit_nm": 10.24,
+      "software_id": 2,
+      "note": "独立扩展轴，只在伸头与缩头两个端点之间运动。"
+    }
+  },
+  "axes": {
+    "yaw": {
+      "body": "yaw",
+      "joint_axis": [
+        0,
+        0,
+        1
+      ],
+      "anchor_m": [
+        0,
+        0,
+        -0.03
+      ],
+      "origin_code": 1314,
+      "direction": 1,
+      "reduction": 1,
+      "period_rad": 6.283185307179586,
+      "joint_range_rad": null,
+      "reduction_note": "yaw 反馈取输出轴编码器（寄存器 0x51），板级标定 yaw_turn=2π，即电机坐标与关节角 1:1；坐标增大为逆时针，与车体 +Z 旋转同向。",
+      "origin_note": "板级标定 yaw_forward_display_code=1314 为车头方向。"
+    },
+    "small": {
+      "body": "head",
+      "joint_axis": [
+        0,
+        1,
+        0
+      ],
+      "anchor_m": [
+        -0.03,
+        0.0,
+        0.167
+      ],
+      "origin_code": 8250,
+      "direction": -1,
+      "reduction": 1,
+      "period_rad": 6.25,
+      "joint_range_rad": [
+        -0.12,
+        1.21
+      ],
+      "reduction_note": "减速比未在固件、模型包或 CAD 零件表中给出。取 1（假设），见 assumptions[0]。",
+      "origin_note": "origin_code 为伸头端点；码值减小对应关节角增大（炮口下俯）。"
+    },
+    "big": {
+      "body": "lift",
+      "joint_axis": [
+        0,
+        -1,
+        0
+      ],
+      "anchor_m": [
+        0,
+        0,
+        0.02
+      ],
+      "origin_code": 12780,
+      "direction": 1,
+      "reduction": 1.713305001634521,
+      "period_rad": 6.25,
+      "joint_range_rad": [
+        -0.03,
+        1.21
+      ],
+      "reduction_note": "由固件两端点码值与「伸缩找平」假设推出：缩头全程头部保持水平时，大/小 pitch 关节行程相等，r_big = Δcode_big/Δcode_small = 5241/3059 = 1.713305（r_small=1）。见 assumptions[0]。",
+      "origin_note": "origin_code 为伸头端点；码值增大对应摆臂向后下方折叠。"
+    }
+  },
+  "kinematics": {
+    "yaw_axis_m": [
+      0,
+      0,
+      1
+    ],
+    "turntable_z_m": -0.03,
+    "turntable_diameter_m": 0.09,
+    "turret_yaw_offset_rad": 0.0,
+    "turret_yaw_offset_note": "CAD 装配姿态下炮口朝 -X、小 pitch 铰点在 x=+0.03。本定义把 CAD 量出的铰点绕 yaw 轴旋转 π 后写进云台坐标系（铰点 x 取反、头部几何以炮口为 +X），因此云台零位（关节角 0）就是固件标定的车头方向，炮口指向车体 +X。若模型包的车头定义相反，把本字段改为 3.141592653589793 并把铰点 x 改回 +0.03。",
+    "big_pitch_anchor_m": [
+      0,
+      0,
+      0.02
+    ],
+    "small_pitch_anchor_m": [
+      -0.03,
+      0.0,
+      0.167
+    ],
+    "arm_length_m": 0.15,
+    "arm_angle_extended_deg": 101.534620653644,
+    "anchor_note": "两个铰点都是云台坐标系（绕 yaw 轴旋转的坐标系）中的绝对位置，读数取整到毫米；摆臂长度 0.150 m 是名义值，由两者之差算得 0.15003 m。",
+    "head": {
+      "muzzle_x_m": 0.204,
+      "nip_x_m": 0.062,
+      "ball_axis_y_m": 0.006,
+      "ball_axis_z_m": 0,
+      "friction_wheel_diameter_m": 0.06,
+      "plate_x_m": [
+        -0.141,
+        0.094
+      ],
+      "plate_z_m": [
+        -0.021,
+        0.038
+      ],
+      "barrel_x_m": [
+        0.094,
+        0.204
+      ],
+      "barrel_y_m": [
+        -0.016,
+        0.028
+      ],
+      "barrel_z_m": [
+        -0.017,
+        0.025
+      ],
+      "magazine_box_x_m": [
+        -0.142,
+        -0.035
+      ],
+      "magazine_box_y_m": [
+        -0.1,
+        0.039
+      ],
+      "note": "坐标相对小 pitch 铰点、炮口方向为 +X。CAD 测量值绕 yaw 轴旋转 π 后写入。弹道轴高度与铰点相同，对应固件 GIMBAL_HEIGHT_CM 30（铰点离地约 0.306 m）。"
+    },
+    "masses": {
+      "yaw": {
+        "mass_kg": 0.9,
+        "com_m": [
+          0,
+          0,
+          -0.01
+        ],
+        "diaginertia_kg_m2": [
+          0.0012,
+          0.0012,
+          0.002
+        ],
+        "note": "回转盘 + 大 pitch 电机 + 支架，假设值"
+      },
+      "lift": {
+        "mass_kg": 0.55,
+        "com_m": [
+          -0.015,
+          0,
+          0.0735
+        ],
+        "diaginertia_kg_m2": [
+          0.0011,
+          0.0002,
+          0.0011
+        ],
+        "note": "摆臂 + 小 pitch 电机，假设值"
+      },
+      "head": {
+        "mass_kg": 0.6,
+        "com_m": [
+          -0.02,
+          0,
+          0.008
+        ],
+        "diaginertia_kg_m2": [
+          0.0006,
+          0.0008,
+          0.0009
+        ],
+        "note": "头部结构（不含发射机构），假设值"
+      },
+      "rotor_inertia_kg_m2": 1.2e-05,
+      "rotor_inertia_note": "达妙 P 型号参数不得由普通 4310/4340 推断，固件也未给出；此处为假设值，仅用于把转子惯量折算到关节（armature = J·reduction²）。"
+    },
+    "launcher_mount": {
+      "pos_m": [
+        -0.186,
+        0.006,
+        -0.09
+      ],
+      "note": "发射机构坐标系（local-models/cross-shooter.json 的 feed 段）到头部坐标系的平移：弹道轴对齐 CAD 头部弹道轴（y=+0.006、z=铰点高度），夹口对齐 CAD 摩擦轮平面（x=+0.062）。"
+    }
+  },
+  "gains": {
+    "yaw": {
+      "position_kp": 136.533333333333,
+      "velocity_kp": 0.318309886183791,
+      "velocity_ki": 0.003183098861838,
+      "velocity_kd": 0,
+      "velocity_limit": 5.235987755983,
+      "effort_limit": 4,
+      "integral_limit": 0.333333333333333,
+      "derivation": "position_kp=8192/60；velocity_kp=100*(4/12000)*yaw_rpm；velocity_ki=(4/12000)*yaw_rpm；velocity_limit=50/yaw_rpm；integral_limit=1000*4/12000；yaw_rpm=60/(2π)"
+    },
+    "small": {
+      "position_kp": 163.84,
+      "velocity_kp": 0.259740866690618,
+      "velocity_ki": 4.5836623534e-05,
+      "velocity_kd": 0.001833464941,
+      "velocity_limit": 52.35987755983,
+      "effort_limit": 1.28,
+      "integral_limit": 0.08,
+      "derivation": "position_kp=1.2*8192/60；velocity_kp=170*(4/25000)*pitch_rpm；velocity_ki=0.03*(4/25000)*pitch_rpm；velocity_kd=1.2*(4/25000)*pitch_rpm；velocity_limit=500/pitch_rpm；integral_limit=500*4/25000；pitch_rpm=60/(2π)"
+    },
+    "big": {
+      "position_kp": 136.533333333333,
+      "velocity_kp": 3.055774907225,
+      "velocity_ki": 0,
+      "velocity_kd": 0.061115498145,
+      "velocity_limit": 31.415926535898,
+      "effort_limit": 10.24,
+      "integral_limit": 0.64,
+      "derivation": "position_kp=8192/60；velocity_kp=250*(32/25000)*pitch_rpm；velocity_kd=5*(32/25000)*pitch_rpm；velocity_limit=300/pitch_rpm；integral_limit=500*32/25000；pitch_rpm=60/(2π)"
+    },
+    "common": {
+      "actual_velocity_damping": 0.6,
+      "position_filter_s": 0.002,
+      "output_filter_s": 0.002,
+      "derivative_filter_s": 0.005,
+      "target_velocity_feedforward": false,
+      "note": "三轴共同的换算后参数；单位为 rad、s、N·m（电机坐标）。"
+    }
+  },
+  "posture": {
+    "small_extended_code": 8250,
+    "big_extended_code": 12780,
+    "small_retracted_code": 5191,
+    "big_retracted_code": 18021,
+    "small_manual_min_code": 7200,
+    "small_manual_max_code": 8506.172493403694,
+    "mapped_small_upper": true,
+    "small_upper_anchor_big_code": 12446,
+    "small_upper_anchor_value_code": 8506.172493403694,
+    "small_upper_linear_end_code": 13490,
+    "small_retracted_upper_code": 5291,
+    "retracted_min_offset_code": [
+      -40,
+      -90
+    ],
+    "retracted_max_offset_code": [
+      100,
+      155
+    ],
+    "yaw_turn_rad": 6.283185307179586,
+    "yaw_fold_reference_code": 1314,
+    "yaw_zero_code": 1314,
+    "yaw_alignment_offset_code": [
+      -50,
+      50
+    ],
+    "folded_yaw_safe_code": [
+      1264,
+      1364
+    ],
+    "folded_yaw_reset_code": [
+      1264,
+      1919
+    ],
+    "tolerance_code": 50,
+    "tracking_error_rad": 0.08,
+    "yaw_align_speed_rad_s": 1,
+    "small_align_speed_rad_s": 0.8,
+    "path_phase_error": 0.025,
+    "transition_seconds": 1.2,
+    "manual_lead_rad": 0.05,
+    "settled_ms": 50,
+    "stage_timeout_ms": 8000,
+    "no_progress_ms": 1500,
+    "enable_timeout_ms": 500,
+    "feedback_timeout_ms": 30,
+    "input_timeout_ms": 100,
+    "small_edge_buffer_code": 60,
+    "note": "端点与人控范围取自 control/board/pitch_limit_calibration.hpp（modulo 16384 显示码，大 pitch 缩头端点为 1637+16384=18021）。small_manual_max = 8320+(3350/6064)*(12783-12446)。缩头到达窗口为端点 ±offset。"
+  },
+  "gravity": {
+    "calibrated": false,
+    "origin_code": [
+      7866,
+      11966
+    ],
+    "candidate": {
+      "cosine": 0.1330020534,
+      "sine": 0.2229745235,
+      "minimum_angle": "(7216.5-7866+12783-11966)*25/65535",
+      "maximum_angle": "(8169-7866+12783-11966)*25/65535",
+      "source": "control/board/small_pitch_gravity.hpp"
+    },
+    "note": "板级 robot_config.hpp 未调用该候选且 gravity_calibrated=false，固件当前重力前馈为 0。训练室按固件现状保持关闭；候选系数保留在此，实测标定后才能启用。"
+  },
+  "input": {
+    "yaw_rad_per_count": 0.000349065850398866,
+    "pitch_rad_per_count": 0.000174532925199433,
+    "manual_lead_rad": 0.05,
+    "room_yaw_rate_rad_s": 3,
+    "room_pitch_rate_rad_s": 1.5,
+    "note": "固件手动通道是鼠标累计计数（yaw 0.02°/码、小 pitch 0.01°/码，电机坐标），目标被限制在实测角 ±manual_lead 内。训练室输入是 [-1,1] 的角速度指令，按 room_*_rate 换算为每周期增量，等价于以固定码率累加鼠标计数。"
+  },
+  "firmware_flags": {
+    "commissioned": false,
+    "gravity_calibrated": false,
+    "path_verified": false,
+    "dm_mit_verified": false,
+    "note": "实车板级现状（control/board/robot_config.hpp）。这些标志为 false 时实车固件拒绝运动，不得仅为运行程序而改成 true。"
+  },
+  "simulation": {
+    "bypass_commissioning_gate": true,
+    "bypass_path_verified_gate": true,
+    "gimbal_ready": true,
+    "note": "训练室在模型上运行控制律，不是实车标定：跳过 commissioned/gravity_calibrated 与 path_verified 两道门槛，并假定三台达妙始终完成使能确认。实车固件在同样标志下会拒绝输出。"
+  },
+  "assumptions": [
+    {
+      "id": "reduction",
+      "text": "大/小 pitch 的减速比（电机角→关节角）在固件、模型包与 CAD 零件表中都没有给出。本定义按「伸缩找平」假设（缩头全程头部保持水平）由固件两端点码值推出 r_big/r_small=1.713305，取 r_small=1、r_big=1.713305，关节行程 1.166934 rad（66.86°）。实测减速比或连杆比不同，缩头姿态与走廊随之改变。",
+      "verify": "实测两轴关节行程，或核对机构图纸的减速比/连杆比。"
+    },
+    {
+      "id": "fold_direction",
+      "text": "折叠方向为向后：大 pitch 关节角增大时摆臂绕铰点向后下方转动，头部保持水平落在后装甲上方、固定料仓结构之下。",
+      "verify": "核对机构运动方向与缩头后的头部姿态。"
+    },
+    {
+      "id": "turret_reference",
+      "text": "CAD 装配姿态炮口朝 -X。本定义把云台零位绕 yaw 轴旋转 π，使炮口指向车体 +X（模型包把 +X 定为车头）。",
+      "verify": "确认模型包的车头方向定义；若相反，把 kinematics.turret_yaw_offset_rad 改为 0。"
+    },
+    {
+      "id": "mass",
+      "text": "云台各刚体质量/惯量与电机转子惯量为假设值：CAD 零件表（local-models/cross-budget.json）只含底盘 29 个零件，上装质量未知，上装网格在模型中是纯显示、质量为 0。",
+      "verify": "称重或从完整 CAD 装配体提取上装质量属性。"
+    },
+    {
+      "id": "contact",
+      "text": "云台与发射机构的几何体不做接触（contype=0），关节阻尼为 0。走廊由关节限位、固件相位检查与测试中的几何净空断言约束，不靠接触求解。",
+      "verify": "实测碰撞走廊后把 path_verified 与几何净空断言替换为实测值。"
+    },
+    {
+      "id": "tunnel",
+      "text": "规则手册图 4-38 的竖向标注 200/250/270 未确证哪一个是梁底净高。按本定义，缩头后头顶离地约 0.227 m（原点离地 0.1388 m），固定料仓结构最高约 0.229 m，因此 200 mm 不可能是整车净高。",
+      "verify": "核对规则手册隧道净高与实车缩头高度。"
+    }
+  ],
+  "not_modelled": [
+    "limit_recovery（编码器窗口恢复）、reset_pose、commissioning 各模式",
+    "IMU 世界 yaw 保持与自旋模式、视觉瞄准绝对目标",
+    "达妙使能握手与 MIT 参数校验（训练室假定始终就绪）",
+    "yaw 输出轴编码器（寄存器 0x51）标定与虚拟编码换算",
+    "关节摩擦、线束阻力与重力前馈（板级未标定，保持为 0）"
+  ]
+}

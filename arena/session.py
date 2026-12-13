@@ -200,7 +200,14 @@ class Room:
         if op == 'input':
             if self.members[uid] >= 0 and self.cursor is None and not self.paused:
                 axes = tuple(scalar(msg.get(k,0)) for k in ('f','l','r'))
-                self.controls[uid] = (when, (*axes, msg.get('boost') is True, msg.get('brake') is True))
+                posture = msg.get('posture')
+                if posture not in (None, 'extend', 'retract'):
+                    raise ValueError('姿态指令无效')
+                # yaw 正值为云台逆时针，pitch 正值为炮口上抬，posture 为 C/V 姿态键。
+                self.controls[uid] = (when, (*axes, msg.get('boost') is True, msg.get('brake') is True,
+                                            msg.get('feed') is True, msg.get('fire') is True,
+                                            scalar(msg.get('yaw',0)), scalar(msg.get('pitch',0)),
+                                            posture))
             return
         if uid != next(iter(self.members)):
             raise ValueError('仅房主可操作')

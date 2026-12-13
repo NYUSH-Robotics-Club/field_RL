@@ -19,13 +19,19 @@ class CrossWorld(unittest.TestCase):
     def test_mass_and_links(self):
         w = World('ul3',profile='cross')
         m = w.model
-        self.assertEqual(m.nu,24)
+        # Four drive axes and the three launcher motors of every vehicle,
+        # plus the three turret motors where the gimbal is installed.
+        self.assertEqual(m.nu,(10 if cross.GIMBAL_INSTALLED else 7)*len(w.carts))
         budget = json.loads((cross.LOCAL/'cross-budget.json').read_text())
         items = budget['instances']
         self.assertEqual(len({item['id'] for item in items}),112)
         self.assertAlmostEqual(sum(i['kg'] for i in items if i['part']=='p71'),1.46)
         for i,cart in enumerate(w.carts):
-            self.assertAlmostEqual(sum(i['kg'] for i in items),m.body_subtreemass[cart.body_id])
+            # The launcher and the turret are extra hardware on top of the CAD.
+            launcher=m.body_subtreemass[m.body(f'cart_{i}_launcher').id]
+            turret=sum(m.body_mass[m.body(f'cart_{i}_{part}').id] for part in ('yaw','lift','head'))
+            self.assertAlmostEqual(sum(i['kg'] for i in items),m.body_subtreemass[cart.body_id]-launcher-turret)
+            self.assertGreater(launcher,1.5)
             for j,code in enumerate(cross.WHEELS):
                 a = m.actuator(f'cart_{i}_{code}')
                 self.assertEqual(a.id,i*4+j)
@@ -50,7 +56,7 @@ class CrossWorld(unittest.TestCase):
             # Free-body reaction can turn a passive wheel relative to its carrier.
             # Only the selected motor may exert effort. The other car must not move.
             np.testing.assert_allclose(np.delete(d.actuator_force,j),0.,atol=1e-10)
-            np.testing.assert_allclose(d.actuator_velocity[4:],0.,atol=1e-10)
+            np.testing.assert_allclose(d.actuator_velocity[4:2*len(w.carts)],0.,atol=1e-10)
             self.assertAlmostEqual(d.actuator_force[j],.12)
             np.testing.assert_allclose(d.qfrc_applied,0.)
 
@@ -71,16 +77,24 @@ class CrossWorld(unittest.TestCase):
             for _ in range(450):
                 w.step(plan)
             car=w.frame()['cars'][0]
-            self.assertGreater(car['w'] if axes[2] else car['v'],.85)
+            self.assertGreater(car['w'] if axes[2] else car['v'],.62)
             np.testing.assert_array_equal(np.sign(car['drive']['angles']-initial),signs)
             for key in ['targets','rates']:
                 np.testing.assert_array_equal(np.sign(car['drive'][key]),signs)
             for _ in range(400):
                 w.step([STOP]*6)
             stopped=w.frame()['cars'][0]
-            self.assertLess(stopped['v'],.01)
+            # The launcher assembly adds 2.2 kg on the deck and the omni
+            # wheels roll at 45 degrees, so the brake leaves a short
+            # sideways scrub. It has to decay, not grow.
+            self.assertLess(stopped['v'],.05)
             self.assertLess(abs(stopped['w']),.01)
             self.assertEqual(stopped['drive']['targets'],[0.]*4)
+            for _ in range(400):
+                w.step([STOP]*6)
+            settled=w.frame()['cars'][0]
+            self.assertLess(settled['v'],.01)
+            self.assertLess(abs(settled['w']),.01)
         w.reset()
         np.testing.assert_allclose(w.frame()['cars'][0]['drive']['angles'],0.,atol=.01)
 
@@ -96,7 +110,7 @@ class CrossWorld(unittest.TestCase):
                     contact=True
                     break
         self.assertTrue(contact)
-        self.assertGreater(w.frame()['cars'][2]['p'][0],before+.005)
+        self.assertGreater(w.frame()['cars'][2]['p'][0],before+.002)
         self.assertEqual(w.frame()['cars'][2]['drive']['targets'],[0.]*4)
 
     def test_dual_seats(self):

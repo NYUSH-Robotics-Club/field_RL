@@ -13,7 +13,8 @@ const query=key?'?key='+encodeURIComponent(key):'';
 $('download').href='/api/replay'+query;
 let newest=null,arena,socket,id,admin=false,state,mine=-1,focus=0,loaded=false,autoseat=true,roster='',toastTimer;
 let waitingSeat=-1,failed=false;
-const held=new Set(), axes=['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight','Space'];
+const held=new Set(), axes=['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight','Space','KeyG',
+  'ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyZ','KeyX'];
 const coarse=matchMedia('(pointer: coarse)');
 const label=car=>(car.team?'蓝':'红')+'方 '+String(1+car.i%(state.cars.length/2)).padStart(2,'0');
 const online=()=>socket?.readyState===WebSocket.OPEN&&id!=null;
@@ -33,7 +34,12 @@ function control(force=false){
   if(!active()&&!force)return;
   const k=code=>Number(held.has(code));
   const inputs={f:k('KeyW')-k('KeyS'),l:k('KeyA')-k('KeyD'),r:k('KeyQ')-k('KeyE'),
-    boost:held.has('ShiftLeft')||held.has('ShiftRight'),brake:held.has('Space')};
+    boost:held.has('ShiftLeft')||held.has('ShiftRight'),brake:held.has('Space'),
+    feed:k('KeyG')>0,fire:k('KeyF')>0,
+    // Turret: yaw positive turns counter-clockwise, pitch positive raises the muzzle.
+    // Z and X are the posture keys of the firmware (C and V are taken by the room).
+    yaw:k('ArrowLeft')-k('ArrowRight'),pitch:k('ArrowUp')-k('ArrowDown'),
+    posture:held.has('KeyZ')?'retract':held.has('KeyX')?'extend':null};
   send('input',lab?.control(inputs,force)??inputs);
 }
 function keyPaint(){
@@ -168,6 +174,10 @@ window.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest?.('input,select,textarea')||document.querySelector('dialog[open]'))return;
   if(axes.includes(e.code)&&!blocked()){
     e.preventDefault();if(!e.repeat)press(e.code,true);return;
+  }
+  // Driving takes F for the launcher, the rest of the time F stays fullscreen.
+  if(e.code==='KeyF'&&operating&&!blocked()){
+    e.preventDefault();press(e.code,true);return;
   }
   if(e.repeat)return;
   if(e.code==='KeyO'&&!blocked()){e.preventDefault();cockpit(!operating);return}

@@ -1,12 +1,12 @@
 import * as T from 'three';
 import {GLTFLoader} from '/vendor/GLTFLoader.js';
-import {addCabin} from './cabin.js';
 
 export const fields={ul3:[12,8,'RMUL 2027 · 3V3'],ul1:[5,5,'RMUL 2027 · 1V1'],uc:[28,16,'RMUC 2027']};
 export const teams=['#fa4255','#258cff'];
 const cyan='#60e5ff', V=T.Vector3, PI=Math.PI, Z=new V(0,0,1);
 const basic=color=>new T.MeshBasicMaterial({color});
 const standard=color=>new T.MeshStandardMaterial({color,roughness:.65,metalness:.16});
+const projectilePaint=standard(0xe9e9ee);
 const add=(group,mesh,x=0,y=0,z=0)=>{mesh.position.set(x,y,z);group.add(mesh);return mesh;};
 const make=(group,geo,mat,...xyz)=>add(group,new T.Mesh(geo,mat),...xyz);
 function texture(w,h,paint){
@@ -181,7 +181,7 @@ async function loadCross(loader){
   const groups=new Map();
   scene.traverse(mesh=>{
     if(!mesh.isMesh)return;
-    const part=mesh.name.split('_')[0];
+    const part=mesh.name.startsWith('Surface_')?'Frame':mesh.name.split('_')[0];
     if(!/^(Frame|Team|Wheel[0-3]|Carrier[0-3])$/.test(part))return;
     if(!groups.has(part))groups.set(part,[]);
     groups.get(part).push(mesh);
@@ -198,7 +198,38 @@ async function loadCross(loader){
     return {material,parts};
   }finally{dispose(scene)}
 }
-function crossRobot(asset,car,number){
+// The launcher is welded to the chassis: a magazine, a chain below it and
+// the two friction wheels at the nip. The chain follows the drive sprocket.
+function buildLauncher(info){
+  const group=new T.Group();
+  const frame=standard(0x49535f), steel=standard(0x9aa3ad), wheel=standard(0xc08a2e);
+  const [x0,x1]=info.chain, height=info.height, bottom=info.frame_bottom;
+  const half=info.half, run=x1-x0, mid=(x0+x1)/2, top=height+info.projectile_radius+.006;
+  // The mount bracket lifts the launcher over the front armor module.
+  if(info.mount&&info.deck!==undefined&&bottom>info.deck){
+    const [m0,m1]=info.mount;
+    make(group,new T.BoxGeometry(m1-m0,half*2+.008,bottom-info.deck),frame,
+      (m0+m1)/2,0,(bottom+info.deck)/2);
+  }
+  for(const sign of [1,-1])
+    make(group,new T.BoxGeometry(run+.012,.004,top-bottom),frame,mid,sign*(half+.002),(top+bottom)/2);
+  make(group,new T.BoxGeometry(run+.012,half*2+.008,.004),frame,mid,0,bottom+.002);
+  const [mx,,mz]=info.magazine;
+  make(group,new T.BoxGeometry(.036,half*2+.012,.034),steel,mx,0,mz+.008);
+  const links=[];
+  for(let i=0;i<info.link_count;i++)
+    links.push(make(group,new T.BoxGeometry(info.link_length,info.link_width,info.link_thickness),steel,
+      x0,0,height-info.projectile_radius-info.link_thickness/2));
+  const sprocket=add(group,new T.Group(),x0,0,height-info.projectile_radius-info.link_thickness-info.sprocket_radius);
+  make(sprocket,new T.CylinderGeometry(info.sprocket_radius,info.sprocket_radius,.016,20),steel).rotation.x=PI/2;
+  const pivots=[1,-1].map(sign=>{
+    const pivot=add(group,new T.Group(),info.nip[0],sign*info.friction_y,height);
+    make(pivot,new T.CylinderGeometry(info.friction_radius,info.friction_radius,info.friction_half*2,24),wheel).rotation.x=PI/2;
+    return pivot;
+  });
+  return {group,links,sprocket,pivots,run,info};
+}
+function crossRobot(asset,car,number,launcher){
   const base=new T.Group(),paint=asset.material.clone(),layers=[];
   paint.vertexColors=false;paint.color.set(teams[car.team]);
   const hubs=crossAxes.map(()=>add(base,new T.Group()));
@@ -219,7 +250,23 @@ function crossRobot(asset,car,number){
     detailed=next;
     for(const {near,far} of layers){near.visible=detailed;far.visible=!detailed}
   };
-  addCabin(base,asset,teams[car.team],label(number,'white',256,172));
+  // The Gen 1 observation cabin is not part of this robot, so the cross
+  // body is rendered straight from the CAD meshes.
+  const rig=launcher?buildLauncher(launcher):null;
+  if(rig)base.add(rig.group);
+  let spin=0;
+  base.syncLauncher=(drive,dt)=>{
+    if(!rig)return;
+    const l=drive?.launcher;
+    if(l){
+      for(let i=0;i<rig.links.length;i++)
+        rig.links[i].position.x=rig.info.chain[0]+((l.chain_phase+i*rig.info.link_length)%rig.run);
+      rig.sprocket.rotation.y=l.chain_phase/rig.info.sprocket_radius;
+      spin+=(l.friction_rpm||0)*PI/30*dt;
+      rig.pivots[0].rotation.z=spin;
+      rig.pivots[1].rotation.z=-spin;
+    }
+  };
   const shade=shadow(base,-.138);
   base.syncDrive=(centres,drive)=>{
     let z=0;
@@ -347,12 +394,22 @@ export class Arena{
     state.cars.forEach((car,i)=>{
       if(!this.cars[i]){
         const n=String(i%Math.ceil(state.cars.length/2)+1).padStart(2,'0');
-        this.cars[i]=add(this.world,this.cross?crossRobot(this.cross,car,n):robot(car,n));
+        this.cars[i]=add(this.world,this.cross?crossRobot(this.cross,car,n,state.chassis?.launcher):robot(car,n));
         this.cars[i].position.fromArray(car.p);
         const [w,x,y,z]=car.q;this.cars[i].quaternion.set(x,y,z,w);
       }
       if(this.cross)this.cars[i].syncDrive(state.chassis.hubs,car.drive);
     });
+    if(this.cross){
+      // The projectile leaves the chassis, so it lives in the world.
+      const radius=state.chassis?.launcher?.projectile_radius||.0084;
+      state.cars.forEach((car,i)=>{
+        const shots=car.projectiles||[];
+        if(!this.shots)this.shots=[];
+        if(!this.shots[i])this.shots[i]=shots.map(()=>make(this.world,new T.SphereGeometry(radius,16,12),projectilePaint));
+        shots.forEach((p,j)=>this.shots[i][j]?.position.fromArray(p));
+      });
+    }
   }
   draw(state,index,dt){
     if(!this.ready||!this.cars.length||this.field!==state.field)return;
@@ -381,9 +438,12 @@ export class Arena{
       cam.up.copy(Z);cam.lookAt(focus.position.clone().addScaledVector(dir,.74).addScaledVector(Z,.035));
     }
     if(this.operatorLens)this.operatorProjection();
-    if(this.cross)for(const obj of this.cars){
+    if(this.cross)state.cars.forEach((car,i)=>{
+      const obj=this.cars[i];
+      if(!obj)return;
       obj.setDetail(obj===focus,cam.position.distanceTo(obj.position),this.software);
-    }
+      obj.syncLauncher(car.drive,dt);
+    });
     this.render.render(this.scene,cam);
   }
 }

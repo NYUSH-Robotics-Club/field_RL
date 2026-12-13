@@ -3,6 +3,7 @@ import math
 import mujoco as mj
 import numpy as np
 from . import cross
+from .cross_referee import Referee
 from .league import League, duration
 from .cart import Cart, CartProfile, body, load_profile
 
@@ -20,13 +21,16 @@ class World:
         self.chassis = None
         custom = profile=='cross'
         configuration = self.default = cross.definition() if custom else load_profile(profile)
+        self.shooter = cross.shooter_definition() if custom and cross.SHOOTER_INSTALLED else None
+        self.gimbal = (cross.gimbal_definition()
+                       if custom and self.shooter and cross.GIMBAL_INSTALLED else None)
         self.relief = bool(relief and field == 'ul3')
         self.vehicles = {}
         self.free = free
         self.spawns = terrain.spawns(field, relief=True) if self.relief else terrain.spawns(field)
         options = dict(relief=True) if self.relief else {}
         if custom:
-            bodies,options['mechanisms'] = cross.build(self.spawns,configuration)
+            bodies,options['mechanisms'] = cross.build(self.spawns,configuration,self.shooter,self.gimbal)
         else:
             bodies = ''.join(body(i, xyz, configuration) for i, xyz in enumerate(self.spawns))
         if ball and not self.free:
@@ -39,12 +43,25 @@ class World:
             raise ValueError("expected 2ms timestep")
         self.data = mj.MjData(self.model)
         self.ball = prop.Ball(self.model) if ball else None
-        driver = cross.CrossCart if custom else Cart
-        self.carts = [driver(self.model, i, configuration) for i in range(len(self.spawns))]
+        if custom:
+            self.carts = [cross.CrossCart(self.model, i, configuration, self.shooter, self.gimbal)
+                          for i in range(len(self.spawns))]
+        else:
+            self.carts = [Cart(self.model, i, configuration) for i in range(len(self.spawns))]
+        self.referee = None
+        if self.shooter:
+            self.referee = Referee(self.shooter)
+            for i, cart in enumerate(self.carts):
+                cart.referee = self.referee
+                self._bind_armor(i, cart)
         if custom:
             self.chassis = self.carts[0].info(configuration)
         self.teams = [int(i >= len(self.carts) // 2) for i in range(len(self.carts))]
         self.reset()
+
+    def _bind_armor(self, index, cart):
+        """Publish the armor modules of one vehicle."""
+        self.referee.register(index, cart.geometry['type'])
 
     def set_vehicle(self, seat, definition):
         """Reconfigure the existing chassis topology without moving any vehicle."""
@@ -105,6 +122,12 @@ class World:
             # Zero the displayed encoders once the initial drop has settled.
             for car in self.carts:
                 car.angles.fill(0.)
+                car.reset()
+        if self.referee is not None:
+            self.referee.reset()
+            for i, cart in enumerate(self.carts):
+                cart.pending_shot = False
+                self._bind_armor(i, cart)
         if self.ball:
             self.ball.release(self.data)
 
@@ -112,15 +135,37 @@ class World:
         return [(self.teams[i], *self.data.qpos[c.qpos_adr:c.qpos_adr+2])
                 for i, c in enumerate(self.carts)]
 
+    @staticmethod
+    def _fields(car, control):
+        """Keep the turret fields for a vehicle that carries a gimbal.
+
+        The room protocol always sends yaw, pitch and posture after the
+        launcher flags, so a vehicle without a turret drops them instead of
+        receiving arguments it cannot take.
+        """
+        return control if getattr(car, 'gimbal', None) is not None else control[:7]
+
     def step(self, controls):
         data = self.data
         if self.chassis:
+            # The launcher updates its magazine constraint before the solver
+            # builds the constraint rows for this step.
+            for i, car in enumerate(self.carts):
+                car.prepare(data, *self._fields(car, controls[i]))
             # Evaluate the current contact and velocity state before the controller.
             mj.mj_step1(self.model,data)
         for i, car in enumerate(self.carts):
-            car.drive(data, *controls[i])
+            car.drive(data, *self._fields(car, controls[i]))
         if self.chassis:
             mj.mj_step2(self.model,data)
+        if self.referee is not None:
+            now_ms = int(round(data.time*1000))
+            for i, car in enumerate(self.carts):
+                if car.pending_shot:
+                    car.pending_shot = False
+                    self.referee.shot(i, car.projectile_type, car.launch_speed, now_ms)
+            self.referee.tick(now_ms)
+            self.referee.scan(data, self.carts, now_ms)
         else:
             mj.mj_step(self.model, data)
         self.tick += 1
@@ -162,7 +207,11 @@ class World:
                              w=round(float(v[5]), 4), power=round(self.output[i], 4)))
             if self.chassis:
                 cars[-1]['drive'] = car.telemetry(self.data)
+                cars[-1]['projectiles'] = car.projectiles(self.data)
+            if self.referee is not None:
+                cars[-1]['referee'] = self.referee.snapshot(i)
         return dict(t=round(self.tick * PERIOD, 3), cars=cars,
+                    referee=self.referee.frame(self.teams) if self.referee is not None else None,
                     scores=[self.league.scores.get(k) for k in ('red', 'blue')],
                     heldSeconds=self.league.held_seconds.copy() if self.free and self.league.zones else {},
                     ball=self.ball.frame(self.data) if self.ball else None,

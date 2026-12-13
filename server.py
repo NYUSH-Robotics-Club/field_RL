@@ -8,7 +8,10 @@ import logging
 from pathlib import Path
 import queue
 import secrets
+import shutil
 import socket
+import subprocess
+import sys
 import threading
 import time
 from urllib.parse import urlsplit
@@ -214,6 +217,30 @@ def application(room, key="", open_url=None, peer=None):
     return app
 
 
+@contextlib.contextmanager
+def keep_awake():
+    """Hold an idle-sleep assertion while the room runs.
+
+    The desktop training room often runs unattended on a laptop, so macOS is
+    asked not to sleep until the room is closed. Other platforms keep their
+    own power settings.
+    """
+    if sys.platform != 'darwin':
+        yield
+        return
+    tool = shutil.which('caffeinate')
+    if not tool:
+        yield
+        return
+    process = subprocess.Popen([tool, '-i'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        yield
+    finally:
+        process.terminate()
+        with contextlib.suppress(Exception):
+            process.wait(timeout=3)
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--port', type=int, default=8765)
@@ -241,8 +268,9 @@ def main():
         for a in [v for v in addresses if not v.startswith('127.')] or ['<LAN-IP>']:
             print(f'LAN  http://{a}:{args.port}'+suffix, flush=True)
     room = Room(args.field, args.recordings, profile=args.profile)
-    web.run_app(application(room,key,url if args.open else None,args.peer),host=host,
-                port=args.port,access_log=None, print=None, shutdown_timeout=2)
+    with keep_awake():
+        web.run_app(application(room,key,url if args.open else None,args.peer),host=host,
+                    port=args.port,access_log=None, print=None, shutdown_timeout=2)
 
 
 if __name__ == '__main__':

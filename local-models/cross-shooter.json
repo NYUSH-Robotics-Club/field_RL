@@ -1,0 +1,344 @@
+{
+  "name": "过洞步兵发射机构",
+  "revision": 5,
+  "source": {
+    "repository": "https://github.com/NYUSH-Robotics-Club/crosstunnel-infantry",
+    "controller": "EcatV2_Master/src/application/basic_move/native/upstream/application/shoot/shooter_controller.c",
+    "configuration": "EcatV2_Master/src/application/basic_move/native/upstream/config/robots/infantry_standard.c",
+    "pid": "EcatV2_Master/src/application/basic_move/native/upstream/modules/algorithm/pid.c",
+    "note": "控制律、目标转速、堵转恢复和电机参数与实车固件一致。桌面仿真把供弹机构实现为弹仓加电机驱动的弹链：拨弹电机经 19.2:1 减速箱驱动链轮，链节把弹丸送到双摩擦轮夹口。发射机构的几何来自原车 CAD 布局与固件机构说明，作为定义叠加在原车体模型上，不改动车体网格、CAD 碰撞盒与轮组。供弹与击发按固件指令判定，不做全过程接触求解；出膛后的飞行、下坠与判伤为动力学求解。"
+  },
+  "rules": {
+    "manual": "RoboMaster 2027 机甲大师超级对抗赛比赛规则手册 V1.0.0（20261015）",
+    "download": "https://bbs.robomaster.com/wiki/20204847",
+    "tables": {
+      "projectiles": "表 4-1 弹丸参数及使用安排（4.5.2）",
+      "detection_speed": "表 5-1 装甲模块对不同类型弹丸的有效检测速度（5.1.1）",
+      "damage": "表 5-2 攻击伤害或撞击的扣血机制（5.1.1）",
+      "speed_limit": "表 5-3 射击初速度超限惩罚机制（5.1.2）",
+      "heat": "5.1.3 射击热量超限和冷却",
+      "region": "表 5-5 装甲模块各区域伤害倍率对照表（5.2）",
+      "chassis": "表 5-17 步兵机器人底盘属性（5.5.2）",
+      "launcher": "表 5-18 步兵机器人 17mm 发射机构属性（5.5.2）"
+    },
+    "note": "弹丸参数、判伤、有效检测速度、射击初速度上限、射击热量和机器人血量全部取自该手册。裁判系统本身不在训练室内复现，未建模的部分在文档中逐条列出。"
+  },
+  "units": {
+    "length": "m",
+    "mass": "kg",
+    "angle": "rad",
+    "speed": "rotor rpm",
+    "current": "esc raw tick"
+  },
+  "axes": "forward/left/up，车体坐标系，原点在底盘悬挂安装面",
+  "projectiles": {
+    "small": {
+      "id": "small",
+      "name": "RM 小弹（17mm 荧光弹丸）",
+      "nominal_diameter_m": 0.0168,
+      "diameter_tolerance_m": 0.0002,
+      "mass_kg": 0.0032,
+      "mass_tolerance_kg": 0.0001,
+      "material": "塑胶TPU",
+      "shape": "球形",
+      "color": "黄绿色",
+      "hardness_shore_a": 90,
+      "hardness_tolerance_a": 5,
+      "quantity_per_match": "不少于 3000 发",
+      "users": "步兵、哨兵、空中机器人",
+      "official_source": "RoboMaster 2027 机甲大师超级对抗赛比赛规则手册 V1.0.0（20261015）表 4-1",
+      "official_note": "表 4-1：17mm 荧光弹丸，球形黄绿色，尺寸 16.8mm±0.2mm，质量 3.2g±0.1g，邵氏硬度 90±5A，塑胶TPU，赛季全程有限但不少于 3000 发/局。",
+      "muzzle_speed_limit_mps": 25
+    },
+    "large": {
+      "id": "large",
+      "name": "RM 大弹（42mm 发光弹丸）",
+      "nominal_diameter_m": 0.0425,
+      "diameter_tolerance_m": 0.0005,
+      "mass_kg": 0.0445,
+      "mass_tolerance_kg": 0.0005,
+      "material": "塑胶TPE",
+      "shape": "与高尔夫球外形相似",
+      "color": "半透明",
+      "hardness_shore_a": 90,
+      "hardness_tolerance_a": 5,
+      "quantity_per_match": "100 发/局",
+      "users": "重装机器人（模块化 42mm 发射机构）",
+      "official_source": "RoboMaster 2027 机甲大师超级对抗赛比赛规则手册 V1.0.0（20261015）表 4-1",
+      "official_note": "表 4-1：42mm 发光弹丸，半透明，尺寸 42.5mm±0.5mm，质量 44.5g±0.5g，邵氏硬度 90±5A，塑胶TPE，赛季全程 100 发/局。",
+      "muzzle_speed_limit_mps": 16.5
+    }
+  },
+  "projectile": {
+    "type": "small",
+    "count": 1,
+    "friction": [
+      1.15,
+      0.002,
+      0.0001
+    ],
+    "drag_linear": 0.02,
+    "drag_quadratic": 0.02,
+    "note": "尺寸与质量取 projectiles[type]。弹丸为自由刚体，重力自然形成下坠；drag 为空气阻力系数。count 为弹仓一次装填的发数，训练室逐发自动补弹。"
+  },
+  "motors": {
+    "feed": {
+      "role": "拨弹",
+      "motor_id": 9,
+      "reference": "RoboMaster M3508 P19",
+      "axis": [
+        0,
+        1,
+        0
+      ],
+      "reduction": 19.203208556149733,
+      "pid": [
+        10,
+        1,
+        0,
+        5000,
+        5000
+      ],
+      "speed_limit_rpm": 10000,
+      "note": "拨弹链轮，由拨弹电机经 19.2:1 减速箱驱动，链速等于链轮线速度。"
+    },
+    "frictionL": {
+      "role": "左摩擦轮",
+      "motor_id": 6,
+      "reference": "RoboMaster M3508 P19",
+      "axis": [
+        0,
+        0,
+        -1
+      ],
+      "reduction": 1,
+      "pid": [
+        7,
+        0.8,
+        0.08,
+        12000,
+        20000
+      ],
+      "speed_limit_rpm": 10000,
+      "note": "竖轴对夹，位于弹丸左侧。"
+    },
+    "frictionR": {
+      "role": "右摩擦轮",
+      "motor_id": 7,
+      "reference": "RoboMaster M3508 P19",
+      "axis": [
+        0,
+        0,
+        -1
+      ],
+      "reduction": 1,
+      "pid": [
+        7,
+        0.8,
+        0.08,
+        12000,
+        20000
+      ],
+      "speed_limit_rpm": 10000,
+      "note": "竖轴对夹，位于弹丸右侧。"
+    }
+  },
+  "control": {
+    "feed_target_rpm": 1000,
+    "friction_target_rpm": 7500,
+    "ramp_step_rpm": 500,
+    "ramp_step_interval_ms": 1,
+    "stall_current_threshold": 800,
+    "stall_duration_ms": 500,
+    "reverse_speed_rpm": 500,
+    "reverse_duration_ms": 200,
+    "feedback_timeout_ms": 100
+  },
+  "drive": {
+    "motor": {
+      "model": "RoboMaster M3508 P19",
+      "torque_per_amp": 0.3,
+      "max_torque_nm": 4.3944,
+      "ticks_per_amp": 1638.4,
+      "rotor_inertia_kg_m2": 0.000012,
+      "rotor_inertia_note": "M3508 P19 转子惯量，经 3591/187 减速箱折算到输出轴"
+    },
+    "feeder": {
+      "radius_m": 0.024,
+      "half_length_m": 0.008,
+      "mass_kg": 0.12,
+      "note": "拨弹链轮，由拨弹电机经减速箱驱动；链速等于链轮线速度。"
+    },
+    "friction": {
+      "radius_m": 0.03,
+      "half_height_m": 0.012,
+      "mass_kg": 0.15,
+      "nip_preload_m": 0.0002,
+      "note": "摩擦轮竖轴对夹。轮面半径取 30mm，使 7500rpm 的固件设定转速对应 23.56m/s 出膛速度，低于规则手册表 3-5 规定的 25m/s 射击初速度上限。",
+      "extra_inertia_kg_m2": 0.0008,
+      "extra_inertia_note": "摩擦轮连同轮毂与联轴器的转动惯量；2 ms 步长下速度环需要足够的转动惯量保持稳定。",
+      "grip_note": "摩擦轮与弹丸的接触在 2 ms 步长下无法分辨，夹口按摩擦轮线速度估算弹丸出膛速度，出膛后的飞行与判伤仍为动力学求解。"
+    },
+    "frame_mass_kg": 0.35,
+    "esc_mass_kg": 0.035,
+    "motor_mass_kg": 0.365
+  },
+  "feed": {
+    "ball_center_z_m": 0.09,
+    "frame_bottom_m": 0.035,
+    "deck_z_m": 0.035,
+    "mount_x_m": [
+      0,
+      0
+    ],
+    "wall_clearance_m": 0.0015,
+    "wall_thickness_m": 0.002,
+    "nip_x_m": 0.248,
+    "muzzle_x_m": 0.39,
+    "chain_start_x_m": 0.075,
+    "chain_end_x_m": 0.255,
+    "magazine_x_m": 0.09,
+    "magazine_length_m": 0.03,
+    "link_count": 16,
+    "link_width_m": 0.016,
+    "link_thickness_m": 0.004,
+    "sprocket_radius_m": 0.024,
+    "idler_radius_m": 0.02,
+    "feed_release_rpm": 100,
+    "fire_speed_rpm": 500,
+    "reload_distance_m": 8,
+    "feed_note": "拨弹盘电机正转即视为向摩擦轮推上一颗弹丸；弹链一次只过一颗，所以下一颗要等链轮转过一整圈。",
+    "fire_note": "摩擦轮开启即视为击发一颗弹丸，出膛速度按摩擦轮轮面线速度估算。",
+    "note": "弹仓存弹，拨弹电机驱动链轮，链节沿弹道把弹丸送到摩擦轮夹口。本段坐标是发射机构自身坐标系：原点在该机构参考点，+X 为出弹方向。机构挂接在云台头部刚体上，安装位置见 local-models/cross-gimbal.json 的 kinematics.launcher_mount（发射机构坐标 → 头部坐标的平移），因此 deck_z_m 与 frame_bottom_m 相同、不再生成甲板支架。出膛位置 muzzle_x_m 由原车 CAD 头部量出：炮口在小 pitch 铰点前方 0.204m。供弹与击发按固件指令判定，不做全过程接触求解；出膛后的飞行、下坠与判伤为动力学求解。几何随 projectiles[type] 的半径缩放。"
+  },
+  "robot": {
+    "chassis_type": "血量优先",
+    "level": 1,
+    "hp": 200,
+    "hp_note": "表 5-17 步兵机器人底盘属性：血量优先 1 级上限血量 200，底盘功率上限 45W。2027 赛季机器人只有一条血量池，装甲模块不再单独计血。",
+    "launcher_type": "冷却优先",
+    "launcher_level": 1,
+    "heat_max": 40,
+    "heat_cooling_per_s": 12,
+    "heat_note": "表 5-18 步兵机器人 17mm 发射机构属性：冷却优先 1 级射击热量上限 40，冷却速率 12/秒。5.1.3：每发 17mm 弹丸热量 +10，每发 42mm 弹丸 +100；17mm 发射机构 Q2=Q0+100。"
+  },
+  "armor": {
+    "note": "装甲模块按原车 CAD 定义，训练室不新增任何车体几何：车体前、后、左、右各一块，共 4 块，对应 local-models/cross-model.json 的 boxes[0..3]。检测面取模块外表面矩形，法向为车体轴向；模块外形对应 DJI 裁判系统小装甲模块 AM01（140×125mm），原车 CAD 包围盒为 141×126.6×51.6mm。2027 赛季装甲模块不再单独计血，命中后从机器人血量池扣除。",
+    "source": "RoboMaster 裁判系统装甲模块产品页 https://www.robomaster.com/zh-CN/products/components/detail/149；原车 CAD 零件见 local-models/cross-budget.json 的 p97（RoboMaster 装甲模块 AM02 2019）与 p96（装甲支撑架A型 2019）",
+    "modules": {
+      "small": {
+        "face_width_m": 0.141,
+        "face_height_m": 0.1266,
+        "thickness_m": 0.0516,
+        "note": "AM01 装甲模块（小）官方尺寸 140×125mm。原车 4 块模块的 CAD 包围盒为 141×126.6×51.6mm，检测面取模块外表面。"
+      },
+      "large": {
+        "face_width_m": 0.235,
+        "face_height_m": 0.127,
+        "thickness_m": 0.025,
+        "note": "AM11 装甲模块（大）官方尺寸 235×127mm，仅作对照，本车未使用。"
+      }
+    },
+    "plates": [
+      {
+        "name": "front",
+        "type": "small",
+        "box": 0,
+        "axis": 0,
+        "sign": 1,
+        "note": "车头装甲，CAD 包围盒中心 x=+0.2662，外表面 x=+0.2920，法向 +X。"
+      },
+      {
+        "name": "right",
+        "type": "small",
+        "box": 1,
+        "axis": 1,
+        "sign": -1,
+        "note": "车体右侧装甲，CAD 包围盒中心 y=-0.2662，外表面 y=-0.2920，法向 -Y。"
+      },
+      {
+        "name": "rear",
+        "type": "small",
+        "box": 2,
+        "axis": 0,
+        "sign": -1,
+        "note": "车尾装甲，外表面 x=-0.2920，法向 -X。"
+      },
+      {
+        "name": "left",
+        "type": "small",
+        "box": 3,
+        "axis": 1,
+        "sign": 1,
+        "note": "车体左侧装甲，外表面 y=+0.2920，法向 +Y。"
+      }
+    ]
+  },
+  "scoring": {
+    "note": "判伤模型直接对齐《RoboMaster 2027 机甲大师超级对抗赛比赛规则手册 V1.0.0（20261015）》5.1 节：装甲模块按接触法向速度判定有效检测，有效即按固定伤害扣血，伤害不随速度缩放。",
+    "robot_hp": 200,
+    "damage_base": {
+      "small": 20,
+      "large": 200
+    },
+    "damage_note": "表 5-2：17mm 弹丸命中机器人装甲模块扣 20 血，42mm 弹丸扣 200 血，撞击扣 2 血。",
+    "min_normal_speed_mps": {
+      "small": 12,
+      "large": 8
+    },
+    "min_normal_speed_note": "表 5-1：小装甲模块、基地装甲模块与前哨站装甲模块对 17mm 弹丸要求接触法向速度大于 12m/s，对 42mm 弹丸大于 8m/s。",
+    "detection_interval_ms": {
+      "small": 50,
+      "large": 200
+    },
+    "detection_interval_note": "5.1.1：17mm 弹丸的最小检测间隔为 50ms，42mm 弹丸为 200ms。",
+    "muzzle_speed_limit_mps": {
+      "small": 25,
+      "large": 16.5
+    },
+    "muzzle_speed_limit_note": "表 3-5：步兵 17mm 发射机构射击初速度上限 25m/s。表 3-3：重装机器人模块化 42mm 发射机构射击初速度上限 16.5m/s。",
+    "speed_lock": {
+      "small": [
+        [
+          5,
+          15
+        ],
+        [
+          10,
+          20
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "large": [
+        [
+          18,
+          15
+        ],
+        [
+          null,
+          null
+        ]
+      ]
+    },
+    "speed_lock_note": "表 5-3：17mm 弹丸超出上限 0~5m/s 锁定 15 秒，5~10m/s 锁定 20 秒，10m/s 以上当局不再解锁；42mm 弹丸超出上限至 18m/s 锁定 15 秒，超过 18m/s 当局不再解锁。",
+    "heat_per_shot": {
+      "small": 10,
+      "large": 100
+    },
+    "heat_note": "5.1.3：每发 17mm 弹丸热量 +10，每发 42mm 弹丸 +100，热量与射击初速度无关，按 10Hz 冷却。",
+    "heat_over_limit": "Q1>Q0 时发射机构锁定直到热量归零；Q1>Q2（17mm 为 Q0+100）时当局后续全部时间锁定。",
+    "region_multiplier": {
+      "hardened": 0.5,
+      "default": 1,
+      "unhardened": 1.5
+    },
+    "region_note": "表 5-5 自适应装甲区域伤害倍率。训练室不实现自适应装甲，所有命中按默认状态区域 ×1 计算。",
+    "heat_q2_margin": {
+      "small": 100,
+      "large": 200
+    }
+  }
+}
