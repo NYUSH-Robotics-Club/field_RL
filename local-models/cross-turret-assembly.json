@@ -1,0 +1,229 @@
+{
+  "schema": "cross.turret-assembly.v1",
+  "name": "过洞步兵 Gen1 上装装配树",
+  "units": "m",
+  "axes": {
+    "forward": "+X",
+    "left": "+Y",
+    "up": "+Z"
+  },
+  "source": {
+    "glb": "local-models/cross.glb",
+    "glb_sha256": "e300b6923097d8ea1a33346d4662e831c1b8245dec2b9c9d9b452d3244aff0c7",
+    "upper_node": "Surface_cad1ee",
+    "note": "上装外观在模型包里是单个合并网格节点，没有装配树；本文件由 CAD 几何反推：转台→大 pitch→摆臂→小 pitch→俯仰头→发射机构底架。"
+  },
+  "component_numbering": {
+    "rule": "first_triangle_order",
+    "note": "连通分量按其在索引缓冲中首次出现的三角形顺序编号，Python 与网页用同一规则，编号一致。"
+  },
+  "tree": [
+    {
+      "id": "chassis",
+      "name": "车体",
+      "parent": null,
+      "joint": null,
+      "note": "底盘与固定装甲；原地不动。"
+    },
+    {
+      "id": "yaw",
+      "name": "转台",
+      "parent": "chassis",
+      "joint": {
+        "type": "revolute",
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "pivot_m": [
+          0,
+          0,
+          -0.03
+        ],
+        "motor": "yaw",
+        "zero_code": 1314,
+        "direction": 1,
+        "reduction": 1,
+        "range_rad": null
+      },
+      "note": "绕车体 Z 轴回转；铰点在转台盘中心（CAD 转台盘半径 45 mm，z=-0.0235…-0.0215）。"
+    },
+    {
+      "id": "lift",
+      "name": "摆臂",
+      "parent": "yaw",
+      "joint": {
+        "type": "revolute",
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "pivot_m": [
+          0,
+          0,
+          0.02
+        ],
+        "motor": "big",
+        "zero_code": 12780,
+        "direction": 1,
+        "reduction": 1.713305001634521,
+        "range_rad": [
+          -0.03,
+          1.21
+        ]
+      },
+      "note": "大 pitch 轴：过 (0,0,0.02) 沿 Y；轴两侧铰耳在 CAD 中 x=±0.02、z=-0.01…0.047。"
+    },
+    {
+      "id": "head",
+      "name": "俯仰头",
+      "parent": "lift",
+      "joint": {
+        "type": "revolute",
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "pivot_m": [
+          -0.03,
+          0,
+          0.167
+        ],
+        "motor": "small",
+        "zero_code": 8250,
+        "direction": -1,
+        "reduction": 1,
+        "range_rad": [
+          -0.12,
+          1.21
+        ]
+      },
+      "note": "小 pitch 轴：过 (-0.03,0,0.167) 沿 Y；头板在 z=0.1459…0.1489，炮口朝 +X。"
+    },
+    {
+      "id": "launcher",
+      "name": "发射机构底架",
+      "parent": "head",
+      "joint": {
+        "type": "fixed"
+      },
+      "note": "刚性挂在俯仰头下方，随头一起动；摩擦轮/弹链为程序化模型，不在 CAD 合并网格里。"
+    }
+  ],
+  "parts": {
+    "launcher": {
+      "priority": 10,
+      "rule": {
+        "type": "box",
+        "box": [
+          [
+            0.012,
+            -0.035,
+            0.1245
+          ],
+          [
+            0.16,
+            0.095,
+            0.146
+          ]
+        ]
+      },
+      "mesh_nodes": [
+        "Frame_374551",
+        "Frame_47766f",
+        "Frame_28384b"
+      ],
+      "note": "10 根立柱（z=0.1259…0.1459）+ GLB 里的 Frame_374551/47766f/28384b 底架板，刚性挂在俯仰头下方。"
+    },
+    "head": {
+      "priority": 20,
+      "rule": {
+        "type": "box",
+        "box": [
+          [
+            -0.175,
+            -0.092,
+            0.1455
+          ],
+          [
+            0.175,
+            0.102,
+            0.205
+          ]
+        ]
+      },
+      "remove": [
+        66,
+        70
+      ],
+      "add": [
+        63
+      ],
+      "note": "66/70 是摆臂顶部叉耳（与摆臂侧板同高 z=0.1992），归摆臂；63 是头部左侧下垂支架（z 下探到 0.1384），归头部。"
+    },
+    "lift": {
+      "priority": 30,
+      "rule": {
+        "type": "box",
+        "box": [
+          [
+            -0.062,
+            -0.046,
+            -0.006
+          ],
+          [
+            0.062,
+            0.099,
+            0.2
+          ]
+        ]
+      },
+      "add": [
+        70,
+        143
+      ],
+      "note": "143 与其顶部铰耳 144/145 是同一根连杆，随摆臂摆动。"
+    },
+    "yaw": {
+      "priority": 40,
+      "rule": {
+        "type": "box",
+        "box": [
+          [
+            -0.086,
+            -0.05,
+            -0.035
+          ],
+          [
+            0.086,
+            0.05,
+            0.062
+          ]
+        ]
+      },
+      "add": [
+        181,
+        182,
+        183,
+        184,
+        185,
+        186,
+        187,
+        188,
+        189,
+        190,
+        191
+      ],
+      "note": "181…191 是转台轴心的一摞垫片/隔套，随转台一起回转。"
+    },
+    "frame": {
+      "priority": 100,
+      "rule": {
+        "type": "always"
+      }
+    }
+  }
+}

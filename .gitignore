@@ -15,6 +15,7 @@ local-models/*
 !local-models/cross-budget.json
 !local-models/cross-shooter.json
 !local-models/cross-gimbal.json
+!local-models/cross-turret-assembly.json
 !local-models/cross.glb
 !local-models/cross-motion-darwin-arm64.dylib
 !local-models/cross-motion-linux-x86_64.so
