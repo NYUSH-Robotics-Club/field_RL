@@ -60,6 +60,7 @@ test('live seat menu, telemetry, manual takeover and disable', {skip:!process.en
   const page=await browser.newPage({viewport:{width:1440,height:850}});
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
   page.setDefaultTimeout(12000);
   const url=new URL(process.env.ODIN1_URL);
   assert.equal(url.hostname,'127.0.0.1');

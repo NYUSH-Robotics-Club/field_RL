@@ -159,6 +159,20 @@ class Motion:
                 return track
         return None
 
+    def incoming(self, now, xy):
+        """Find a closing track that could reach a stationary chassis."""
+        for track in self.tracks:
+            if now-track.moving > .25:
+                continue
+            offset = track.predict(now) - xy
+            v = track.velocity
+            if offset @ offset > 2.05**2 or v @ v < .32**2 or offset @ v >= 0.:
+                continue
+            t = min(2., -(offset @ v)/(v @ v))
+            if np.linalg.norm(offset + t*v) < .93:
+                return track
+        return None
+
     def unsafe_stop(self, now, xy, heading, speed, radius):
         """Will a moving cluster sweep through the braking endpoint?"""
         # Include a scan of reaction time and conservative coast-down.
@@ -212,3 +226,23 @@ class Motion:
                     np.linalg.norm(offset + t*relative) < radius + max(.25, width) + .18):
                 return center
         return None
+
+
+class ProgressWatch:
+    """Accumulate absolute wrapped yaw until translation releases the latch."""
+
+    def __init__(self):
+        self.anchor = None
+        self.rotation = 0.
+        self.stalled = False
+
+    def update(self, now, xy, yaw, limit):
+        if self.anchor is None or math.dist(self.anchor, xy) >= .12:
+            self.anchor, self.start = xy, now
+            self.rotation = 0.
+            self.stalled = False
+        else:
+            self.rotation += abs(math.remainder(yaw - self.yaw, math.tau))
+            self.stalled |= self.rotation >= limit or now - self.start >= 3.
+        self.yaw = yaw
+        return self.stalled

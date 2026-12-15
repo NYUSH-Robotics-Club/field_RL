@@ -1,6 +1,6 @@
 # cross_tunnel · 过洞步兵仿真与姿态回归
 
-本分支从 [V1.1](README.md) 保留完整的场地、物理引擎和浏览器客户端。重点是伸缩姿态边界、连续切换和车体运动时的稳定性。所有专题文件按仓库相对路径列在 [BRANCH_FILES.txt](BRANCH_FILES.txt)。
+本分支从 [V1.2（1.2.0）](README.md) 保留完整的场地、物理引擎和浏览器客户端。重点是伸缩姿态边界、连续切换和车体运动时的稳定性。所有专题文件按仓库相对路径列在 [BRANCH_FILES.txt](BRANCH_FILES.txt)。
 
 ## 启动与复现
 
@@ -24,6 +24,13 @@ sh start.sh --field ul3 --profile cross --open
 | UC 联动 | [cross_vision.py](arena/cross_vision.py)、[rune.py](arena/rune.py) 和 [web/rune.js](web/rune.js) 覆盖模拟相机与机关显示，详见[UC 说明](docs/uc-rune.md) |
 | 资源与工程记录 | [local-models/](local-models/) 包含模型、原生库和 [cross-definition/](local-models/cross-definition/) 资源。[固件建议记录](docs/crosstunnel-firmware-recommendations.md) 与仿真代码分开维护，桌面测试结果只覆盖仿真环境 |
 
+## V1.2 混编检查
+
+- 在 UL3 混编房间选择红方或蓝方 02，核对桌面与[操作手 HUD](web/operator.js)的队伍金币、购买资格和战亡倒计时。[单局裁判](arena/rmul.py)负责交易与复活结算。
+- 战亡或停用时装甲灯变暗。满足返航条件时仅底盘可低速移动，复活后恢复队色。金币买活和低速返航是 [UL3 仿真扩展](docs/rmul-2027-rules.md)。
+- 在 UC 混编房间，过洞步兵和哨兵均可使用装甲辅瞄与能量机关跟踪。按 **O** 查看本席 HUD，按 **N** 切换 RGB 识别与卡尔曼轨迹显示。跨席位行为见[联动测试](tests/test_universal_aim_and_rune.py)。
+- [CrossTunnel 固件建议](docs/crosstunnel-firmware-recommendations.md)单独列出仿真观察和待验证事项。本分支的回归范围限于模拟器。
+
 ## 回归与压力测试
 
 以下命令在仓库根目录执行。单项压力测试包含运动中切换姿态、重复伸缩、UL3 颠簸和随机输入。全组命令包含这项测试，预取 UC 参考几何可避免跳过跨场地用例。
@@ -40,7 +47,10 @@ python -B -m unittest discover -s tests -p 'test_cross_*.py' -v
 
 # 混编兼容、房间状态与浏览器模块（Node.js 22.15+）
 python -B -m unittest -v tests.test_mixed_fleet tests.test_session
+python -m unittest tests.test_rmul_2027_rules tests.test_operator_vision tests.test_universal_aim_and_rune
 node --test tests/test_cross_ui.mjs
+# 安装 Node Playwright 与 Chrome 后，在临时房间验证完整界面
+python -m tools.check_live_ui
 ```
 
 | 排查范围 | 回归入口 |

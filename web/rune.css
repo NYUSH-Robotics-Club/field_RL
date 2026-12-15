@@ -1,12 +1,16 @@
 #views #runeBtn{color:var(--accent);gap:6px;border-left:1px solid var(--line)}
-#runeBtn kbd{font-size:10px;height:17px;min-width:16px;padding:0 3px;margin:0}
+#runeBtn kbd,#visionBtn kbd{font-size:10px;height:17px;min-width:16px;padding:0 3px;margin:0}
 #views #runeBtn[aria-pressed=true]{background:#23555f;color:#d5fdff}
+#views #visionBtn[aria-pressed=true]{background:#154838;color:#97ffd3}
 #surface:has(#runePanel:not([hidden])) #teamUI{visibility:hidden}
 #runePanel{position:absolute;top:78px;left:var(--gap);width:clamp(204px,min(31vw,46vh),382px);border:1px solid #87d6e978;border-radius:7px;box-shadow:0 8px 30px #0006;overflow:hidden}
 #runeFeed{aspect-ratio:1.15;box-shadow:inset 0 0 18px #03112570}
 .runeCaption{display:flex;align-items:center;gap:10px;padding:10px 12px;font-size:12px;background:var(--panel)}
 #runeLights{color:var(--accent)}
 #runeClock{margin-left:auto;font:600 12px ui-monospace,monospace}
+@media(max-width:1380px){
+  #views:has(#visionBtn:not([hidden])){top:76px}
+}
 @media(max-width:1170px){
   #runeBtn kbd{display:none}
   #views:has(#runeBtn:not([hidden])) button{min-width:0;padding-inline:7px}
@@ -22,6 +26,10 @@
 @media(max-width:550px){
   #runePanel{top:119px}
   #surface:has(#runePanel:not([hidden])) #stop{left:calc(50% + 90px);max-width:calc(100% - 198px)}
+}
+@media(max-width:360px){
+  #visionBtn kbd{display:none}
+  #views:has(#visionBtn:not([hidden])) button{padding-inline:6px}
 }
 @media(max-width:630px),(max-height:490px){
   .runeCaption strong{display:none}

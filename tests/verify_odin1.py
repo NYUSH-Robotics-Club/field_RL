@@ -62,7 +62,7 @@ class OdinVerification(unittest.TestCase):
                             for u, v in ((0., 0.), (1.5, .3))]
 
                 @staticmethod
-                def build(field, bodies):
+                def build(field, bodies, *, mechanisms):
                     return mj.MjModel.from_xml_string(f"""
                         <mujoco>
                           <compiler angle="radian"/>
@@ -74,7 +74,7 @@ class OdinVerification(unittest.TestCase):
                               <geom type="box" pos="3.2 0 .28" size=".22 1.6 .025"/>
                             </body>
                             {bodies}
-                          </worldbody>
+                          </worldbody>{mechanisms}
                         </mujoco>""")
 
             w = World('ul3', terrain=Lab)

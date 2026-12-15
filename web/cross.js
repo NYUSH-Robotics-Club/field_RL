@@ -20,7 +20,7 @@ const faults = {configuration: '配置', feedback: '反馈超时', travel: '行�
 export function carLabel(cars, id) {
   const car = cars[id];
   if (!car) return '—';
-  const number = 1 + id % Math.ceil(cars.length / 2);
+  const number = car.referee?.number ?? (1 + id % Math.ceil(cars.length / 2));
   return (car.team ? '蓝' : '红') + String(number).padStart(2, '0');
 }
 
@@ -29,11 +29,19 @@ export function hitLabel(cars, hit) {
 }
 
 export function matchStatus(referee) {
+  if (referee?.ejected) return '红牌罚下';
+  if (referee?.offline) return '异常离线';
   if (referee?.dead) {
     const seconds = Math.ceil(referee.respawn_s * 10) / 10;
     return seconds > 0 ? `已阵亡 · ${seconds.toFixed(1)} 秒后复活` : '已阵亡';
   }
-  return referee?.locked ? (lockText[referee.lock_reason] || '锁定') : '';
+  const warnings = [];
+  if (referee?.power_cut_s > 0) warnings.push('底盘断电 '+referee.power_cut_s.toFixed(1)+'s');
+  if (referee?.weak) warnings.push('虚弱 · 返回补给区');
+  else if (referee?.locked) warnings.push(referee.lock_reason==='module' ? '缺少重装模块'
+    : (lockText[referee.lock_reason] || '锁定')+(referee.permanent_lock?'至局末':''));
+  if (referee?.invulnerable) warnings.push('无敌'+(referee.shield_s>0?' '+Math.ceil(referee.shield_s)+'s':''));
+  return warnings.join(' · ');
 }
 
 export function postureLabel(gimbal) {

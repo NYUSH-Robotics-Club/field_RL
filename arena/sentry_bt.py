@@ -23,12 +23,17 @@ class SentryBlackboard:
     nav_state: str
     pose: tuple[float, float, float]
     perception: dict | None = None
+    weak: bool = False
+    fixed_allowance: bool = False
+    limp_home: bool = False
 
     @classmethod
     def observe(cls, world, seat, now_s, nav_state, pose, perception=None):
         own = world.referee.snapshot(seat)
         center = next((z for z in world.league.zones if z['id'] == 'center'), None)
-        return cls(hp=own['hp'], max_hp=own['max'], ammo=own['ammo'], heat=own['heat'],
+        return cls(weak=own.get('weak', False), fixed_allowance=own.get('role') == 'sentry',
+                   limp_home=own.get('limp_home', False),
+                   hp=own['hp'], max_hp=own['max'], ammo=own['ammo'], heat=own['heat'],
                    in_supply_zone=own['in_supply_zone'], healing=own['healing'],
                    under_fire=own['under_fire'], match_active=not world.ended, now_s=now_s,
                    team=('red', 'blue')[world.teams[seat]], center_available=center is not None,
@@ -63,12 +68,14 @@ class Decision:
 class SentryBehaviorTree:
     """One retreat latch per navigation lease. Reconsider priority on every tick."""
 
-    def __init__(self):
+    def __init__(self, retreat=.40, resume=.90):
+        self.retreat = retreat
+        self.resume = resume
         self.retreating = False
         self.decision = Decision(None)
         self.root = ReactiveFallback('sentry',
             ReactiveSequence('stop',
-                Condition('inactive', lambda b: not b.match_active or b.hp <= 0),
+                Condition('inactive', lambda b: not b.match_active or (b.hp <= 0 and not b.limp_home)),
                 Action('brake', self._stop)),
             ReactiveSequence('retreat_heal',
                 Condition('needs_supply', self._needs_supply),
@@ -83,16 +90,16 @@ class SentryBehaviorTree:
             Action('patrol', self._patrol))
 
     def _needs_supply(self, board):
-        if board.hp_ratio <= .40 or board.ammo == 0:
+        if board.weak or board.hp_ratio <= self.retreat or (board.ammo == 0 and not board.fixed_allowance):
             self.retreating = True
-        elif board.hp_ratio >= .90:
+        elif board.hp_ratio >= self.resume:
             self.retreating = False
         return self.retreating
 
     @staticmethod
     def _needs_center(board):
-        return board.center_available and (
-            board.center_owner != board.team or any(t != board.team for t in board.center_active))
+        # Keep the same lease during capture, ownership and contention.
+        return board.center_available
 
     def _stop(self, board):
         self.retreating = False
@@ -104,11 +111,11 @@ class SentryBehaviorTree:
         return Status.RUNNING
 
     def _retreat(self, board):
-        self.decision = Decision('supply', spin_evade=board.under_fire)
+        self.decision = Decision('supply', spin_evade=board.hp > 0 and board.under_fire)
         return Status.RUNNING
 
     def _center(self, board):
-        self.decision = Decision('center')
+        self.decision = Decision('center', spin_evade=board.under_fire)
         return Status.RUNNING
 
     def _patrol(self, board):

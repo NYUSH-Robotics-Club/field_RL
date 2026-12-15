@@ -21,6 +21,8 @@ class SentryRoom(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.room = Room('ul3', folder.name, profile='sentry')
+        # In-process rooms have no worker loop to release the renderer at exit.
+        self.addCleanup(self.room.close_vision)
         self.room.load()
         self.host('_join')
         self.host('seat', i=0)
@@ -48,7 +50,9 @@ class SentryRoom(unittest.TestCase):
             self.assertIs(slot.driver, driver)
         cars = w.frame()['cars']
         self.assertGreater(math.dist(before[3]['p'], cars[3]['p']), .15)
-        self.assertGreater(math.dist(before[0]['q'], cars[0]['q']), .1)
+        # The host still drives Blue while Red clears its bay straight ahead.
+        self.assertGreater(math.dist(before[0]['p'][:2], cars[0]['p'][:2]), .35)
+        self.assertLess(math.dist(before[0]['q'], cars[0]['q']), .05)
         self.assertEqual(slot.status()['mode'], 'autonomous')
         self.host('seat', i=0)
         self.host('input')
@@ -177,6 +181,7 @@ class SentryRoom(unittest.TestCase):
                 self.assertIsNot(slot.tracker, tracker)
                 self.assertIsNot(slot.sensors, sensors)
                 self.assertIsNot(slot.engagement_policy, policy)
+                self.assertFalse(policy.status()['ready'])
                 self.assertEqual(slot.tracker.scans, 0)
                 self.host(**ON)
                 self.step(1)

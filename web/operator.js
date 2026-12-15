@@ -1,4 +1,5 @@
-import {sideOf,teamOf,displayTime,numberText,phase,result,metric,progress,padName} from './match.js';
+import {Matrix4,Vector3} from 'three';
+import {sideOf,teamOf,displayTime,numberText,phase,result,metric,progress,padName,roundStatus} from './match.js';
 import {fields} from './arena.js';
 import {vehicleName} from './vehicles.js';
 import {carLabel,hitLabel,matchStatus,powerReadings,postureLabel} from './cross.js';
@@ -146,12 +147,144 @@ function notification(s,old){
   return '';
 }
 
-export function mountOperator({onExit,arena}){
+// Transform only the measured camera points. The display camera is interpolated,
+// horizon-level and typically much wider than the offscreen RGB sensor.
+export function operatorProjector(camera,eye,width,height){
+  const view=new Matrix4().set(...eye,0,0,0,1).premultiply(camera.matrixWorldInverse);
+  const point=new Vector3();
+  return ([x,y,z])=>{
+    point.set(x,y,z).applyMatrix4(view);
+    if(point.z>=-camera.near)return null;
+    point.applyMatrix4(camera.projectionMatrix);
+    return [(1+point.x)*width/2,(1-point.y)*height/2];
+  };
+}
+
+function mountVision(ref,arena,send,set,hide){
+  const boxes=[...ref.overlay.querySelectorAll('.op-detection')];
+  let seat=null,driver=null,round=null,enabled=false,assist=false,frame=null;
+  function subscribe(value){
+    if(seat!==null&&enabled!==value)send('armorVision',{seat,enabled:value});
+    enabled=value;
+    if(!value){
+      frame=null;
+      ref.overlay.style.display='none';
+    }
+  }
+  function leave(){
+    subscribe(false);
+    seat=null;
+  }
+  ref.vision.onclick=()=>subscribe(!enabled);
+  ref.assist.onclick=()=>send('armorAssist',{enabled:!assist});
+  function key(code){
+    if(seat===null)return false;
+    if(code==='KeyN')ref.vision.click();
+    else if(code==='KeyJ'&&!ref.assist.hidden)ref.assist.click();
+    else return false;
+    return true;
+  }
+  function update(s,car,mine){
+    const replay=s.mode==='replay';
+    hide('visionBar',replay);
+    if(replay){leave();return}
+    if(seat!==car.i||driver!==mine||round!==s.roundId){
+      leave();
+      seat=car.i;driver=mine;round=s.roundId;
+      subscribe(true);
+    }
+    const hud=car.armorVision,meta=hud?.meta;
+    const blocked=car.referee?.video_blocked;
+    frame=enabled&&meta?.ready&&!blocked?hud:null;
+    assist=!!hud?.assist;
+    hide('assist',mine!==seat||!['sentry','cross'].includes(car.profile)||!car.drive?.gimbal);
+    for(const [button,on] of [[ref.vision,enabled],[ref.assist,assist]]){
+      button.setAttribute('aria-pressed',String(on));
+      set(button.dataset.ref+'State',on?'ON':'OFF');
+    }
+    hide('visionInfo',!enabled);
+    if(!enabled)return;
+    set('cameraName',meta?.camera_model??'Hikvision');
+    set('weights',meta?.failed?'模型不可用':meta?.weights_loaded?'权重已加载':'载入中…');
+    ref.weights.title=meta?.weights_name??'';
+    set('timing',meta?.ready?meta.fps+' FPS · '+meta.latency_ms+' ms':'');
+    const track=frame?.track;
+    set('detected',blocked?'图传中断':'检测 '+(frame?.detections.length??0));
+    set('range',track?.valid?track.distance_m.toFixed(2)+' m':'— m');
+    set('velocity',track?.valid?track.speed_mps.toFixed(2)+' m/s':'— m/s');
+  }
+  function place(node,xy){
+    node.style.display=xy?'':'none';
+    if(xy)node.setAttribute('transform',`translate(${xy[0]} ${xy[1]})`);
+  }
+  function draw(){
+    const eye=frame?.meta.eye;
+    ref.overlay.style.display=eye?'':'none';
+    if(!eye)return;
+    const w=ref.overlay.clientWidth,h=ref.overlay.clientHeight;
+    const project=operatorProjector(arena.camera,eye,w,h);
+    boxes.forEach((box,i)=>{
+      const d=frame.detections[i],center=d&&project(d.pos_cam);
+      place(box,center);
+      if(!center)return;
+      const [x,y,z]=d.pos_cam;
+      const dx=-z*Math.tan(d.half_w_rad),dy=-z*Math.tan(d.half_h_rad);
+      const a=project([x+dx,y+dy,z]),b=project([x+dx,y-dy,z]);
+      if(!a||!b){place(box,null);return}
+      const X=Math.max(Math.abs(a[0]-center[0]),Math.abs(b[0]-center[0]))+3;
+      const Y=Math.max(Math.abs(a[1]-center[1]),Math.abs(b[1]-center[1]))+3;
+      const corners=[];
+      for(const u of [-1,1])for(const v of [-1,1]){
+        const l=Math.min(X*.55,10),k=Math.min(Y*.72,8);
+        corners.push(`M${u*(X-l)} ${v*Y}H${u*X}V${v*(Y-k)}`);
+      }
+      box.querySelector('path').setAttribute('d',corners.join(''));
+      const label=box.querySelector('g');
+      label.setAttribute('transform',`translate(0 ${-Y-16})`);
+      label.querySelector('text').textContent=Math.round(100*d.confidence)+'% · '+d.distance_m.toFixed(2)+' m';
+    });
+    const t=frame.track;
+    const current=t.valid&&project(t.pos_cam),future=current&&project(t.pred_cam);
+    place(ref.kalman,current);
+    place(ref.prediction,future);
+    ref.vector.style.display=future?'':'none';
+    if(future)ref.vector.setAttribute('d',`M${current.join(' ')}L${future.join(' ')}`);
+  }
+  return {update,leave,key,draw};
+}
+
+export function mountOperator({onExit,arena,send}){
   const hud=document.createElement('div');
   hud.id='operatorHud';
   hud.hidden=true;
   hud.setAttribute('aria-label','操作手训练界面');
   hud.innerHTML=`
+    <svg class="op-vision-overlay" data-ref="overlay" aria-hidden="true" style="display:none">
+      ${Array.from({length:4},()=>`
+        <g class="op-detection">
+          <path/><g><rect x="-50" y="-10" width="100" height="20" rx="3"/>
+          <text y="4" text-anchor="middle"></text></g>
+        </g>`).join('')}
+      <path class="op-vector" data-ref="vector"/>
+      <g class="op-kalman" data-ref="kalman">
+        <path d="M-8 0H-2M2 0H8M0 -8V-2M0 2V8"/>
+        <circle r="1.3"/>
+      </g>
+      <g class="op-prediction" data-ref="prediction">
+        <path d="M0 -9L9 0 0 9 -9 0Z"/>
+        <text y="31" text-anchor="middle">+200 ms</text>
+      </g>
+    </svg>
+    <div class="op-vision-bar" data-ref="visionBar">
+      <div class="op-vision-info" data-ref="visionInfo">
+        <div><b data-ref="cameraName"></b><span data-ref="weights"></span><span data-ref="timing"></span></div>
+        <div><b data-ref="detected"></b><span>距离 <b data-ref="range"></b></span><span>目标速度 <b data-ref="velocity"></b></span></div>
+      </div>
+      <div class="op-vision-switches">
+        <button type="button" data-ref="vision" aria-keyshortcuts="N">视觉模型 <b data-ref="visionState"></b><kbd>N</kbd></button>
+        <button type="button" data-ref="assist" aria-keyshortcuts="J" title="切换本席视觉辅瞄 (J)" hidden>视觉辅瞄 <b data-ref="assistState"></b><kbd>J</kbd></button>
+      </div>
+    </div>
     <div class="op-strip">
       ${region(0,'red')}
       <div class="op-clock"><strong data-ref="time">--:--</strong><span data-ref="phase">准备中</span></div>
@@ -200,6 +333,7 @@ export function mountOperator({onExit,arena}){
     </div>
     <div class="op-identity">
       <div class="op-vitals" data-ref="vitals" hidden>
+        <div class="op-count" data-ref="round" hidden></div>
         <div class="op-warning" data-ref="warning" hidden></div>
         <div class="op-gauge"><span>血量</span><i><span data-ref="hpBar"></span></i><b data-ref="hp"></b></div>
         <div class="op-gauge" data-ref="heatGauge"><span>热量</span><i><span data-ref="heatBar"></span></i><b data-ref="heat"></b></div>
@@ -256,9 +390,13 @@ export function mountOperator({onExit,arena}){
   const hide=(key,value)=>{if(ref[key].hidden!==value)ref[key].hidden=value};
   const keys=[...ref.keys.children];
   const drawMap=localMap(ref.map);
+  const vision=mountVision(ref,arena,send,set,hide);
   ref.exit.onclick=()=>onExit();
   let old=null,until=0,zones='',seats='',lastHitAt=null,hitFlashUntil=0;
   function show(active){
+    if(!active)vision.leave();
+    const container=active?ref.visionBar:document.getElementById('surface');
+    container.append(document.getElementById('matchShop'));
     hud.hidden=!active;
     ref.event.hidden=true;until=0;old=null;lastHitAt=null;hitFlashUntil=0;
     ref.reticle.classList.remove('op-hit');
@@ -319,6 +457,7 @@ export function mountOperator({onExit,arena}){
     }
     set('ammo',`${r.ammo??'—'} / ${r.ammo_max??'—'}`);
     set('posture',postureLabel(car.drive?.gimbal));
+    hide('round',!r.role);set('round',roundStatus(r));
     const warning=matchStatus(r);
     hide('warning',!warning);set('warning',warning);
     for(const [i,key] of ['redHp','blueHp'].entries()){
@@ -327,7 +466,14 @@ export function mountOperator({onExit,arena}){
     }
     set('feed',(s.referee?.hits||[]).slice(-3).reverse().map(hit=>hitLabel(s.cars,hit)).join('\n'));
   }
-  function update(s,car,{mine,admin,held,online,fps,latency,controller,navLabel}){
+  function network(rtt,jitter,age,congested,stale){
+    const delay=Number.isFinite(rtt)?Math.round(rtt)+' ± '+Math.round(jitter)+' ms':'已连接';
+    const warning=age>150?'状态 '+Math.round(age)+' ms':congested?'发送拥堵':stale?'探测超时':'';
+    set('link',warning||delay);
+    ref.link.title='往返延迟 ± 抖动 · '+delay;
+    ref.dot.classList.toggle('op-offline',!!warning||rtt>200||jitter>40);
+  }
+  function update(s,car,{mine,admin,held,online,fps,controller,navLabel}){
     if(hud.hidden||!s?.ready||!car)return;
     const now=performance.now(), replay=s.mode==='replay',rec=s.mode==='record';
     const spectator=mine!==car.i, end=s.ended;
@@ -357,8 +503,6 @@ export function mountOperator({onExit,arena}){
       }
     }
     set('field',label);set('size',w+' × '+h+' m');
-    set('link',!online?'断开':Number.isFinite(latency)?Math.round(latency)+' ms':'已连接');
-    ref.dot.classList.toggle('op-offline',!online);
     set('fps',fps>0?Math.round(fps)+' FPS':'');
     set('rate',s.hz>0&&!s.paused&&!replay?Math.round(s.hz)+' Hz':'');
     hide('record',!rec);
@@ -368,9 +512,10 @@ export function mountOperator({onExit,arena}){
     hide('crossHelp',(car.profile??s.profile)!=='cross');
     hide('driveHelp',(car.profile??s.profile)==='cross');
     updateCrossHud(s,car,mine);
+    vision.update(s,car,mine);
     set('ctrl',replay?'回放':spectator?'观战':navLabel?'Odin1 地面导航':controller||'标准驾驶');
     const brake=held?.has('Space'),fast=held?.has('ShiftLeft')||held?.has('ShiftRight');
-    const chassis=replay?'回放':s.paused?'待命':spectator?'观战':brake?'制动':fast?'加速':'常规';
+    const chassis=replay?'回放':s.paused?'待命':spectator?'观战':brake?'制动':car.referee?.limp_home?'低速返航':fast?'加速':'常规';
     const limits=def?' · 上限 '+Number(def.max_linear_mps.toFixed(2))+' m/s　'+Number(def.max_angular_radps.toFixed(2))+' rad/s':'';
     set('chassis',navLabel||chassis+limits);
     set('speed',car.v.toFixed(2));set('turn',Math.abs(car.w)<.005?'0.00':car.w.toFixed(2));
@@ -403,5 +548,5 @@ export function mountOperator({onExit,arena}){
     drawMap(s,car,now);
     old=s;
   }
-  return {show,update};
+  return {show,update,network,key:vision.key,drawVision:vision.draw};
 }
