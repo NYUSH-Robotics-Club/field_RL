@@ -231,7 +231,9 @@ class Navigator:
             track = grid.motion.incoming(now, xy)
             if track is None:
                 return None
-            best = .68
+            # On entry a safe pocket near the edge beats waiting in the
+            # approach lane. Keep the separation floor independent of score.
+            best = .55 if max(map(abs, xy)) > 1.5 else .68
             for i in range(24):
                 a = i*math.pi/12
                 end = xy[0]+1.40*math.cos(a), xy[1]+1.40*math.sin(a)
@@ -244,7 +246,7 @@ class Navigator:
                                             xy[1]+min(dt, 1.40)*math.sin(a)))
                                  for dt in samples)
                 score = separation - .15*math.hypot(*end)
-                if score > best:
+                if separation >= .74 and score > best:
                     self.slide, best = end, score
         if self.slide is None:
             return None

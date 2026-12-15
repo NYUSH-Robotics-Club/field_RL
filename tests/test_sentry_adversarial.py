@@ -95,8 +95,10 @@ class AdversarialTests(unittest.TestCase):
             self.assertEqual(result[metric], 0, result)
 
     def test_corridor_blocker(self):
-        result = run(Trial('blocker', 25))
-        self.assertEqual(result['blue_entries'], [3], result)
-        self.assertGreater(result['presence'], 10., result)
-        for metric in ('stalls', 'violations', 'collisions'):
-            self.assertEqual(result[metric], 0, result)
+        for seed in (7, 19):
+            with self.subTest(seed=seed):
+                result = run(Trial('blocker', 25, seed))
+                self.assertEqual(result['blue_entries'], [3], result)
+                self.assertGreater(result['presence'], 10., result)
+                for metric in ('stalls', 'violations', 'collisions'):
+                    self.assertEqual(result[metric], 0, result)

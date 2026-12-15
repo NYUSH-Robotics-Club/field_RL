@@ -48,7 +48,9 @@ class SentryRoom(unittest.TestCase):
             self.assertIs(slot.driver, driver)
         cars = w.frame()['cars']
         self.assertGreater(math.dist(before[3]['p'], cars[3]['p']), .15)
-        self.assertGreater(math.dist(before[0]['q'], cars[0]['q']), .1)
+        # The host still drives Blue while Red clears its bay straight ahead.
+        self.assertGreater(math.dist(before[0]['p'][:2], cars[0]['p'][:2]), .35)
+        self.assertLess(math.dist(before[0]['q'], cars[0]['q']), .05)
         self.assertEqual(slot.status()['mode'], 'autonomous')
         self.host('seat', i=0)
         self.host('input')
