@@ -26,6 +26,7 @@ function sentryTelemetry(api){
   });
   function update(s){
     root.hidden=s?.profile!=='sentry';
+    if(root.hidden&&!panel.hidden)expand(false);
     if(root.hidden||panel.hidden)return;
     const car=s.cars[api.getFocus()],mass=s.chassis?.mass_kg;
     const text=Number.isFinite(mass)?'整车 '+mass.toFixed(2)+' kg':'';
@@ -231,7 +232,7 @@ export function mountVehicles(api,program,panel){
   function tick(){
     const s=api.getState();
     telemetry.update(s);
-    if(s.profile==='sentry'&&ui.open)ui.close();
+    if(s?.profile==='sentry'&&ui.open)ui.close();
     if(!pending)return;
     if(!s||s.loading||api.getSeat()!==seat||performance.now()>pending.deadline){error('未收到当前席位的确认，请重新检查。');return}
     if((s.vehicleRev?.[seat]||0)===pending.old)return;

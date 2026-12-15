@@ -35,7 +35,8 @@ export function updateTeamUI(s,car,view,mine){
   field('CTRL',120,300,760,s.mode==='replay'?'REPLAY':navigating?'ODIN1':mine===car.i?'KEYBOARD':'WATCH',green);
   field('CHASSIS',120,300,670,s.paused?'PAUSE':s.vehicles?.[car.i]?'CUSTOM':s.profile==='sentry'?'SENTRY':s.profile==='heavy'?'HEAVY':'OMNI',green);
   field('POWER',900,1080,625,Math.round(100*p)+'% SIM',color);
-  field('ESTOP',900,1080,580,'N/A',white);
+  if(s.profile==='sentry')field('GYRO Z',900,1080,580,car.w.toFixed(2)+' rad/s',white);
+  else field('ESTOP',900,1080,580,'N/A',white);
   ctx.strokeStyle=green;ctx.lineWidth=2;ctx.strokeRect(900,1080-550,440,40);
   ctx.fillStyle=color;ctx.fillRect(900,1080-530-9,440*p,18);
   ctx.restore();
