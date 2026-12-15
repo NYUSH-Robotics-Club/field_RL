@@ -102,4 +102,17 @@ class DisplayNetworkTest(unittest.IsolatedAsyncioTestCase):
                 await expect(lambda s: s['field'] == 'ul1' and not s['loading'])
                 status = await (await client.get('/api/status')).json()
                 self.assertIsNone(status['powerRune'])
+
+                # The same client can switch between the two field-specific features.
+                await ws.send_json(dict(type='field', field='ul3'))
+                ul = await expect(lambda s: s['field'] == 'ul3' and not s['loading'])
+                self.assertIsNone(ul['powerRune'])
+                self.assertFalse(ul['navigation']['enabled'])
+                await ws.send_json(dict(type='seat', i=0))
+                await ws.send_json(dict(type='navigation', seat=0, enabled=True, mode='patrol'))
+                await expect(lambda s: s.get('navigation', {}).get('enabled'))
+                await ws.send_json(dict(type='field', field='uc'))
+                uc = await expect(lambda s: s['field'] == 'uc' and not s['loading'])
+                self.assertNotIn('navigation', uc)
+                self.assertEqual(uc['powerRune'], rune_display('uc', 'sample', uc['t']))
                 await ws.close()
