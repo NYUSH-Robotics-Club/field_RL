@@ -1,8 +1,34 @@
-# RM Sim 2027 · 第一代版本
+# RM Sim 2027 · V1.1
 
-**NYUSH Robotics Club · 过洞步兵 · Gen 1**　应用版本 0.5.0。这个仓库包含 [MuJoCo 服务端](server.py)、[物理与比赛逻辑](arena/)、[WebGL 客户端](web/)、[Mac 双客户端](deploy/mac-pair/)、[车架及控制库](local-models/)、[场地](fields/)和[自动化测试](tests/)。
+**NYUSH Robotics Club** · [快速开始](#快速开始) · [部署和回滚](deploy/README.md) · [队员连接指南](deploy/client/README.md) · [第一代历史版本](docs/generation-1.md)
 
-![过洞步兵与轮端遥测](docs/screenshots/gen1.png)
+## V1.1 版本说明
+
+Git 标签 `v1.1`，应用版本 `1.1.0`。在仓库根目录执行 `sh start.sh --field ul3 --profile mixed --open` 即可进入混编训练室。仿真运行在 MuJoCo 中，浏览器负责交互和绘制，不连接实车。
+
+- **三车型混编**　每队依次为哨兵、过洞步兵、重载样车。可以按席位替换车型，红蓝双方可独立编排。录像按完整阵容区分，继续支持读取 0.5.0 录像。
+- **哨兵与导航**　加入哨兵 CAD、底盘、云台和发射机构仿真。UL3 红方 01 支持行为树决策与补给区恢复。Odin1 导航从空图开始，只读本车观测。裁判和视线判定独立于导航。
+- **过洞步兵与视觉**　修复伸缩姿态边界和连续切换问题。UC 场地支持过洞步兵模拟相机与大能量机关交互，标准和重载样车可打开观察窗。
+- **部署**　提供 Ubuntu 用户服务、Mac 本地服务和远程浏览器连接指南。服务配置和录像保存在版本目录外。
+
+![UL3 混编阵容](docs/screenshots/sentry/ul3-mixed-fleet.png)
+
+## 项目文件分类导航表
+
+| 模块 | 入口与职责 | 延伸阅读 |
+|---|---|---|
+| 核心仿真与物理引擎 | [世界步进](arena/world.py)、[地形](arena/terrain.py)、[比赛计分](arena/league.py)、[房间与录像](arena/session.py)、[HTTP 与 WebSocket](server.py) | [比赛规则](docs/rules.md) |
+| 哨兵底盘、云台、发射机构与自主决策 | [sentry.py](arena/sentry.py)、[sentry_gimbal.py](arena/sentry_gimbal.py)、[bt_engine.py](arena/bt_engine.py)、[sentry_bt.py](arena/sentry_bt.py)、[sentry_engage.py](arena/sentry_engage.py) | [自主决策](docs/sentry-autonomous-decision.md) · [验收报告](docs/SENTRY_REPORT.md) |
+| Odin1 激光雷达与零作弊导航 | [lidar.py](arena/lidar.py)、[arena/nav_*.py](arena/) 负责观测、定位、建图与房间接入，[navigation.py](arena/navigation.py) 负责导航 | [传感器边界与路线测试](docs/odin1-sentry-nav.md) |
+| 过洞步兵控制与裁判系统 | [cross.py](arena/cross.py)、[cross_motion.py](arena/cross_motion.py)、[cross_gimbal.py](arena/cross_gimbal.py)、[cross_shooter.py](arena/cross_shooter.py)、[cross_referee.py](arena/cross_referee.py)、[cross_native.py](arena/cross_native.py) | [底盘运动](docs/cross-motion.md) |
+| 相机视觉与能量机关 | [cross_vision.py](arena/cross_vision.py)、[rune.py](arena/rune.py)、[rune.js](web/rune.js)、[rune-view.js](web/rune-view.js) | [UC 能量机关](docs/uc-rune.md) · [相机](docs/camera.md) |
+| Web 前端、3D 渲染、混编阵容与操作手 HUD | [web/](web/) 中的 [arena.js](web/arena.js)、[vehicles.js](web/vehicles.js)、[app.js](web/app.js)、[operator.js](web/operator.js) | [桌面指南](docs/desktop.md) |
+| 服务器与客户端部署配置 | [deploy/server/](deploy/server/) 提供 systemd 服务与发布脚本，[deploy/client/](deploy/client/) 提供 macOS 启动器与 launchd 模板 | [部署和回滚](deploy/README.md) |
+| 工程文档与自动化测试 | [docs/](docs/) 存放设计和验收记录，[tests/](tests/) 包含 Python、Node.js 及浏览器回归 | [复测](#复测) |
+
+三个专题分支均从同一版本创建，保留完整运行环境。切换到 `infantry`（哨兵与导航）、`vision`（视觉）或 `cross_tunnel`（过洞步兵）后，先读根目录的 `BRANCH_README.md`。
+
+**新克隆的资源**　[local-models/](local-models/) 按白名单跟踪 CrossTunnel 运行资源、原生库以及哨兵的 `sentry.glb`、`sentry-model.json`、`sentry-budget.json` 和 `sentry-upper-geometry.json`。UL3 混编无需自行导出 CAD。UC 首次使用会从 GitHub 下载约 34 MiB 的参考几何并校验，缓存、原始 STEP、录像及测试输出留在本地。离线前可按[部署指南](deploy/README.md)预取。
 
 ## 快速开始
 
@@ -90,7 +116,17 @@
 
 ## 复测
 
-在联想的 `~/rm-sim` 下以 `.venv-Linux/bin/python` 运行下列模块，Mac 替换为 `.venv-Darwin/bin/python`。
+在仓库根目录运行。首次执行 UC 测试前请预取参考几何，否则依赖它的用例会跳过。
+
+```sh
+export UV_PROJECT_ENVIRONMENT=".venv-$(uname -s)"
+uv sync --locked --python 3.12
+. "$UV_PROJECT_ENVIRONMENT/bin/activate"
+python -B -m unittest tests/test_mixed_fleet.py tests/test_odin1_zero_cheat.py
+python -B -c 'from tools.scene import reference; reference()'
+```
+
+下表按 Linux 路径列出，Mac 替换为 `.venv-Darwin/bin/python`。
 
 | 目的 | 命令 |
 |---|---|

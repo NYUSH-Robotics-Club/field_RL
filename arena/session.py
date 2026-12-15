@@ -17,7 +17,8 @@ from .nav_packet import SEAT as NAV_SEAT
 from .nav_session import NavigationSlot
 
 LOG = logging.getLogger('room')
-VERSION = "0.5.0"
+VERSION = "1.1.0"
+CONTROL_ZONE_VERSIONS = (VERSION, "0.5.0", "0.4.0")
 FRAME_PERIOD = 1 / 60
 
 
@@ -135,7 +136,7 @@ class Room:
                         and rec.get('relief',False) == self.world.relief
                         and rec.get('free',False) == self.free
                         and rec.get('practiceBall',False) == bool(self.world.ball)
-                        and rec['frames'] and rec.get('version') in (VERSION,'0.4.0','0.3.0','0.2.0')):
+                        and rec['frames'] and rec.get('version') in (*CONTROL_ZONE_VERSIONS, '0.3.0', '0.2.0')):
                     self.archive = rec
             except (OSError,KeyError,ValueError,TypeError):
                 LOG.warning("Ignoring invalid local replay")
@@ -470,7 +471,7 @@ class Room:
         if self.cursor is not None:
             pos = max(0, bisect_right(self.timestamps, self.cursor)-1)
             frame = self.archive["frames"][pos]
-            legacy = self.archive['version'] not in (VERSION,'0.4.0')
+            legacy = self.archive['version'] not in CONTROL_ZONE_VERSIONS
             if legacy:
                 # Keep the archived file intact. Its practice circles and scores
                 # do not correspond to the 2027 control regions.

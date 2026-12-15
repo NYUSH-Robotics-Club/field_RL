@@ -1,0 +1,4 @@
+[Service]
+WorkingDirectory=%h/.local/share/rm-sim/releases/@RELEASE@
+ExecStart=
+ExecStart=%h/.local/share/rm-sim/releases/@RELEASE@/.venv-Linux/bin/python -B server.py --field ul3 --profile mixed --recordings %h/.local/share/rm-sim/recordings $RM_SESSION_OPTIONS

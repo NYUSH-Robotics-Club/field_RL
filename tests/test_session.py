@@ -104,6 +104,20 @@ class RoomTest(unittest.TestCase):
         r.command('first',dict(type='timing',timing='free'),425.)
         self.assertTrue(r.archive['free'])
 
+    def test_previous_release_keeps_control_zones(self):
+        r = self.r
+        r.start_record()
+        r.advance(.1, 10)
+        r.finish_record()
+        previous = dict(r.archive, version="0.5.0")
+        r.file().write_text(json.dumps(previous))
+        r.restore_archive()
+        r.replay(True)
+        r.publish()
+        state = json.loads(r.packet)
+        self.assertFalse(state["legacy"])
+        self.assertEqual(state["scores"], previous["frames"][0]["scores"])
+
     def test_replay_returns_live(self):
         r = self.r
         r.start_record()

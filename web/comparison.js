@@ -48,7 +48,7 @@ export function comparePanel(api,url,save){
       const res=await fetch(url('/api/replay'),{cache:'no-store'});
       if(!res.ok)throw Error('未能读取当前录像。');
       const dataFile=await res.json();
-      if(!['0.4.0','0.5.0'].includes(dataFile.version)||dataFile.free)throw Error('请使用本版正赛计时录像对照控制度。');
+      if(!['0.4.0','0.5.0','1.1.0'].includes(dataFile.version)||dataFile.free)throw Error('请使用本版正赛计时录像对照控制度。');
       const frames=rows(dataFile,s.field);
       if(ticket!==token)return;
       const data=audit(frames,events);

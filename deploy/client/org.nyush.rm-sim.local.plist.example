@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>org.nyush.rm-sim.local</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>OPENBLAS_NUM_THREADS</key><string>1</string>
+        <key>PYTHONNOUSERSITE</key><string>1</string>
+        <key>PYTHONUNBUFFERED</key><string>1</string>
+    </dict>
+    <key>ProgramArguments</key>
+    <array>
+        <string>@VENV@/bin/python</string>
+        <string>-B</string>
+        <string>server.py</string>
+        <string>--profile</string><string>mixed</string>
+        <string>--field</string><string>ul3</string>
+        <string>--port</string><string>8765</string>
+        <string>--recordings</string><string>@BASE@/recordings</string>
+    </array>
+    <key>RunAtLoad</key><true/>
+    <key>StandardErrorPath</key><string>@BASE@/logs/local-error.log</string>
+    <key>StandardOutPath</key><string>@BASE@/logs/local.log</string>
+    <key>WorkingDirectory</key><string>@REPO@</string>
+</dict>
+</plist>
