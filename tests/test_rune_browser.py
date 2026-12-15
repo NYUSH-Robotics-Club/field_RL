@@ -22,15 +22,18 @@ MESH_CHECK = """async name => {
   display(0);
   const initial=rotor.quaternion.clone();
   const panels=rotor.children.filter(o=>o.isGroup).flatMap(face=>face.children);
-  const checkLights=levels=>{
+  // Check both faces against the three material states used by mountRune.
+  const checkLights=(levels)=>{
     if(panels.length!==10 || panels.some((p,i)=>p.material.color.r!==levels[i%5]))
-      throw Error('unexpected panel illumination');
+      throw Error(name+': unexpected panel illumination '+panels.map(p=>p.material.color.r));
   };
   checkLights([.85,.055,.85,.055,.055]);
   update({t:0,powerRune:{panels:[true,true,true,true,true]}});
   checkLights([.85,.85,.85,.85,.85]);
   update({t:0,powerRune:{interactive:true,activeIndex:2,panels:[true,false,false,true,false]}});
   checkLights([.85,.055,1.35,.85,.055]);
+  update({t:0,powerRune:{interactive:true,activeIndex:1,panels:[true,false,false,false,false]}});
+  checkLights([.85,1.35,.055,.055,.055]);
   display(.5);
   if(initial.equals(rotor.quaternion))throw Error('rotor did not move');
   display(0);

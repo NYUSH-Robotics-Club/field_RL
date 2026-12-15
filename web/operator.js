@@ -282,7 +282,7 @@ export function mountOperator({onExit,arena,send}){
       </div>
       <div class="op-vision-switches">
         <button type="button" data-ref="vision" aria-keyshortcuts="N">视觉模型 <b data-ref="visionState"></b><kbd>N</kbd></button>
-        <button type="button" data-ref="assist" aria-keyshortcuts="J" title="仅切换辅瞄状态，当前未接入控制逻辑" hidden>视觉辅瞄 <b data-ref="assistState"></b><kbd>J</kbd></button>
+        <button type="button" data-ref="assist" aria-keyshortcuts="J" title="切换本席视觉辅瞄 (J)" hidden>视觉辅瞄 <b data-ref="assistState"></b><kbd>J</kbd></button>
       </div>
     </div>
     <div class="op-strip">

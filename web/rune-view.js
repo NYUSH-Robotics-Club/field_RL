@@ -38,8 +38,7 @@ export function mountRuneView(arena,camera,options={}){
     if(button.hidden!==unavailable)button.hidden=unavailable;
     if(visionBtn){
       const car=state?.cars?.[focus];
-      // Only fitted UC seats receive a boolean from the live room. It also
-      // acknowledges the Sentry switch when there is no tracker telemetry.
+      // Only fitted UC seats receive a boolean from the live room.
       const canVision=state?.field==='uc'&&state.powerRune?.interactive&&
         state.mode!=='replay'&&typeof car?.runeVision==='boolean';
       if(visionBtn.hidden!==!canVision)visionBtn.hidden=!canVision;
@@ -48,7 +47,7 @@ export function mountRuneView(arena,camera,options={}){
       visionOn=Boolean(canVision&&car.runeVision);
       visionBtn.setAttribute('aria-pressed',visionOn?'true':'false');
       visionBtn.classList.toggle('selected',visionOn);
-      visionBtn.title=visionBtn.disabled?'仅驾驶员可切换':vis?'切换能量机关视觉 (U)':'仅切换视觉状态，当前未接入跟踪控制 (U)';
+      visionBtn.title=visionBtn.disabled?'仅驾驶员可切换':'切换能量机关视觉 (U)';
       let label='视觉打符';
       if(visionOn&&vis?.enabled){
         label='视觉:'+(vis.state==='ready'?'锁定':vis.state==='converging'?'跟踪':'搜寻');
