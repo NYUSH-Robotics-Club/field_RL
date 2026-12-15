@@ -268,7 +268,8 @@ def keep_awake():
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--port', type=int, default=8765)
-    cli.add_argument('--profile', choices=PROFILES, default='cross' if 'cross' in PROFILES else 'sample')
+    initial = next(key for key in ('sentry', 'cross', 'sample') if key in PROFILES)
+    cli.add_argument('--profile', choices=PROFILES, default=initial)
     cli.add_argument('--field', choices=FIELDS, default="ul3")
     group = cli.add_mutually_exclusive_group()
     group.add_argument('--peer', type=ipaddress.IPv4Address, help='Allow just one additional private LAN address')

@@ -103,3 +103,63 @@ class SentryNavigation(unittest.TestCase):
                     break
         self.assertEqual(nav.arrivals, len(patrol), nav.status())
         self.assertFalse(any(warning.number for warning in d.warning))
+
+    def test_cad_mount_native_scan_and_driver_override(self):
+        room = self.room()
+        w = room.world
+        nav = self.enable(room, 'hold')
+        self.assertEqual(nav.goal, (0., 0.))
+        self.assertIsInstance(nav.car, sentry.SentryCart)
+        self.assertAlmostEqual(nav.grid.radius, .3607023)
+        sensor = nav.scanner
+        mount = w.default['odin1']
+        self.assertTrue(sensor.live)
+        self.assertEqual((sensor.profile['id'], sensor.width, sensor.height, sensor.profile['hz']),
+                         ('odin1', 240, 180, 15))
+        np.testing.assert_allclose(sensor.offset, mount['mount_m'])
+        direction = np.empty(3)
+        mj.mju_rotVecQuat(direction, np.array([1., 0., 0.]), sensor.mount_q)
+        np.testing.assert_allclose(direction, mount['forward'], atol=1e-9)
+        room.advance(.1, 50)
+        room.publish()
+        state = json.loads(room.packet)['navigation']
+        self.assertEqual((state['mode'], state['state']), ('hold', 'driving'))
+        self.assertGreater(state['returns'], 0)
+        self.assertGreater(state['occupied'], 0)
+        self.assertEqual(nav.next_scan, 67)
+        room.command('driver', dict(type='input', l=1.), .11)
+        self.assertIsNone(room.navigation.driver)
+        room.advance(.12, 100)
+        self.assertGreater(nav.car.vy, .4)
+        room.command('driver', dict(type='input'), .3)
+        self.enable(room, 'center')
+        room.command('driver', dict(type='input', brake=True), .31)
+        self.assertIsNone(room.navigation.driver)
+        room.advance(.4, 200)
+        self.enable(room, 'patrol')
+        room.advance(1., 1)
+        self.assertIsNone(room.navigation.driver)
+        self.assertFalse(available(World('ul1', profile='sentry')))
+
+    def test_excluded_regions_and_supply_cell_clearance(self):
+        w = World('ul3', profile='sentry')
+        nav = Navigator(w, 'center')
+        grid = nav.grid
+        # A return on the next vehicle can be 5 cells across and 1 down.
+        # One cell closer is blocked, even at the height of the fixed load.
+        hit = dict(width=1, height=1, origin=[-4.77, 2.59, .38],
+                   world_xyz=[[-5.3, 2.5, .52]])
+        grid.update([hit], 0.)
+        self.assertTrue(grid.free((-4.77, 2.59)))
+        self.assertFalse(grid.free((-4.9, 2.6)))
+        grid.update([], 1.)
+        self.assertTrue(grid.free((-4.9, 2.6)))
+        self.assertNotEqual(nav.control(), STOP)
+        for sign in (1, -1):
+            for y in (.8, 3.46):
+                for x in (-3.85, -2.5, -1.15):
+                    point = (sign*x, sign*y)
+                    self.assertFalse(grid.plan(grid.supply, point))
+                    w.data.qpos[:2] = point
+                    self.assertEqual(nav.control(), STOP)
+                    self.assertEqual(nav.state, 'unsafe')
