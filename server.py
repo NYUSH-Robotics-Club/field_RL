@@ -27,7 +27,7 @@ from arena.feeds import Feeds
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger("rm-sim")
-ALLOWED = {"profile", "input", "seat", "field", "pause", "reset", "record", "replay", "seek", "timing", "practiceBall", "vehicle", "relief", "targetMode", "revive", "heatMode", "ping"}
+ALLOWED = {"profile", "input", "seat", "field", "pause", "reset", "record", "replay", "seek", "timing", "practiceBall", "navigation", "vehicle", "relief", "targetMode", "revive", "heatMode", "ping"}
 
 
 def application(room, key="", open_url=None, peer=None):
@@ -149,7 +149,7 @@ def application(room, key="", open_url=None, peer=None):
                 raise web.HTTPNotFound()
             path = ROOT / name
         else:
-            if name not in ('index.html','match.js','app.js','arena.js','style.css','team-ui.js','operator.js','operator.css','cockpit.css','vehicles.js',
+            if name not in ('index.html','match.js','navigation.js','app.js','arena.js','style.css','team-ui.js','operator.js','operator.css','cockpit.css','vehicles.js',
                           'lab.js','lab.css','cross.js','cross.css','cabin.js','comparison.js','drive-worker.js','camera.js','vendor/aruco/aruco.js','vendor/aruco/LICENSE.txt',
                           'team.wasm','comfort.wasm',
                           'vendor/three.module.js','vendor/three.core.js',

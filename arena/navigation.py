@@ -1,0 +1,178 @@
+"""Unarmed UL3 sample only. All motion goes through the existing wheel drive."""
+import math
+
+import mujoco as mj
+import numpy as np
+
+from .cart import Cart
+from .lidar import Scanner
+from .nav_grid import GroundMap
+from .world import PERIOD, STOP
+
+
+SEAT = 0
+MODES = ('patrol', 'hold', 'supply')
+SCAN_TICKS = 50
+FOLLOW_TICKS = 10
+ARRIVAL = .09
+
+
+def available(world):
+    return (world is not None and world.field == 'ul3' and world.profile == 'sample'
+            and isinstance(world.carts[SEAT], Cart) and str(SEAT) not in world.vehicles)
+
+
+def footprint(world, car):
+    """Circumscribe all chassis collision proxies, including the wheel bodies."""
+    m, d = world.model, world.data
+    radius = .33
+    for i in np.flatnonzero(m.body_rootid[m.geom_bodyid] == car.body_id):
+        if not (m.geom_contype[i] or m.geom_conaffinity[i]):
+            continue
+        offset = d.geom_xpos[i] - d.xpos[car.body_id]
+        if m.geom_type[i] == mj.mjtGeom.mjGEOM_SPHERE:
+            extent = math.hypot(*offset[:2]) + m.geom_size[i, 0]
+        else:
+            center, half = m.geom_aabb[i].reshape(2, 3)
+            rot = d.geom_xmat[i].reshape(3, 3)
+            corners = np.array(np.meshgrid(*zip(-half, half))).reshape(3, -1).T
+            points = offset + (corners + center) @ rot.T
+            extent = np.linalg.norm(points[:, :2], axis=1).max()
+        radius = max(radius, float(extent))
+    return radius
+
+
+class Navigator:
+    """One instance per owner activation. Call control before every physics step."""
+
+    def __init__(self, world, mode):
+        if not available(world) or mode not in MODES or world.ended:
+            raise ValueError('仅 UL3 标准样车红方 01 支持地面导航，请检查模式和本局状态')
+        self.world = world
+        self.car = world.carts[SEAT]
+        self.mode = mode
+        self.grid = GroundMap(world, footprint(world, self.car))
+        self.clearances = [(c.qpos_adr, self.grid.radius + footprint(world, c) + .04)
+                           for c in world.carts[1:]]
+        self.routes = {'patrol': ((-4.75, .65), (-4.75, -2.2), (-2., -2.2)),
+                       'hold': (self.grid.center,), 'supply': (self.grid.supply,)}
+        self.index = self.arrivals = 0
+        self.path = []
+        self.state = 'planning'
+        self.move = STOP
+        self.last_tick = world.tick - 1
+        self.round = world.league
+        self.next_scan = self.next_plan = self.next_follow = world.tick
+        # Three simulated Odin1 views cover lateral and reverse holonomic travel.
+        self.scanners = [Scanner(world, live=True, mount_m=(0, 0, .24), rpy_deg=(0, 0, yaw),
+                                 width=36, height=15, noise=False) for yaw in (0, 120, -120)]
+        self.returns = 0
+
+    @property
+    def goal(self):
+        return self.routes[self.mode][self.index]
+
+    def status(self):
+        return dict(seat=SEAT, enabled=True, mode=self.mode, state=self.state, goal=self.goal,
+                    waypoint=self.index, arrivals=self.arrivals, remaining=len(self.path),
+                    returns=self.returns, occupied=int(np.count_nonzero(self.grid.expires)))
+
+    def _stop(self, reason):
+        self.state = reason
+        self.move = STOP
+        self.path = []
+        return STOP
+
+    def _safe(self, pos, vel):
+        # Use fresh qpos/qvel on every 2 ms step, independently of A* and
+        # scan cadence. The ground guard cannot be cleared by range readings.
+        speed = math.hypot(*vel)
+        if (not math.isfinite(speed) or speed > .65 or not .10 <= pos[2] <= .21
+                or not all(map(math.isfinite, pos)) or not self.grid.free(pos, static=True)):
+            return False
+        if speed > .01:
+            projected = (pos[0] + .24 * vel[0], pos[1] + .24 * vel[1])
+            if not self.grid.free(projected, static=True):
+                return False
+        return True
+
+    def control(self):
+        world, car = self.world, self.car
+        tick = world.tick
+        if (self.state == 'stopped' or tick < self.last_tick or self.round is not world.league or world.ended
+                or world.carts[SEAT] is not car or not available(world)):
+            return self._stop('stopped')
+        self.last_tick = tick
+        pos = world.data.qpos[car.qpos_adr:car.qpos_adr + 3]
+        vel = world.data.qvel[car.qvel_adr:car.qvel_adr + 2]
+        if not self._safe(pos, vel):
+            return self._stop('unsafe')
+        xy = tuple(pos[:2])
+        if tick >= self.next_scan:
+            scans = [s.scan(SEAT) for s in self.scanners]
+            self.returns = sum(s['count'] for s in scans)
+            self.grid.update(scans, tick * PERIOD)
+            self.next_scan = tick + SCAN_TICKS
+            if not self.returns:
+                return self._stop('no_scan')
+        if not self.returns:
+            return STOP
+        # A close-contact veto covers sparse beams and the minimum range.
+        # No object identities or motion histories enter the map or route.
+        for adr, clearance in self.clearances:
+            if math.dist(xy, world.data.qpos[adr:adr+2]) < clearance:
+                return self._stop('blocked')
+        if tick >= self.next_follow:
+            self.next_follow = tick + FOLLOW_TICKS
+            self.move = self._follow(xy, tick)
+        # Recheck the proposed direction even between controller updates, e.g.
+        # after a displacement with little residual velocity.
+        if self.move != STOP:
+            r = world.data.xmat[car.body_id]
+            f, l = self.move[:2]
+            ahead = xy[0] + .12 * (r[0]*f + r[1]*l), xy[1] + .12 * (r[3]*f + r[4]*l)
+            if not self.grid.free(ahead, static=True):
+                return self._stop('unsafe')
+        return self.move
+
+    def _follow(self, xy, tick):
+        grid = self.grid
+        if not grid.free(xy):
+            return self._stop('blocked')
+        distance = math.dist(xy, self.goal)
+        if distance <= ARRIVAL or (self.state == 'holding' and distance < .14):
+            if self.state != 'holding':
+                self.arrivals += 1
+            if self.mode != 'patrol':
+                return self._stop('holding')
+            self.index = (self.index + 1) % len(self.routes[self.mode])
+            self.next_plan = tick
+            return self._stop('planning')
+
+        # Replan on a newly obstructed path. Limit retries for an occupied goal.
+        if self.path and any(not grid.free(p) for p in self.path):
+            self.path = []
+            self.next_plan = tick
+        if not self.path:
+            if tick < self.next_plan:
+                return self._stop('blocked')
+            self.path = grid.plan(xy, self.goal)
+            self.next_plan = tick + 150
+            if not self.path:
+                return self._stop('blocked')
+        while len(self.path) > 1 and math.dist(xy, self.path[0]) < .15:
+            self.path.pop(0)
+        # Only shorten a corner if the whole segment is free after inflation.
+        for waypoint in reversed(self.path[:6]):
+            gap = math.dist(xy, waypoint)
+            if 0 < gap <= .55 and grid.segment(xy, waypoint):
+                break
+        else:
+            return self._stop('blocked')
+        rotation = self.world.data.xmat[self.car.body_id].reshape(3, 3)
+        dx, dy = (waypoint[0] - xy[0]) / gap, (waypoint[1] - xy[1]) / gap
+        scale = min(.92, distance * 3., gap * 4.)
+        self.state = 'driving'
+        return (float(scale * (dx * rotation[0, 0] + dy * rotation[1, 0])),
+                float(scale * (dx * rotation[0, 1] + dy * rotation[1, 1])),
+                0., False, False)

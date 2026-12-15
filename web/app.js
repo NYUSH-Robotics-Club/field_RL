@@ -3,6 +3,7 @@ import {Arena,fields,teams} from './arena.js';
 import {updateCross} from './cross.js';
 import {updateTeamUI} from './team-ui.js';
 import {mountLab,startControlLoop} from './lab.js';
+import {mountNavigation} from './navigation.js';
 import {mountOperator} from './operator.js';
 import {cameraProfiles} from './camera.js';
 let lab,opHud,operating=false,lastCamera=0,latency=null,rateFPS=0,activePing=null;
@@ -65,9 +66,11 @@ function press(code,down){
   if(down&&(active()||waitingSeat>=0))held.add(code);else held.delete(code);
   keyPaint();control();
 }
+const navigation=mountNavigation(send,()=>menus());
 startControlLoop(control);
-window.addEventListener('blur',release);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
+function loseFocus(){navigation.stop();release()}
+window.addEventListener('blur',loseFocus);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)loseFocus()});
 window.addEventListener('pagehide',()=>{release();if(socket){socket.onclose=null;socket.close()}});
 window.addEventListener('pageshow',e=>{if(e.persisted)connect()});
 function menus(id){
@@ -190,6 +193,9 @@ $('fullscreen').onclick=async()=>{
   catch{toast('浏览器暂不支持全屏')}
 };
 window.addEventListener('keydown',e=>{
+  if(e.code==='Space'&&state?.navigation?.enabled&&mine===state.navigation.seat&&blocked()){
+    e.preventDefault();navigation.stop();return;
+  }
   if(e.code==='Escape'){if(operating)cockpit(false);menus();return}
   if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest?.('input,select,textarea')||document.querySelector('dialog[open]'))return;
   if(axes.includes(e.code)&&!blocked()){
@@ -303,7 +309,8 @@ function hud(s){
   $('carTag').style.setProperty('--team',teams[car.team]);
   set('speed',car.v.toFixed(2));set('yaw',car.w.toFixed(2));
   const power=Math.round(car.power*100);set('pct',power+'%');$('power').style.width=power+'%';
-  set('carMode',replay?'录像':mine<0?'观战':s.paused?'待命':held.has('Space')?'制动':held.has('ShiftLeft')||held.has('ShiftRight')?'加速':'驾驶中');
+  const navLabel=navigation.update(s,mine);
+  set('carMode',navLabel||(replay?'录像':mine<0?'观战':s.paused?'待命':held.has('Space')?'制动':held.has('ShiftLeft')||held.has('ShiftRight')?'加速':'驾驶中'));
   $('stop').hidden=!s.paused;set('stop',replay&&s.replayTime>=s.replayDuration?'回放结束':end&&!replay?result(s)+' · 等待房主重置':'已暂停');
   $('pauseBtn').disabled=!admin||end&&!replay;$('resetBtn').disabled=!admin;
   $('record').disabled=!admin||replay||end;$('replay').disabled=!admin||(!s.hasReplay&&!replay)||rec;

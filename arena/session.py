@@ -11,6 +11,8 @@ import time
 from .world import World, PERIOD, FIELDS, STOP
 from .league import duration
 from .cart import parse_vehicle
+from .navigation import SEAT as NAV_SEAT, available as has_navigation
+from .nav_session import NavigationSlot
 from .cross import ROOM_PROFILES as PROFILES
 
 LOG = logging.getLogger('room')
@@ -39,6 +41,7 @@ class Room:
         self.serial = 0
         self.loading = first
         self.members = {}
+        self.navigation = NavigationSlot()
         self.controls = {}
         self.step_deltas = {}
         self.paused = False
@@ -69,6 +72,7 @@ class Room:
         return self.folder / (self.world.field + '-' + self.profile + extra + '-latest.json')
 
     def load(self):
+        self.navigation.cancel()
         requested = self.pending
         self.pending = None
         self.loading = requested
@@ -155,6 +159,7 @@ class Room:
         elif self.cursor is not None:
             self.cursor = None
             self.paused = self.original_pause
+        self.navigation.cancel()
         self.controls.clear()
         self.step_deltas.clear()
 
@@ -164,6 +169,7 @@ class Room:
             self.members[uid] = -1
             return
         if op == "_quit":
+            self.navigation.cancel(uid)
             self.members.pop(uid, None)
             self.vehicle_edits.pop(uid, None)
             self.controls.pop(uid, None)
@@ -174,12 +180,15 @@ class Room:
             return
         if uid not in self.members or not self.world:
             return
+        if op == 'navigation':
+            return self.navigation.command(self, uid, msg, when)
         if op == 'seat':
             i = msg.get('i')
             if type(i) is not int or i < -1 or i >= len(self.world.carts):
                 raise ValueError('无效驾驶席')
             if i >= 0 and i in self.members.values() and i != self.members[uid]:
                 raise ValueError('该驾驶席已有人')
+            self.navigation.cancel(uid)
             self.members[uid] = i
             self.controls.pop(uid, None)
             self.step_deltas.pop(uid, None)
@@ -200,6 +209,7 @@ class Room:
             self.controls.pop(uid, None)
             self.step_deltas.pop(uid, None)
             self.world.set_vehicle(i, cfg)
+            self.navigation.cancel(uid)
             self.serial += 1
             self.vehicle_rev[i] = self.serial
             self.restore_archive()
@@ -220,6 +230,7 @@ class Room:
                                             msg.get('feed') is True, msg.get('fire') is True,
                                             scalar(msg.get('yaw',0)), scalar(msg.get('pitch',0)),
                                             posture), frame)
+                self.navigation.input(uid, when, self.controls[uid][1])
                 if ys or ps:
                     py, pp = self.step_deltas.get(uid, (0., 0.))
                     self.step_deltas[uid] = (max(-0.5, min(0.5, py + ys)), max(-0.5, min(0.5, pp + ps)))
@@ -296,8 +307,11 @@ class Room:
             self.cursor = scalar(msg.get('t'), 0, self.timestamps[-1])
         else:
             raise ValueError("请求当前不可用")
+        if self.pending or op == 'pause':
+            self.navigation.cancel()
 
     def advance(self, now, steps):
+        self.navigation.check(self, now)
         if self.paused or not self.members or not self.world:
             return
         if self.cursor is not None:
@@ -323,6 +337,8 @@ class Room:
                         moves[seat] = values
         for _ in range(steps):
             if not self.world.ended:
+                if self.navigation.driver:
+                    moves[NAV_SEAT] = self.navigation.driver.control()
                 self.world.step(moves)
                 if self.recording and self.world.tick % 16 == 0:
                     self.frames.append(self.world.frame())
@@ -331,6 +347,7 @@ class Room:
                         self.finish_record()
                         self.notices.put('已保存 7 分钟录像，自由训练继续')
             if self.world.ended:
+                self.navigation.cancel()
                 self.paused = True
                 self.finish_record()
                 self.controls.clear()
@@ -365,6 +382,8 @@ class Room:
                        replayTime=round(self.cursor or 0.,3), hasReplay=self.archive is not None,
                        replayDuration=self.timestamps[-1] if self.cursor is not None else 0.,
                        cars=[dict(c, driver=drivers.get(c['i'])) for c in frame['cars']])
+        if has_navigation(self.world):
+            payload['navigation'] = self.navigation.status()
         self.packet = json.dumps(payload, ensure_ascii=False, separators=(',',':'), allow_nan=False)
 
     def run(self):
@@ -393,6 +412,7 @@ class Room:
                     try:
                         self.advance(now, steps)
                     except RuntimeError as e:
+                        self.navigation.cancel()
                         self.fault = str(e)
                         self.paused = True
                         self.errors.put((None, self.fault))
@@ -412,4 +432,5 @@ class Room:
                 if delay > 0:
                     self.stop.wait(delay)
         finally:
+            self.navigation.cancel()
             self.finish_record()
