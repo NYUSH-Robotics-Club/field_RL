@@ -1,0 +1,94 @@
+........................................................................................................................................................................................
+flat/clearance-stall 40.47s XY RMS/max/final (m) 0.00406/0.01376/0.00705 yaw max 0.250° footprint margin 0.656m plans 49 matches 606
+.  10s continuous footprint hold, reverse ticks 1000
+  closest crossing 0.814m
+
+relief/late-4750-6250-1.0 40.64s XY RMS/max/final (m) 0.00136/0.00510/0.00088 yaw max 0.151° footprint margin 0.419m plans 48 matches 609
+  10s continuous footprint hold, reverse ticks 1000
+  closest crossing 0.814m
+
+relief/late-4750-6450-1.0 40.07s XY RMS/max/final (m) 0.00134/0.00471/0.00065 yaw max 0.151° footprint margin 0.420m plans 46 matches 601
+  10s continuous footprint hold, reverse ticks 510
+  closest crossing 0.867m
+
+relief/late-4750-6450-0.95 38.17s XY RMS/max/final (m) 0.00133/0.00492/0.00127 yaw max 0.151° footprint margin 0.419m plans 46 matches 572
+.  closest crossing 0.914m
+
+relief/late-4205-5705-1.0 28.37s XY RMS/max/final (m) 0.00132/0.00419/0.00043 yaw max 0.149° footprint margin 0.419m plans 34 matches 425
+  closest crossing 0.868m
+
+relief/late-4205-5705-0.95 29.98s XY RMS/max/final (m) 0.00133/0.00431/0.00015 yaw max 0.152° footprint margin 0.419m plans 36 matches 449
+  closest crossing 0.886m
+
+relief/late-4205-5705-0.9 30.17s XY RMS/max/final (m) 0.00130/0.00419/0.00004 yaw max 0.149° footprint margin 0.419m plans 35 matches 452
+.  closest crossing 0.907m
+
+flat/late-4500-6200-0.9 29.22s XY RMS/max/final (m) 0.00132/0.00405/0.00055 yaw max 0.152° footprint margin 0.420m plans 34 matches 438
+.  closest crossing 0.815m
+
+relief/late-4850-6550-0.95 36.48s XY RMS/max/final (m) 0.00152/0.00560/0.00169 yaw max 0.151° footprint margin 0.418m plans 46 matches 547
+  closest crossing 0.744m
+
+relief/late-5200-6900-1.0 33.12s XY RMS/max/final (m) 0.00152/0.00456/0.00068 yaw max 0.257° footprint margin 0.420m plans 35 matches 496
+  closest crossing 0.692m
+
+flat/late-5500-7200-1.0 34.07s XY RMS/max/final (m) 0.00153/0.00489/0.00077 yaw max 0.232° footprint margin 0.420m plans 36 matches 511
+.
+relief/stationary-flank 24.21s XY RMS/max/final (m) 0.00147/0.00425/0.00142 yaw max 0.151° footprint margin 0.245m plans 30 matches 363
+.  closest crossing 0.962m
+
+flat/late-4000-5700-0.9 27.81s XY RMS/max/final (m) 0.00123/0.00350/0.00031 yaw max 0.099° footprint margin 0.420m plans 32 matches 417
+  closest crossing 0.728m
+
+flat/late-4000-5700-0.6 30.18s XY RMS/max/final (m) 0.00122/0.00338/0.00062 yaw max 0.152° footprint margin 0.420m plans 39 matches 452
+  closest crossing 0.845m
+
+flat/late-4000-5700-0.32 27.72s XY RMS/max/final (m) 0.00123/0.00333/0.00035 yaw max 0.112° footprint margin 0.350m plans 34 matches 415
+.  closest crossing 0.955m
+
+relief/late-4000-5700-0.9 28.34s XY RMS/max/final (m) 0.00133/0.00463/0.00039 yaw max 0.170° footprint margin 0.419m plans 34 matches 425
+  closest crossing 0.730m
+
+relief/late-4000-5700-0.6 43.00s XY RMS/max/final (m) 0.00161/0.00594/0.00020 yaw max 0.229° footprint margin 0.419m plans 63 matches 644
+  closest crossing 0.853m
+
+relief/late-4000-5700-0.32 27.90s XY RMS/max/final (m) 0.00122/0.00319/0.00032 yaw max 0.116° footprint margin 0.350m plans 34 matches 418
+.
+flat/origin 42.13s XY RMS/max/final (m) 0.00132/0.00416/0.00165 yaw max 0.086° footprint margin 0.314m plans 32 matches 631
+
+relief/origin 41.94s XY RMS/max/final (m) 0.00162/0.00468/0.00240 yaw max 0.092° footprint margin 0.314m plans 31 matches 629
+.
+flat/direct-patrol 33.17s XY RMS/max/final (m) 0.00131/0.00334/0.00081 yaw max 0.121° footprint margin 0.417m plans 45 matches 497
+.
+flat/takeover-7250 35.05s XY RMS/max/final (m) 0.00138/0.00531/0.00137 yaw max 0.192° footprint margin 0.419m plans 20 matches 492
+
+flat/takeover-7125 34.50s XY RMS/max/final (m) 0.00102/0.00525/0.00075 yaw max 0.198° footprint margin 0.419m plans 20 matches 517
+
+flat/takeover-1930 34.18s XY RMS/max/final (m) 0.00202/0.00795/0.00053 yaw max 0.176° footprint margin 0.419m plans 106 matches 512
+.
+relief/auto/patrol/supply 68.36s XY RMS/max/final (m) 0.00157/0.00556/0.00165 yaw max 0.169° footprint margin 0.413m plans 79 matches 1025
+.
+flat/clear 26.61s XY RMS/max/final (m) 0.00111/0.00298/0.00064 yaw max 0.086° footprint margin 0.417m plans 27 matches 399
+  stopped within 10cm at 22.61s
+
+flat/parked 35.14s XY RMS/max/final (m) 0.00126/0.00446/0.00065 yaw max 0.133° footprint margin 0.420m plans 35 matches 527
+  stopped within 10cm at 31.14s, blocker min 0.736m
+
+flat/moving 30.72s XY RMS/max/final (m) 0.00124/0.00414/0.00089 yaw max 0.096° footprint margin 0.277m plans 33 matches 460
+.  stopped within 10cm at 29.23s, blocker min 1.010m
+
+relief/clear 26.39s XY RMS/max/final (m) 0.00134/0.00322/0.00137 yaw max 0.092° footprint margin 0.418m plans 27 matches 395
+  stopped within 10cm at 22.40s
+
+relief/parked 35.13s XY RMS/max/final (m) 0.00115/0.00444/0.00044 yaw max 0.115° footprint margin 0.419m plans 35 matches 526
+  stopped within 10cm at 31.13s, blocker min 0.736m
+
+relief/moving 26.89s XY RMS/max/final (m) 0.00146/0.00558/0.00120 yaw max 0.190° footprint margin 0.339m plans 32 matches 403
+.  stopped within 10cm at 25.40s, blocker min 1.032m
+
+flat/temporary 27.12s XY RMS/max/final (m) 0.00299/0.01553/0.00152 yaw max 0.168° footprint margin 0.407m plans 40 matches 406
+........................................................................................................................
+----------------------------------------------------------------------
+Ran 318 tests in 1075.326s
+
+OK
