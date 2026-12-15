@@ -31,35 +31,88 @@ ALLOWED = {"lineup", "vision", "armorVision", "armorAssist", "profile", "input",
            "vehicle", "relief", "targetMode", "revive", "heatMode", "exchange", "performance", "ping"}
 
 
-def application(room, key="", open_url=None, peer=None):
+def allowed_host(value):
+    """Validate one exact Host header, including any non-default port."""
+    if not re.fullmatch(r'[a-zA-Z0-9.-]{1,253}(?::[0-9]{1,5})?', value):
+        raise ValueError('Expected host[:port]')
+    url = urlsplit('//' + value)
+    if not all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', part)
+               for part in url.hostname.split('.')) or url.port == 0:
+        raise ValueError('Invalid host')
+    return url.hostname + (f':{url.port}' if url.port else '')
+
+
+def https_origin(value):
+    """Return a single canonical HTTPS origin. No userinfo, paths or wildcards."""
+    if not value.startswith('https://'):
+        raise ValueError('Expected https://host[:port]')
+    host = allowed_host(value.removeprefix('https://').removesuffix('/'))
+    return 'https://' + host.removesuffix(':443')
+
+
+def read_key(path):
+    key = path.read_text(encoding='ascii').strip()
+    if not re.fullmatch(r'[A-Za-z0-9_-]{27,128}', key):
+        raise ValueError('Invalid LAN key file')
+    return key
+
+
+def application(room, key="", open_url=None, peer=None, public_origin=None, allow_hosts=()):
     """Build an app without exposing user data, source or host files."""
+    if (public_origin or allow_hosts) and (not key or peer is not None):
+        raise ValueError('Named hosts require keyed mode')
+    allow_hosts = {allowed_host(value) for value in allow_hosts}
+    if public_origin:
+        public_origin = https_origin(public_origin)
     clients = {}
     feeds = Feeds(room)
     engine = threading.Thread(target=room.run, daemon=True, name="physics")
 
+    def denied(reason, status=403):
+        return web.json_response(dict(ok=False, reason=reason), status=status,
+                                 headers={'Cache-Control': 'no-store'})
+
     @web.middleware
     async def check(request, handler):
         if peer is not None and request.remote not in ("127.0.0.1", "::1", str(peer)):
-            raise web.HTTPForbidden()
-        # The default server is loopback-only. Reject arbitrary hostnames and
-        # cross-site WebSockets; an optional room key is needed in LAN mode.
-        try:
-            hostname = request.url.host
-            if hostname != "localhost":
-                addr = ipaddress.ip_address(hostname)
-                if not key and not addr.is_loopback and not (peer and addr.is_private):
-                    raise web.HTTPForbidden()
-        except (ValueError, TypeError):
-            raise web.HTTPForbidden()
-        origin = request.headers.get("Origin")
-        if origin and urlsplit(origin).netloc.lower() != request.host.lower():
-            raise web.HTTPForbidden()
-        if (request.path in ('/ws', '/render') or request.path.startswith(('/api/','/local-models/'))) and key and not secrets.compare_digest(
-                request.query.get('key','').encode(), key.encode()):
-            raise web.HTTPForbidden(text="Room key required")
+            if request.path == '/':
+                return web.Response(status=403, text='连接未获授权：此房间仅允许指定 IP，请联系房主。')
+            return denied('peer_restricted')
+        # Never infer the external authority or client IP from forwarded headers.
+        hosts = request.headers.getall('Host', [])
+        if len(hosts) != 1:
+            return denied('invalid_host')
+        host = hosts[0].lower()
+        named = public_origin and 'https://' + host == public_origin
+        if not named and host not in allow_hosts:
+            try:
+                if not re.fullmatch(r'(?:localhost|[0-9.]+|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?', host):
+                    return denied('invalid_host')
+                url = urlsplit('http://' + host)
+                if url.port == 0:
+                    return denied('invalid_host')
+                if url.hostname != 'localhost':
+                    addr = ipaddress.ip_address(url.hostname)
+                    if not key and not addr.is_loopback and not (peer and addr.is_private):
+                        return denied('invalid_host')
+            except ValueError:
+                return denied('invalid_host')
+        origins = request.headers.getall('Origin', [])
+        expected = public_origin if named else request.scheme + '://' + host
+        if origins and (len(origins) != 1 or origins[0].lower() != expected):
+            return denied('invalid_origin')
+        if (named or host in allow_hosts) and request.path in ('/ws', '/render') and not origins:
+            return denied('invalid_origin')
+        protected = request.path in ('/ws', '/render') or request.path.startswith(('/api/', '/local-models/'))
+        if key and protected:
+            supplied = request.query.get('key', '')
+            if not supplied:
+                return denied('missing_key')
+            if not secrets.compare_digest(supplied.encode(), key.encode()):
+                return denied('invalid_key')
         response = await handler(request)
         if not response.prepared:
-            response.headers.setdefault('Cache-Control', 'no-cache')
+            response.headers.setdefault('Cache-Control', 'no-store' if protected else 'no-cache')
             response.headers['X-Content-Type-Options'] = 'nosniff'
             response.headers['Referrer-Policy'] = 'no-referrer'
             response.headers['X-Frame-Options'] = 'DENY'
@@ -71,9 +124,15 @@ def application(room, key="", open_url=None, peer=None):
         ws, _ = clients[uid]
         await ws.send_json(dict(type='hello', id=uid, version=VERSION, admin=next(iter(clients)) == uid))
 
+    async def auth(request):
+        if len(clients) >= 32:
+            return denied('room_full', 503)
+        return web.json_response(dict(ok=True, access='keyed' if key else 'peer' if peer else 'local',
+                                      publicOrigin=public_origin))
+
     async def ws_connect(request):
         if len(clients) >= 32:
-            raise web.HTTPServiceUnavailable(text="Room full")
+            return denied('room_full', 503)
         ws = web.WebSocketResponse(max_msg_size=2048, heartbeat=10, compress=True)
         await ws.prepare(request)
         uid = secrets.token_hex(5)
@@ -84,7 +143,7 @@ def application(room, key="", open_url=None, peer=None):
         stream = None
         try:
             await hello(uid)
-            stream = asyncio.create_task(send_states(ws, updates))
+            stream = asyncio.create_task(send_states(uid, ws, updates))
             start, commands, inputs = time.monotonic(), 0, 0
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
@@ -123,13 +182,13 @@ def application(room, key="", open_url=None, peer=None):
             was_host = uid == next(iter(clients), None)
             clients.pop(uid, None)
             room.queue.put_nowait((uid,dict(type='_quit'),time.monotonic()))
-            if stream:
-                stream.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await stream
             if clients and was_host:
                 with contextlib.suppress(ConnectionError, RuntimeError):
                     await hello(next(iter(clients)))
+            if stream:
+                # aiohttp shields in-flight compression. Let the bounded send
+                # finish so a closing transport cannot orphan its exception.
+                await stream
         return ws
 
     async def status(request):
@@ -193,13 +252,15 @@ def application(room, key="", open_url=None, peer=None):
             return False
         return True
 
-    async def send_states(ws, updates):
+    async def send_states(uid, ws, updates):
         # A slow reader skips stale snapshots without stalling other seats.
         last = None
-        while not ws.closed:
-            while updates:
+        while uid in clients and not ws.closed:
+            for _ in range(min(8, len(updates))):
                 if not await send(ws, updates.popleft()):
                     return
+            if uid not in clients:
+                return
             packet = room.packet
             if packet is not last:
                 if not await send(ws, packet):
@@ -249,6 +310,7 @@ def application(room, key="", open_url=None, peer=None):
     app.router.add_get('/api/camera-profile', feeds.camera_profile)
     app.router.add_get('/render', feeds.render)
     app.router.add_get('/ws', ws_connect)
+    app.router.add_get('/api/auth', auth)
     app.router.add_get('/api/status', status)
     app.router.add_get('/api/replay', replay)
     app.router.add_get('/{name:.*}', file)
@@ -289,22 +351,31 @@ def main():
     group.add_argument('--peer', type=ipaddress.IPv4Address, help='Allow just one additional private LAN address')
     group.add_argument('--lan', action='store_true', help="Enable room on local network with a temporary join key")
     group.add_argument('--lan-key-file', type=Path, help="Serve on LAN using a private URL-safe key file")
+    cli.add_argument('--public-origin', type=https_origin, help='Exact keyed HTTPS proxy origin')
+    cli.add_argument('--allow-host', type=allowed_host, action='append', default=[],
+                     help='Additional exact LAN host[:port] in keyed mode (repeatable)')
+    cli.add_argument('--loopback-only', action='store_true', help='Bind a keyed proxy backend locally')
     cli.add_argument('--open',action='store_true', help="Open local client")
     cli.add_argument('--recordings',type=Path,default=ROOT/'recordings')
     args = cli.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
     key = secrets.token_urlsafe(20) if args.lan else ''
     if args.lan_key_file:
-        key = args.lan_key_file.read_text(encoding='ascii').strip()
-        if not re.fullmatch(r'[A-Za-z0-9_-]{27,128}', key):
-            cli.error('Invalid LAN key file')
+        try:
+            key = read_key(args.lan_key_file)
+        except (ValueError, OSError):
+            cli.error('Invalid or unreadable LAN key file')
+    if (args.public_origin or args.allow_host or args.loopback_only) and not key:
+        cli.error('--public-origin, --allow-host and --loopback-only require --lan or --lan-key-file')
     suffix = '/#key=' + key if key else '/'
     if args.peer and not args.peer.is_private:
         cli.error('Expected a private peer address')
-    host = '0.0.0.0' if (key or args.peer) else "127.0.0.1"
+    host = '0.0.0.0' if (key or args.peer) and not args.loopback_only else "127.0.0.1"
     url = f'http://127.0.0.1:{args.port}'+suffix
     print('RM SIM', VERSION, url.split('#')[0] if args.lan_key_file else url, flush=True)
-    if args.lan:
+    if args.lan and args.public_origin:
+        print('HTTPS', args.public_origin + suffix, flush=True)
+    if args.lan and not args.loopback_only:
         try:
             addresses = socket.gethostbyname_ex(socket.gethostname())[2]
         except OSError:
@@ -313,7 +384,8 @@ def main():
             print(f'LAN  http://{a}:{args.port}'+suffix, flush=True)
     room = Room(args.field, args.recordings, profile=args.profile)
     with keep_awake():
-        web.run_app(application(room,key,url if args.open else None,args.peer),host=host,
+        web.run_app(application(room, key, url if args.open else None, args.peer,
+                                args.public_origin, args.allow_host), host=host,
                     port=args.port,access_log=None, print=None, shutdown_timeout=2)
 
 

@@ -148,6 +148,27 @@ test('a late GLB cannot replace a newer field or leak resources',async t=>{
   assert.equal(arena.sentry,null);
 });
 
+test('remote poses absorb bursts, hold at the newest sample and reset with the round',async t=>{
+  let now=1000;
+  t.mock.method(performance,'now',()=>now);
+  const {arena,state,draw}=await scene(t);
+  const remote=arena.cars[1];
+  let last=1;
+  for(const gap of [16,16,32,1,2,30,15,16,16]){
+    now+=gap;state.t+=.016;
+    state.cars[1].p[0]=1+state.t;
+    arena.update(state);draw();
+    assert.ok(remote.position.x>=last&&remote.position.x<=1+state.t);
+    if(gap===2)assert.ok(remote.position.x<1+state.t-.016);
+    last=remote.position.x;
+  }
+  now+=130;draw();
+  near(remote.position.x,1+state.t);
+  state.roundId=2;state.cars[1].p[0]=1;state.t+=.016;
+  arena.update(state);draw();
+  near(remote.position.x,1);
+});
+
 test('measured travel, offset steering and spin interpolate on the chassis clock',async t=>{
   let now=1000;
   t.mock.method(performance,'now',()=>now);
@@ -355,7 +376,10 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   await page.keyboard.press('Escape');
   assert.ok(inputs.some(msg=>msg.f===1&&msg.frame==='chassis'));
   assert.ok(inputs.some(msg=>msg.brake&&msg.frame==='turret'));
-  for(const {f,l,r,boost,brake,frame,...rest} of inputs){
+  let previous=0;
+  for(const {f,l,r,boost,brake,frame,inSeq,...rest} of inputs){
+    assert.ok(Number.isSafeInteger(inSeq)&&inSeq>previous);
+    previous=inSeq;
     assert.ok([f,l,r].every(Number.isFinite));
     assert.equal(typeof boost,'boolean');
     assert.equal(typeof brake,'boolean');
