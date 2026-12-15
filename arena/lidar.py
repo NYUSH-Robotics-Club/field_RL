@@ -1,8 +1,8 @@
-"""Read-only, CPU-based terrain scans. No network or device I/O.
+"""Read-only, CPU-based terrain and optional sample-world scans. No device I/O.
 
 +X forward, +Y left, +Z up. Quaternions are wxyz. See docs/lidar.md.
 """
-from copy import deepcopy
+from copy import copy, deepcopy
 from functools import lru_cache
 import json
 import math
@@ -28,23 +28,29 @@ def _vector(value, length):
     return a
 
 
-@lru_cache(maxsize=len(_IDS))
-def _profile(key):
-    if key not in _IDS:
-        raise ValueError('Unknown lidar profile')
-    p = json.loads((_DIR / f'{key}.json').read_text(encoding='utf8'))
-    if not (0 < p['hfov'] <= 360 and 0 < p['vfov'] <= 180
+def _validate(p):
+    if not (all(type(p[k]) in (int, float) and math.isfinite(p[k])
+                for k in ('hfov', 'vfov', 'bottom_deg', 'min_m', 'max_m'))
+            and 0 < p['hfov'] <= 360 and 0 < p['vfov'] <= 180
             and -90 <= p['bottom_deg'] <= 90-p['vfov']
             and 0 < p['min_m'] < p['max_m'] <= 100
             and 0 <= p['sigma_m'] <= 1 and 0 < p['hz'] <= 100):
-        raise ValueError(f'Invalid range, field of view or rate in {key}')
+        raise ValueError('Invalid range, field of view or rate')
     _vector(p['mount_m'], 3)
     _vector(p['rpy_deg'], 3)
     for grid in ([p['width'], p['height']], p['native_grid']):
         if grid is not None and (len(grid) != 2 or
                 not all(type(v) is int and 0 < v <= 512 for v in grid)
                 or math.prod(grid) > 43200):
-            raise ValueError(f'Invalid grid in {key}')
+            raise ValueError('Invalid grid')
+
+
+@lru_cache(maxsize=len(_IDS))
+def _profile(key):
+    if key not in _IDS:
+        raise ValueError('Unknown lidar profile')
+    p = json.loads((_DIR / f'{key}.json').read_text(encoding='utf8'))
+    _validate(p)
     return dict(p, id=key, rays=p['width']*p['height'])
 
 
@@ -97,14 +103,30 @@ class Scanner:
     """Owns its own MjData. Pass a field name for snapshot scans or a local World."""
 
     def __init__(self, world, profile_id='odin1', *, native=False, noise=True,
-                 mount_m=None, rpy_deg=None, ray_table=None, accelerated=False):
+                 mount_m=None, rpy_deg=None, ray_table=None, accelerated=False,
+                 live=False, hfov=None, vfov=None, bottom_deg=None,
+                 min_m=None, max_m=None, width=None, height=None):
         self.world = None if isinstance(world, str) else world
         self.field = world if self.world is None else world.field
-        self.seats = len(terrain.spawns(self.field))
+        self.live = live
+        if live and (accelerated or self.world is None or self.field != 'ul3'
+                     or world.profile != 'sample'):
+            raise ValueError('Live scans require a local UL3 sample world and MuJoCo')
+        self.seats = len(world.carts) if live else len(terrain.spawns(self.field))
         self.profile = p = deepcopy(_profile(profile_id))
         if native and not p['native_grid']:
             raise ValueError('No native rectangular grid for this profile')
-        self.width, self.height = p['native_grid'] if native else (p['width'], p['height'])
+        if native and (width is not None or height is not None):
+            raise ValueError('Choose native or custom density')
+        if native:
+            p['width'], p['height'] = p['native_grid']
+        for key, value in dict(hfov=hfov, vfov=vfov, bottom_deg=bottom_deg,
+                               min_m=min_m, max_m=max_m, width=width, height=height).items():
+            if value is not None:
+                p[key] = value
+        _validate(p)
+        self.width, self.height = p['width'], p['height']
+        p['rays'] = self.width * self.height
         self.sigma = p['sigma_m'] if noise else 0.
         self.offset = _vector(p['mount_m'] if mount_m is None else mount_m, 3).copy()
         angles = _vector(p['rpy_deg'] if rpy_deg is None else rpy_deg, 3)
@@ -113,7 +135,15 @@ class Scanner:
         self.directions = (_directions(p, self.width, self.height) if ray_table is None else
                            _calibrated(ray_table, self.width, self.height))
         self.accelerated = accelerated
-        if not accelerated:
+        if live:
+            # bodyexclude alone leaves the rotating wheel bodies in the beam.
+            # Use private groups to mask the entire free-joint subtree.
+            self.model = copy(world.model)
+            self.data = mj.MjData(self.model)
+            self._roots = self.model.body_rootid[self.model.geom_bodyid]
+            self._groups = np.zeros(mj.mjNGROUP, dtype=np.uint8)
+            self._groups[0] = 1
+        elif not accelerated:
             self.model = _static_model(self.field)
             self.data = mj.MjData(self.model)
             mj.mj_forward(self.model, self.data)
@@ -123,18 +153,25 @@ class Scanner:
         if type(seat) is not int or not 0 <= seat < self.seats:
             raise ValueError('Invalid lidar seat')
 
-    def scan(self, seat, *, organized=False):
-        """Read a local World at rest between physics steps."""
+    def scan(self, seat, *, organized=False, for_mapping=False):
+        """Read a local World. Mapping uses live NumPy points without JSON packing."""
         self._check(seat)
         if self.world is None:
             raise ValueError('Use scan_pose for detached snapshots')
+        if for_mapping and (not self.live or organized):
+            raise ValueError('Mapping requires a live unorganized scan')
         a = self.world.carts[seat].qpos_adr
         pose = self.world.data.qpos[a:a+7].copy()
-        return self.scan_pose(seat, self.world.tick*PERIOD, pose[:3], pose[3:], organized=organized)
+        return self._scan(seat, self.world.tick*PERIOD, pose[:3], pose[3:], organized, False, for_mapping)
 
     def scan_pose(self, seat, t, p, q, *, organized=False, binary=False):
         """Return JSON-ready first returns from static geometry, given one vehicle pose."""
+        if self.live:
+            raise ValueError('Live scans need a complete world. Use scan(seat)')
         self._check(seat)
+        return self._scan(seat, t, p, q, organized, binary)
+
+    def _scan(self, seat, t, p, q, organized, binary, for_mapping=False):
         if not math.isfinite(t) or t < 0:
             raise ValueError('Expected simulation seconds')
         q = _vector(q, 4)
@@ -156,7 +193,13 @@ class Scanner:
         else:
             ids, dist = np.empty(n, np.int32), np.empty(n)
             with self._lock:
-                mj.mj_multiRay(self.model, self.data, origin, vec, None, True, -1,
+                groups = None
+                if self.live:
+                    groups = self._groups
+                    self.model.geom_group[:] = self._roots == self.world.carts[seat].body_id
+                    self.data.qpos[:] = self.world.data.qpos
+                    mj.mj_fwdPosition(self.model, self.data)
+                mj.mj_multiRay(self.model, self.data, origin, vec, groups, True, -1,
                                ids, dist, None, n, far)
             valid = (ids >= 0) & (dist >= near) & (dist <= far)
         frame = math.floor(t * spec['hz'] + 1e-9)
@@ -173,6 +216,14 @@ class Scanner:
                 raise ValueError('uint16 radial range exceeded')
             result.update(hfov=spec['hfov'], vfov=spec['vfov'], bottom_deg=spec['bottom_deg'])
             return result, np.rint(1000*np.where(valid, dist, 0)).astype('<u2').tobytes()
+        if self.live:
+            indices = np.flatnonzero(valid)
+            points = origin + vec.reshape(-1, 3)[indices] * dist[indices, None]
+            if for_mapping:
+                return dict(result, ray_index=indices, world_xyz=points)
+            # Aligned compact arrays, without object identities or associations.
+            result.update(ray_index=indices.tolist(), range_m=dist[indices].tolist(),
+                          world_xyz=points.tolist())
         xyz = self.directions[valid] * dist[valid, None]
         result['xyz'] = xyz.round(5).ravel().tolist()
         if organized:
