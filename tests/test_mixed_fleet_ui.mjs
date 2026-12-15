@@ -87,6 +87,15 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
   await tag('红方 01 · 哨兵');
   await page.waitForFunction(()=>document.querySelector('#seatLabel').textContent==='红方 01');
   assert.deepEqual(await models(),preset);
+  assert.deepEqual(state.cars.map(c=>c.referee.number),[7,3,1,7,3,1]);
+  assert.match(await q('#roundStatus').innerText(),/哨兵 7 · 200 金币 · 补给 25%\/s/);
+  for(const seat of [0,1,2,3,4,5]){
+    const response=await page.request.get(new URL('/api/camera-profile?seat='+seat,url).href);
+    assert.equal(response.status(),200);
+    const config=await response.json();
+    if(preset[seat]==='heavy')assert.equal(config,null);
+    else assert.equal(config.id,'hikvision');
+  }
   assert.deepEqual(assets.sort(),['/fields/ul3.glb','/local-models/cross.glb','/local-models/sentry.glb']);
   await page.mouse.move(950,480);
   await page.mouse.wheel(0,260);
@@ -108,16 +117,22 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
   await seat(1,'红方 02 · 过洞步兵');
   await press('m');await q('#crossPanel').waitFor();
   assert.equal(await q('#sentryPanel').isVisible(),false);
-  assert.match(await q('#crossPanel [data-metric=hp]').innerText(),/200 \/ 200/);
+  assert.match(await q('#crossPanel [data-metric=hp]').innerText(),/350 \/ 350/);
+  assert.match(await q('#roundStatus').innerText(),/步兵 3 · 200 金币/);
+  await press('j');
+  await page.waitForFunction(()=>document.querySelector('#roundStatus').textContent.includes('190 金币'));
+  assert.equal(state.cars[1].referee.ammo,10);
+  assert.equal(state.cars[0].referee.coins,190);
+  assert.equal(state.cars[3].referee.coins,200);
   await press('z');await press('x');
   assert.ok(inputs.some(m=>m.posture==='retract')&&inputs.some(m=>m.posture==='extend'));
-  await hud('过洞步兵',45,true);
+  await hud('过洞步兵',75,true);
   assert.equal(state.navigation.mode,'autonomous');
   await seat(5,'蓝方 03 · 重载样车');
   await press('m');await q('#vehicleDialog').waitFor();await press('Escape');
   inputs.length=0;
   await press('z');await press('w');
-  await hud('重载样车',80,false);
+  await hud('重载样车',50,false);
   assert.ok(inputs.some(m=>m.f===1));
   assert.ok(inputs.every(m=>!m.posture&&!m.feed&&!m.fire));
   assert.equal(state.navigation.mode,'autonomous');
@@ -129,6 +144,9 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
   await click('#resetBtn');await click('#apply');
   await page.waitForFunction(()=>document.querySelector('#notice').textContent==='本局已重置');
   assert.ok(state.roundId>round);
+  assert.equal(state.navigation.enabled,false);
+  assert.equal(state.cars[1].referee.ammo,0);
+  assert.deepEqual(state.referee.coins,{red:200,blue:200});
   await click('#field');
   await q('#slots [data-seat="0"]').selectOption('sample');
   await click('#applyLineup');

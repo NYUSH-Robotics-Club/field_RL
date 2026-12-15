@@ -23,12 +23,15 @@ class SentryBlackboard:
     nav_state: str
     pose: tuple[float, float, float]
     perception: dict | None = None
+    weak: bool = False
+    fixed_allowance: bool = False
 
     @classmethod
     def observe(cls, world, seat, now_s, nav_state, pose, perception=None):
         own = world.referee.snapshot(seat)
         center = next((z for z in world.league.zones if z['id'] == 'center'), None)
-        return cls(hp=own['hp'], max_hp=own['max'], ammo=own['ammo'], heat=own['heat'],
+        return cls(weak=own.get('weak', False), fixed_allowance=own.get('role') == 'sentry',
+                   hp=own['hp'], max_hp=own['max'], ammo=own['ammo'], heat=own['heat'],
                    in_supply_zone=own['in_supply_zone'], healing=own['healing'],
                    under_fire=own['under_fire'], match_active=not world.ended, now_s=now_s,
                    team=('red', 'blue')[world.teams[seat]], center_available=center is not None,
@@ -85,7 +88,7 @@ class SentryBehaviorTree:
             Action('patrol', self._patrol))
 
     def _needs_supply(self, board):
-        if board.hp_ratio <= self.retreat or board.ammo == 0:
+        if board.weak or board.hp_ratio <= self.retreat or (board.ammo == 0 and not board.fixed_allowance):
             self.retreating = True
         elif board.hp_ratio >= self.resume:
             self.retreating = False

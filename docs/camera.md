@@ -61,3 +61,44 @@ export PLAYWRIGHT_BROWSERS_PATH="$D/pw"
 ```
 
 浏览器测试将三张场地的 MuJoCo 初始状态传给页面。已用 Chromium 和 SwiftShader 检查 UL 3V3 的 6 个席位、UL 1V1 的 2 个席位及 UC 的 10 个席位。三个场地均验证了三套配置下的正常识别、关板与零曝光反例，以及定点板的横移、出视野与重新进入。UC 使用轻量显示几何。该测试未测量 实物镜头或设备时延。
+
+## Hikvision 外部预设
+
+过洞步兵和哨兵席位都可以依次选择「传感器」「相机」「Hikvision · 外部配置」查看标定板。修改 [camera-hikvision.json](../profiles/camera-hikvision.json) 后重新打开传感器面板。服务端重新读取配置，按当前观察席位选择安装参数，仅向预览发送数值子集。混编时切换观察席位也会重新选择参数。配置缺失或无效时仍可选择内置镜头。此选项独立于操作手镜头、机器人控制和 MuJoCo 物理模型。
+
+| 字段 | 取值依据 |
+| --- | --- |
+| 参考仓库 | `crosstunnel-infantry` 的 `828d42885556acfbd530a345ff9c9a01de331af1`，`tools/windows/operator_config.example.json`、`EcatV2_Master/src/application/basic_move/scripts/ssh_input_receiver.py` 提供 V4L2 流示例 640 × 480、15 fps。未找到对应 Hikvision 实测矩阵、畸变、延迟或安装测量值。 |
+| `width`、`height` | [MV-CA016-10UC 参数表第 2 页](https://www.rmaelectronics.com/content/HikRobot/CameraDatasheets/MV-CA016-10UMUC.pdf#page=2)，IMX273，1440 × 1080，像元 3.45 µm。 |
+| `intrinsics` | 6 mm 镜头假设，焦距换算为 1739.13 px，主点取图像中心。单位为原尺寸像素。 |
+| `distortion` | 按 `k1,k2,p1,p2,k3` 顺序，默认理想镜头。无实测值，`metadata.calibrated` 为 false。 |
+| `mounts` | `cross` 和 `sentry` 各有一项。相对于标定预览镜头的局部平移（米）和旋转（度），局部轴为右、上、后。平移后按 Z、Y、X 顺序应用 yaw、pitch、roll。初值为恒等变换。 |
+| `fps`、`latency_ms`、`noise` | 30 fps、33 ms 和零噪声为可替换的仿真假设。标定面板保持原有刷新节奏和独立噪声滑条，不模拟采集队列及测距。 |
+
+[加载器](../arena/camera_config.py) 每次调用都读取文件。显式路径优先于 `RM_CAMERA_CONFIG`，其次为项目默认文件。可以用字典覆盖单个参数，其他字段保留原值。直接调用遇到非法值会报错。文件路径和元数据只保留在服务端。
+
+```python
+from arena.camera_config import load_camera_config
+
+camera = load_camera_config(profile='sentry')
+other = load_camera_config('/tmp/lab.json', profile='cross', overrides={'fps': 45})
+temporary = load_camera_config({'latency_ms': 0}, profile='cross')
+```
+
+在两种车型中选择默认外部配置，标定板自检预览为 360 × 270，标记编号为 42。此检查验证的是浏览器标定板图像和参数加载，不能校验实物镜头的精度。
+
+## MuJoCo 离屏图像中的车身标记
+
+哨兵和过洞步兵共用 [RGB 检测与跟踪模块](../arena/armor_vision.py)。四块标记随车身运动，独立子体不参与质量、惯量或接触计算。两种车型都可以用本车的 `cart.armor_vision(team)` 创建实例，红方取 0，蓝方取 1。每个实例持有自己的离屏渲染器，用完后调用 `close()`。
+
+每个仿真步调用 `vision.update(data, now_s)`，时间单位为秒。系统按相机帧率采样，在采集时把测量值转换到世界坐标，等待 `latency_ms` 后按采集时间更新滤波器。输出的 `pos_world` 是当前可见标记中心的估计位置，`vel_world` 是对应的速度。遮挡后 `raw_detections` 可为零，滤波器仍能在 `max_coast_s` 内短时外推。`vision.predict(now_s, dt_ahead)` 返回未来位置和速度，未确认或超时则返回 `None`。重置仿真时调用 `vision.reset()` 清空队列。
+
+| 创建参数 | 环境变量 | 默认文件 |
+| --- | --- | --- |
+| `camera_config` | `RM_CAMERA_CONFIG` | [相机预设](../profiles/camera-hikvision.json) |
+| `detector_config` | `RM_ARMOR_CONFIG` | [检测、标记尺寸和滤波参数](../profiles/armor-detector.json) |
+| `weights_path` | `RM_ARMOR_MODEL` | 检测配置指定的 [NumPy 权重](../local-models/armor-detector-weights.npz) |
+
+显式路径优先。相对权重路径以项目根目录为基准。重新创建实例即可读取新配置，也可以用 `vision.classifier.load(path)` 单独重载权重。默认渲染尺寸为 800 × 600，焦距与主点从相机文件按比例换算。检测结果只反映仿真场景和所用预设。
+
+在项目根目录运行 `python -m tools.train_armor_detector` 重新训练。训练集与验证集分别生成整帧，按合成场景的投影位置标注。验证计入灯条配对阶段的漏检。精确率或 F1 低于 0.95、召回率低于 0.92 时保留原权重。可用 `RM_ARMOR_MODEL` 指定独立的输出文件。运行 `python -m unittest discover -s tests -p 'test_armor_vision*.py'` 检查两种车型的实景渲染、遮挡、时延和数据隔离。

@@ -21,6 +21,8 @@ class SentryRoom(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.room = Room('ul3', folder.name, profile='sentry')
+        # In-process rooms have no worker loop to release the renderer at exit.
+        self.addCleanup(self.room.close_vision)
         self.room.load()
         self.host('_join')
         self.host('seat', i=0)
@@ -179,6 +181,7 @@ class SentryRoom(unittest.TestCase):
                 self.assertIsNot(slot.tracker, tracker)
                 self.assertIsNot(slot.sensors, sensors)
                 self.assertIsNot(slot.engagement_policy, policy)
+                self.assertFalse(policy.status()['ready'])
                 self.assertEqual(slot.tracker.scans, 0)
                 self.host(**ON)
                 self.step(1)

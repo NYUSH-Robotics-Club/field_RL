@@ -4,6 +4,7 @@ from hashlib import sha256
 from itertools import product
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,7 +14,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTROL = ROOT / 'profiles/control'
-SOURCE = ROOT.parent / 'research/rm-cboard-control'
+SOURCE = Path(os.environ.get('RM_REFERENCE_ROOT', ROOT.parent)) / 'research/rm-cboard-control'
 CC = shutil.which('clang') or shutil.which('gcc') or shutil.which('cc')
 UNIT = 'adapters/chassis/omni_chassis_strategy.c'
 INCLUDES = ('core/chassis', 'core/common', 'config')

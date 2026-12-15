@@ -145,7 +145,8 @@ export class CameraLab {
     const vehicle = arena.cars[seatIndex];
     if (!arena.ready || !vehicle) return null;
     const start = performance.now();
-    const profile = cameraProfiles.find(p => p.id === profileId) || cameraProfiles[0];
+    const profile = typeof profileId === 'object' && profileId ? profileId :
+      cameraProfiles.find(p => p.id === profileId) || cameraProfiles[0];
     if (options.native) this.configure({...profile,scale:1,nativeBorder:pad*profile.scale});
     else if (profile !== this.profile) this.configure(profile);
     const {exposure=1, noise=1, distortion=1} = options;
@@ -162,6 +163,11 @@ export class CameraLab {
     eye.up.set(0,0,1).applyQuaternion(vehicle.quaternion);
     const dir = new T.Vector3(1,0,0).applyAxisAngle(new T.Vector3(0,1,0),8/deg);
     eye.lookAt(dir.applyQuaternion(vehicle.quaternion).add(eye.position));
+    if (profile.mount) {
+      const [roll,pitch,yaw] = profile.mount.rpy_deg;
+      eye.position.add(new T.Vector3(...profile.mount.translation_m).applyQuaternion(eye.quaternion));
+      eye.rotateZ(yaw/deg).rotateY(pitch/deg).rotateX(roll/deg);
+    }
     const renderer = arena.render;
     const previous = renderer.getRenderTarget();
     const visible = arena.cars.map(c=>c.visible);

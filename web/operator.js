@@ -1,4 +1,4 @@
-import {sideOf,teamOf,displayTime,numberText,phase,result,metric,progress,padName} from './match.js';
+import {sideOf,teamOf,displayTime,numberText,phase,result,metric,progress,padName,roundStatus} from './match.js';
 import {fields} from './arena.js';
 import {vehicleName} from './vehicles.js';
 import {carLabel,hitLabel,matchStatus,powerReadings,postureLabel} from './cross.js';
@@ -200,6 +200,7 @@ export function mountOperator({onExit,arena}){
     </div>
     <div class="op-identity">
       <div class="op-vitals" data-ref="vitals" hidden>
+        <div class="op-count" data-ref="round" hidden></div>
         <div class="op-warning" data-ref="warning" hidden></div>
         <div class="op-gauge"><span>血量</span><i><span data-ref="hpBar"></span></i><b data-ref="hp"></b></div>
         <div class="op-gauge" data-ref="heatGauge"><span>热量</span><i><span data-ref="heatBar"></span></i><b data-ref="heat"></b></div>
@@ -319,6 +320,7 @@ export function mountOperator({onExit,arena}){
     }
     set('ammo',`${r.ammo??'—'} / ${r.ammo_max??'—'}`);
     set('posture',postureLabel(car.drive?.gimbal));
+    hide('round',!r.role);set('round',roundStatus(r));
     const warning=matchStatus(r);
     hide('warning',!warning);set('warning',warning);
     for(const [i,key] of ['redHp','blueHp'].entries()){

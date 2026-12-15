@@ -1,23 +1,8 @@
-"""The referee model of the RoboMaster 2027 season.
+"""MuJoCo referee event adapter.
 
-The rules manual V1.0.0 (20261015) decides what a hit is worth:
-
-* table 5-1: an armor module only detects a projectile when the normal
-  component of the contact speed is above 12 m/s for a 17 mm projectile and
-  above 8 m/s for a 42 mm projectile;
-* table 5-2: a detected hit costs 20 hit points with a 17 mm projectile and
-  200 with a 42 mm projectile, whatever the speed of the hit;
-* 5.1.1: the smallest detection interval is 50 ms for a 17 mm projectile and
-  200 ms for a 42 mm projectile;
-* table 5-3: a projectile that leaves the launcher faster than the shooting
-  speed limit locks the launcher;
-* 5.1.3: every shot adds heat and the launcher locks when the heat passes
-  its limit.
-
-A projectile covers more than its own diameter on a 2 ms step, so a hit is
-found by testing the flight segment of the projectile against the armor
-module. The 2027 season gives a robot a single pool of hit points, so a
-detected hit is taken from that pool.
+Formal RMUL rounds bind a Match ledger on reset. UC, unbound rig tests and
+free practice retain the original vehicle-specific rules. Segment tests and
+per-module intervals are common to both rule sets (RMUL Tables 3-7 and 3-8).
 """
 from math import hypot
 
@@ -26,6 +11,7 @@ import numpy as np
 
 from .cross import FLIGHT, point_velocity
 from .terrain import spawns
+from .rmul import Match
 
 SOLIDS = np.array([1, 0, 0, 0, 0, 0], dtype=np.uint8)
 MAX_HITS = 32
@@ -101,6 +87,7 @@ class Referee:
         self.plates = spec['armor']['plates']
         self.heat_mode = 'standard'
         self.hidden_solids = np.empty(0, dtype=int)
+        self._panel_seats = {}
         self.reset()
 
     def _heat_limits(self, car):
@@ -126,10 +113,40 @@ class Referee:
         solid = (model.geom_contype != 0) | (model.geom_conaffinity != 0)
         model.geom_group[solid] = 0
         self.hidden_solids = np.flatnonzero(solid & (model.geom_rgba[:, 3] == 0.))
+        self._panel_seats = {}
+        names = {plate.get('box_name') or f"panel{plate['box']}" for plate in self.plates}
+        for gid in range(model.ngeom):
+            name = model.geom(gid).name
+            if name and name.startswith('cart_'):
+                _, seat, part = name.split('_', 2)
+                if part in names:
+                    self._panel_seats[gid] = int(seat)
+        self._is_panel = np.zeros(model.ngeom, dtype=bool)
+        self._is_panel[list(self._panel_seats)] = True
 
-    def reset(self):
+    def collisions(self, model, data, now_ms):
+        """One collision report on contact onset, independent of manifold size."""
+        pairs = data.contact.geom
+        active = set()
+        rows, columns = np.nonzero(self._is_panel[pairs])
+        for row, column in zip(rows, columns):
+            if data.contact.dist[row] > 0:
+                continue
+            panel = int(pairs[row, column])
+            other = pairs[row, 1-column]
+            if model.body_rootid[model.geom_bodyid[panel]] != model.body_rootid[model.geom_bodyid[other]]:
+                active.add(panel)
+        for panel in active - self._touching:
+            if now_ms - self._collision_ms.get(panel, -50) >= 50:
+                self.match.impact(self._panel_seats[panel], 2)
+                self._collision_ms[panel] = now_ms
+        self._touching = active
+
+    def reset(self, league=None, teams=(), profile=None):
         """Restore every vehicle to its starting hit points and heat."""
         self.ammo_max = int(self.robot['ammo_free' if self.free else 'ammo_initial'])
+        self._touching = set()
+        self._collision_ms = {}
         self.ammo = {}
         self.capacity = {}
         self.robots = {}
@@ -148,6 +165,8 @@ class Referee:
         self._empty_since = {}
         self._zone_ms = 0
         self.cars = {}
+        self.match = (Match(self, league, teams, profile)
+                      if not self.free and league and league.field in ('ul1', 'ul3') else None)
 
     def register(self, car, projectile_type, spec=None):
         """Bind one vehicle and give it the starting hit points."""
@@ -155,8 +174,13 @@ class Referee:
         spec = spec or self.spec
         robot = self.robots[car] = spec['robot']
         self.faces[car] = spec['armor']['plates']
-        self.capacity[car] = int(robot['ammo_free' if self.free else 'ammo_initial'])
-        self.max[car] = float(robot['hp'])
+        if self.match:
+            stats = self.match.seats[car].stats
+            self.capacity[car] = stats.allowance
+            self.max[car] = stats.hp
+        else:
+            self.capacity[car] = int(robot['ammo_free' if self.free else 'ammo_initial'])
+            self.max[car] = float(robot['hp'])
         self.revive(car)
 
     def revive(self, car):
@@ -181,7 +205,8 @@ class Referee:
 
     def can_fire(self, car):
         """The launcher of one vehicle may shoot when no lock is active."""
-        return self.hp.get(car, 0.) > 0. and self.ammo.get(car, 0) > 0 and car not in self.locks
+        return (self.hp.get(car, 0.) > 0. and self.ammo.get(car, 0) > 0
+                and (not self.match.lock_reason(car) if self.match else car not in self.locks))
 
     def shot(self, car, projectile_type, muzzle_speed, now_ms):
         """One projectile left the launcher.
@@ -189,10 +214,15 @@ class Referee:
         The referee adds the heat of the shot and checks the shooting speed
         against the limit of the rules.
         """
+        if self.match and self.match.seats[car].heavy and projectile_type == 'large':
+            self.match.report_large(car)
         if not self.can_fire(car):
             return self.heat.get(car, 0.)
         self.ammo[car] -= 1
         self.heat[car] = self.heat.get(car, 0.) + float(self.scoring['heat_per_shot'][projectile_type])
+        if self.match:
+            self.match.shot(car, muzzle_speed, now_ms)
+            return self.heat[car]
         limit = float(self.scoring['muzzle_speed_limit_mps'][projectile_type])
         if muzzle_speed > limit:
             self._lock_speed(car, muzzle_speed-limit, now_ms)
@@ -230,6 +260,9 @@ class Referee:
         """Use match time for respawns, timed penalties and 10 Hz cooling."""
         previous = self._now_ms
         self._now_ms = now_ms
+        if self.match:
+            self.match.tick(now_ms)
+            return
         periods = (now_ms - self._cooled) // COOLING_PERIOD_MS
         self._cooled += periods * COOLING_PERIOD_MS
         for car in self.hp:
@@ -260,6 +293,10 @@ class Referee:
     def update_zones(self, occupant_positions, teams, now_ms):
         """Sample UL3 chassis centres in seat order, after scoring this step."""
         self._now_ms = now_ms
+        if self.match:
+            if not self.match.duel:
+                self.match.zones(occupant_positions, now_ms)
+            return
         period = now_ms // COOLING_PERIOD_MS
         previous = self._zone_ms // COOLING_PERIOD_MS
         self._zone_ms = now_ms
@@ -293,7 +330,7 @@ class Referee:
         value = self.hp.get(car, 0.)
         lock = self.locks.get(car)
         heat_max, cooling = self._heat_limits(car)
-        return dict(hp=round(value, 2), max=round(self.max.get(car, 0.), 2),
+        state = dict(hp=round(value, 2), max=round(self.max.get(car, 0.), 2),
                     dead=value <= 0., ammo=self.ammo[car], ammo_max=self.capacity[car],
                     in_supply_zone=self.in_supply_zone[car],
                     healing=self._recovering(car) and value < self.max[car],
@@ -303,19 +340,29 @@ class Referee:
                     heat_max=heat_max, heat_cooling_per_s=cooling,
                     locked=lock is not None,
                     lock_reason=lock['reason'] if lock else None)
+        if self.match:
+            state.update(self.match.snapshot(car))
+            state['heat_cooling_per_s'] = state['cooling_per_s']
+        return state
 
     def team_hp(self, teams):
-        """Total hit points per side, indexed like the team list."""
+        """UL3 totals count live robots only (Table 2-1). UL1 compares individual HP."""
         totals = [0., 0.]
         for car, value in self.hp.items():
+            if self.match and not self.match.duel and not self.match.live(car):
+                continue
             if 0 <= car < len(teams):
                 totals[teams[car]] += value
         return [round(v, 2) for v in totals]
 
     def frame(self, teams):
         """The referee block published with every simulation frame."""
-        return dict(hits=list(self.hits), hp=self.team_hp(teams),
+        info = dict(hits=list(self.hits), hp=self.team_hp(teams),
                     cars=[self.snapshot(i) for i in range(len(teams))])
+        if self.match:
+            info.update(attack=self.match.attack.copy(), shots=self.match.shots.copy(),
+                        coins=self.match.league.coins.copy())
+        return info
 
     # -- scoring ----------------------------------------------------------
     def damage(self, car, projectile_type):
@@ -353,13 +400,20 @@ class Referee:
         if (speed <= self.scoring['min_normal_speed_mps'][kind]
                 or (key in self._last and now_ms - self._last[key] < interval)):
             return None
-        self._last[key] = now_ms
         damage = self.damage(target, kind)
-        self.hp[target] = max(0., self.hp[target]-damage)
-        self.last_damage_ms[target] = now_ms
-        self._empty_since.pop(target, None)
-        if self.hp[target] <= 0.:
-            self._death(target, now_ms)
+        if self.match:
+            if kind == 'large' and self.match.large_blocked(shooter):
+                return None
+            damage = self.match.impact(target, damage, shooter)
+            if not damage:
+                return None
+        else:
+            self.hp[target] = max(0., self.hp[target]-damage)
+            self.last_damage_ms[target] = now_ms
+            self._empty_since.pop(target, None)
+            if self.hp[target] <= 0.:
+                self._death(target, now_ms)
+        self._last[key] = now_ms
         return dict(t=round(now_ms/1000., 3), shooter=shooter, target=target,
                     plate=self.faces[target][plate['index']]['name'], projectile=kind,
                     speed=round(speed, 3), damage=round(damage, 2),
@@ -368,6 +422,8 @@ class Referee:
     def scan(self, model, data, carts, teams, now_ms):
         """Resolve each integrated segment once, including shots by disabled cars."""
         self._now_ms = now_ms
+        if self.match:
+            self.collisions(model, data, now_ms)
         if not any(FLIGHT in cart.ball_stage for cart in carts):
             return []
         if not self.hidden_solids.size:

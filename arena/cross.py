@@ -12,6 +12,7 @@ import mujoco as mj
 import numpy as np
 
 from . import cross_gimbal
+from .fiducials import MARKER_ASSET, cross_markers
 from .cart import CAMERA_POS, CAMERA_PITCH, CAMERA_FOV, PROFILES
 from .cross_motion import WHEELS, MAX_EFFORT, SOURCE_REVISION
 from .cross_vision import RuneVisionTracker
@@ -462,6 +463,7 @@ def assembly(i, spawn, spec, team=0, shooter=None, gimbal=None):
     for index, box in enumerate(spec['boxes']):
         parts.append(f'<geom name="{name}_panel{index}" type="box" pos="{vec(box["pos"])}" '
                      f'size="{vec(box["size"])}" rgba=".29 .36 .44 1"/>')
+    parts.append(cross_markers(name, team, spec['boxes']))
     parts.append(_guards(name, spec))
     actuators,exclude = [],[]
     for j,code in enumerate(WHEELS):
@@ -529,11 +531,15 @@ def build_parts(seats, spec, shooter=None, gimbal=None):
 def build(spawns, spec, shooter=None, gimbal=None):
     seats = [(i, spawn, int(i >= len(spawns)//2)) for i, spawn in enumerate(spawns)]
     bodies, motors, contact, assets = build_parts(seats, spec, shooter, gimbal)
-    return ''.join(bodies), (assets + '<contact>' + ''.join(contact) + '</contact>'
+    return ''.join(bodies), (MARKER_ASSET + assets + '<contact>' + ''.join(contact) + '</contact>'
                              '<actuator>' + ''.join(motors) + '</actuator>')
 
 
 class CrossCart:
+    def armor_vision(self, team, **options):
+        from .armor_vision import ArmorVisionSystem
+        return ArmorVisionSystem(self.model, self.index, team, profile='cross', **options)
+
     def __init__(self, model, i, spec, shooter=None, gimbal=None):
         from .cross_native import new_controller
         from .cross_shooter import build_controller

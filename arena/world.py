@@ -6,6 +6,8 @@ from . import cross, sentry
 from .cross_referee import Referee
 from .league import League, duration
 from .rune import PowerRune
+from .rmul import BUFFER_J
+from .fiducials import MARKER_ASSET
 from .cart import Cart, CartProfile, body, load_profile
 
 INSTALLED = cross.ROOM_PROFILES + (('sentry',) if sentry.INSTALLED else ())
@@ -59,7 +61,7 @@ def assemble(spawns, profiles, configs):
         assets.append(asset)
         contacts.extend(exclude)
         motors.extend(actuators)
-    mechanisms = (''.join(assets) + '<contact>' + ''.join(contacts) + '</contact>'
+    mechanisms = (MARKER_ASSET + ''.join(assets) + '<contact>' + ''.join(contacts) + '</contact>'
                   '<actuator>' + ''.join(motors) + '</actuator>') if motors else ''
     return ''.join(bodies + pools), mechanisms
 
@@ -82,6 +84,7 @@ class World:
         self.free = free
         self.target_mode = 'static'
         self.spawns = terrain.spawns(field, relief=True) if self.relief else terrain.spawns(field)
+        self.mixed = profile == 'mixed' or seat_profiles is not None
         self.seat_profiles = lineup(profile, len(self.spawns), seat_profiles)
         self.configs = {p: configuration(p) for p in dict.fromkeys(self.seat_profiles)}
         # The audited Red-01 sensor boundary reads only these primary-seat defaults.
@@ -129,11 +132,6 @@ class World:
             self.referee.bind_field(self.model)
             self.specs = [self.configs[p][1] or passive_spec(p) for p in self.seat_profiles]
             self.limits = [float(s['robot']['chassis_power_limit_w']) for s in self.specs]
-            self.buffers = [float(s['robot']['chassis_power_buffer_j']) for s in self.specs]
-            # Preserve scalar attributes on the original homogeneous presets.
-            mixed = profile == 'mixed' or seat_profiles is not None
-            self.power_limit_w = self.limits if mixed else self.limits[0]
-            self.power_buffer_max_j = self.buffers if mixed else self.buffers[0]
             if self.field == 'uc':
                 self.rune = PowerRune()
             for cart in self.carts:
@@ -193,10 +191,29 @@ class World:
 
     @property
     def winner(self):
-        if self.ended and self.field == 'ul1' and self.referee:
-            red, blue = self.referee.team_hp(self.teams)
-            return None if red == blue else ('red' if red > blue else 'blue')
-        return self.league.winner
+        return self.result[0]
+
+    @property
+    def result(self):
+        if not self.ended:
+            return None, None
+        if self.match:
+            return self.match.result()
+        return self.league.winner, 'control' if self.league.winner else None
+
+    @property
+    def match(self):
+        return self.referee.match if self.referee else None
+
+    @property
+    def power_limit_w(self):
+        # Preserve the scalar API on homogeneous presets, including after selection.
+        if self.mixed:
+            return [self.power_limit(i) for i in range(len(self.carts))]
+        return self.power_limit(0)
+
+    def power_limit(self, i):
+        return self.match.seats[i].stats.watts if self.match else self.limits[i]
 
     def _reset_round(self):
         self.tick = 0
@@ -205,14 +222,17 @@ class World:
         for car in self.carts:
             car.reset()
         if self.referee:
-            self.power_buffer_j = self.buffers.copy()
-            self.power_w = [3.] * len(self.carts)
-            self.power_limited = [False] * len(self.carts)
-            self.output = [3. / limit for limit in self.limits]
             self.referee.free = self.free
             if not self.free:
                 self.referee.set_heat_mode('standard')
-            self.referee.reset()
+            self.referee.reset(self.league, self.teams, self.seat_profiles if self.mixed else self.profile)
+            self.buffers = ([BUFFER_J] * len(self.carts) if self.match else
+                            [float(s['robot']['chassis_power_buffer_j']) for s in self.specs])
+            self.power_buffer_max_j = self.buffers if self.mixed else self.buffers[0]
+            self.power_buffer_j = self.match.buffer if self.match else self.buffers.copy()
+            self.power_w = [3.] * len(self.carts)
+            self.power_limited = [False] * len(self.carts)
+            self.output = [3. / self.power_limit(i) for i in range(len(self.carts))]
             for i, cart in enumerate(self.carts):
                 self.referee.register(i, cart.projectile_type, self.specs[i])
             if self.field == 'ul3':
@@ -235,13 +255,18 @@ class World:
 
     def _occupants(self):
         return [(self.teams[i], *self.data.qpos[c.qpos_adr:c.qpos_adr+2])
-                for i, c in enumerate(self.carts) if self.alive(i)]
+                for i, c in enumerate(self.carts) if self.eligible(i)]
 
     def _update_supply(self, now_ms):
         positions = (self.data.qpos[c.qpos_adr:c.qpos_adr+2] for c in self.carts)
         self.referee.update_zones(positions, self.teams, now_ms)
 
+    def eligible(self, i):
+        return self.match.eligible(i) if self.match else self.alive(i)
+
     def alive(self, i):
+        if self.match:
+            return self.match.live(i)
         return self.referee is None or self.referee.hp.get(i, 0.) > 0.
 
     def revive(self):
@@ -266,21 +291,35 @@ class World:
         return STOP
 
     def _power(self, i, car):
-        """Scale all wheel torques together, preserving the requested drive direction."""
+        """Settle formal power at 10 Hz or taper practice torque continuously."""
         if isinstance(car, Cart):
             wheel = car._wheel_vels
             torque = self.data.qfrc_applied[wheel]
             omega = self.data.qvel[wheel]
         else:
-            torque = self.data.ctrl[car.motors]
+            motors = getattr(car, 'chassis_motors', car.motors) if self.match else car.motors
+            torque = self.data.ctrl[motors]
             # Native commands are float32 and can round just past the MJCF limit.
-            bounds = self.model.actuator_ctrlrange[car.motors]
+            bounds = self.model.actuator_ctrlrange[motors]
             np.clip(torque, bounds[:, 0], bounds[:, 1], out=torque)
-            omega = self.data.actuator_velocity[car.motors]
+            omega = self.data.actuator_velocity[motors]
+        cut = self.match and self.tick * 2 < self.match.seats[i].chassis_until()
+        if cut:
+            torque[:] = 0.
         mechanical = float(np.abs(torque * omega).sum()) / .85
         copper = .08 * float(torque @ torque)
         watts = 3. + mechanical + copper
-        limit, energy = self.limits[i], self.power_buffer_j[i]
+        limit, energy = self.power_limit(i), self.power_buffer_j[i]
+        if self.match:
+            now = (self.tick + 1) * 2
+            if cut or car.disabled:
+                watts = 0.
+            if now % 100 == 0:
+                self.match.power(i, watts, now)
+            self.power_limited[i] = now < self.match.seats[i].chassis_until()
+            self.power_w[i] = watts
+            self.output[i] = min(1., watts/limit)
+            return
         self.power_limited[i] = watts > limit and energy < 10.
         if self.power_limited[i]:
             # Taper the excess draw to zero. Solve a*s^2 + b*s = budget
@@ -352,20 +391,25 @@ class World:
             for i in shots:
                 car = self.carts[i]
                 self.referee.shot(i, car.projectile_type, car.launch_speed, now_ms)
-            hits = self.referee.scan(self.model, data, self.carts, self.teams, now_ms)
-            if self.field == 'ul3' and self.tick % 10 == 0:
+            if self.field == 'ul3' and self.tick % 10 == 0 and self.match:
                 self._update_supply(now_ms)
-            for hit in hits:
-                if hit['hp'] <= 0.:
-                    self.carts[hit['target']].disable(data)
-                    self.league.clear_seat(hit['target'])
-            if not self.free and self.field == 'ul1':
-                self.league.finished = min(self.referee.team_hp(self.teams)) <= 0.
+            hits = self.referee.scan(self.model, data, self.carts, self.teams, now_ms)
+            if self.match:
+                for i in self.match.pending_deaths:
+                    self.carts[i].disable(data)
+                self.match.settle()
+            else:
+                if self.field == 'ul3' and self.tick % 10 == 0:
+                    self._update_supply(now_ms)
+                for hit in hits:
+                    if hit['hp'] <= 0.:
+                        self.carts[hit['target']].disable(data)
+                        self.league.clear_seat(hit['target'])
         if self.ball:
             self.ball.step(data, self.tick * PERIOD)
         if self.league.zones and self.tick % 10 == 0:
             occupants = self._occupants()
-            seats = [i for i in range(len(self.carts)) if self.alive(i)]
+            seats = [i for i in range(len(self.carts)) if self.eligible(i)]
             self.league.observe(occupants, self.tick * PERIOD, seats=seats)
             if self.tick % 500 == 0:
                 self.league.step(occupants, seats=seats)
@@ -386,6 +430,8 @@ class World:
 
     def frame(self):
         cars = []
+        summary = self.referee.frame(self.teams) if self.referee else None
+        winner, reason = self.result
         for i, car in enumerate(self.carts):
             a, b = car.qpos_adr, car.qvel_adr
             p = self.data.qpos[a:a+7]
@@ -406,18 +452,20 @@ class World:
                     # Position arrays compact as objects disappear. Keep the
                     # pool identity alongside them for render interpolation.
                     cars[-1]['projectile_ids'] = list(car.flying())
-                power = dict(power_w=round(self.power_w[i], 5), power_limit_w=self.limits[i],
+                power = dict(power_w=round(self.power_w[i], 5), power_limit_w=self.power_limit(i),
                              power_buffer_j=round(self.power_buffer_j[i], 6),
                              power_buffer_max_j=self.buffers[i], power_limited=self.power_limited[i])
                 cars[-1].update(power)
                 if 'drive' in cars[-1]:
                     cars[-1]['drive'].update(power)
-                cars[-1]['referee'] = self.referee.snapshot(i)
+                cars[-1]['referee'] = summary['cars'][i]
+                if self.match and 'launcher' in cars[-1].get('drive', {}):
+                    cars[-1]['drive']['launcher']['ammo_max'] = summary['cars'][i]['ammo_max']
         return dict(t=round(self.tick * PERIOD, 3), cars=cars,
-                    referee=self.referee.frame(self.teams) if self.referee is not None else None,
+                    referee=summary, resultReason=reason,
                     scores=[self.league.scores.get(k) for k in ('red', 'blue')],
                     heldSeconds=self.league.held_seconds.copy() if self.free and self.league.zones else {},
                     ball=self.ball.frame(self.data) if self.ball else None,
-                    ended=self.ended, winner=self.winner, targetMode=self.target_mode,
+                    ended=self.ended, winner=winner, targetMode=self.target_mode,
                     heatMode=self.referee.heat_mode if self.referee else 'standard',
                     zones=self.league.zones)

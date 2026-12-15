@@ -38,6 +38,36 @@ class Feeds:
         state = json.loads(self.room.packet)
         return web.json_response(profiles((state.get('seatProfiles') or [state['profile']])[0]))
 
+    async def camera_profile(self, request):
+        """Calibration-board preview only. Never publish paths or file metadata."""
+        from .camera_config import load_camera_config
+        state = json.loads(self.room.packet)
+        profiles = state.get('seatProfiles') or [state['profile']]
+        try:
+            seat = int(request.query.get('seat', 0))
+        except ValueError:
+            raise web.HTTPBadRequest(text='无效驾驶席')
+        if not 0 <= seat < len(profiles):
+            raise web.HTTPBadRequest(text='无效驾驶席')
+        profile = profiles[seat]
+        if profile not in ('cross', 'sentry'):
+            return web.json_response(None)
+        try:
+            config = await asyncio.to_thread(load_camera_config, profile=profile)
+        except (ValueError, OSError):
+            return web.json_response(None)
+        width, height = config['width'], config['height']
+        scale = next(n for n in (8, 6, 5, 4, 3, 2, 1)
+                     if width % n == height % n == 0 and (width // n >= 320 or n == 1))
+        mount = config['mount']
+        return web.json_response(dict(
+            id='hikvision', name='Hikvision · 外部配置', width=width, height=height,
+            fps=config['fps'], scale=scale, mono=False,
+            K=[config['intrinsics'][k] for k in ('fx', 'fy', 'cx', 'cy')],
+            D=[config['distortion'][k] for k in ('k1', 'k2', 'p1', 'p2', 'k3')],
+            mount={key: mount[key] for key in ('translation_m', 'rpy_deg')}),
+            headers={'Cache-Control': 'no-store'})
+
     async def scan(self, request):
         from .lidar import profiles
         name = request.query.get('profile','odin1')
