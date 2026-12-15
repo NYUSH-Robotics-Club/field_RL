@@ -1,6 +1,14 @@
-# UL3 哨兵自主决策 · 第二阶段
+# UL3 哨兵自主决策 · 第三阶段
 
-在 UL 3V3 选择哨兵和红方 01，按 C 打开驾驶席菜单，选择「自主决策 (BT)」并启用。手动驾驶、空格制动、离席和 250 ms 输入超时都会撤销导航。沿用[地面导航的房间约束](odin1-sentry-nav.md)。比赛和自由训练均可用。此模式只在 MuJoCo 教学仿真内运行，默认策略不执行接敌动作。
+在 UL 3V3 选择哨兵和红方 01，按 **C** 打开驾驶席菜单，选择「自主决策 (BT)」并启用。按 **M** 查看轮端与裁判遥测，按 **O** 进入操作手视角。手动驾驶、空格制动、离席和 250 ms 输入超时都会撤销导航。比赛和自由训练均可用，仅在 MuJoCo 教学仿真内运行。
+
+![红方 01 启用自主决策，驾驶席菜单显示 Odin1 回波与估计位姿，左侧显示四轮遥测](screenshots/sentry/ul3-sentry-autonomous.png)
+
+## 从观测到控制
+
+每个物理步，[SentryDriver](../arena/nav_session.py) 先更新本局的定位与地图，再用本车估计位姿、本席裁判快照和公开的中央区信息更新[行为树](../arena/sentry_bt.py)。行为树选择路线目标或请求驻车。[Odin1 导航器](odin1-sentry-nav.md) 负责规划和跟随，房间注入的接敌插件单独提供仿真控制量。红蓝双方的镜像补给区由裁判独立结算。
+
+**零作弊约束适用于导航。** 开局只接收一次放置指令，随后依靠本车轮速、舵角反馈、陀螺和单台 Odin1 局部点云，从空图开始定位建图。切换模式沿用本局观测历史。导航核心无法读取场景几何、仿真位姿或其他车辆坐标。[AST 隔离测试](../tests/test_odin1_zero_cheat.py) 检查导航依赖和房间适配边界。裁判与接敌插件可访问仿真世界，二者的场景数据不写入导航传感器包。
 
 ## 优先级与抢占
 
@@ -45,21 +53,32 @@ ReactiveFallback sentry
 | `detector_armors`、`tracker_target` | 可选外部 `perception` 摘要，默认空，当前分支判断不使用 |
 | `referee_allRobotHP`、`referee_groundRobotPosition`、`referee_buff` | 不导入 |
 
-仿真器使用全场几何生成测距回波，裁判独立判定各席占区。所有导航模式均使用[同一套轮速、转向反馈、陀螺和 Odin1 定位](odin1-sentry-nav.md)，不读取任何车辆的仿真位姿。单台 Odin1 仍有侧后方和近距离盲区。
+仿真器使用全场几何生成测距回波。单台 Odin1 仍有侧后方和近距离盲区。
 
 ## 补给结算
 
-这些参数是本项目的训练假设。UL3 的裁判以车辆中心点到己方补给点的距离 ≤ 0.40 m 判定入区。普通地面红方 0 的位置为 (−4.75, 2.72)，浮雕地面为 (−4.75, 2.55)。蓝方 1 的两个坐标同时取反。位置取自 `terrain.spawns`，与 `Navigator.home` 的红方 01 目标一致。
+这些参数是本项目的训练假设。UL3 [裁判](../arena/cross_referee.py) 以车辆中心点到己方补给点的距离 ≤ 0.40 m 判定入区。红方中心取自 `terrain.spawns` 的红方 01 出生位，与 `Navigator.home` 一致。蓝方中心关于场地原点镜像。
+
+| 地面 | 红方中心 (m) | 蓝方中心 (m) |
+| --- | --- | --- |
+| 普通 | (−4.75, 2.72) | (4.75, −2.72) |
+| 浮雕 | (−4.75, 2.55) | (4.75, −2.55) |
 
 场地初始化时和此后每 20 ms 采样位置。同一步先结算命中。存活、在己方区内且最近 1000 ms 未受伤的车，每个 100 ms 边界回复 4 HP，至本车上限。弹量为零时连续满足补给条件 1 秒补满，离区或受伤会重新计时。部分弹量保持原值。规则适用于 UL3 带裁判的底盘，包括手动驾驶。其他场地不结算补给。
 
 裁判快照增加 `in_supply_zone`、`healing`、`last_damage_ms`（无记录为 null）和 `under_fire`。满血、死亡和受击等待时 `healing` 为 false。
 
-## 接口与验证
+## 默认插件和遥测
 
 启用消息为 `{"type":"navigation","seat":0,"enabled":true,"mode":"autonomous"}`。沿用导航续期和手动接管协议。现场 `navigation` 同步本车 `in_supply_zone` 与 `healing`。自主模式保持 `mode` 不变，用 `bt_goal` 表示当前路线，`goal` 表示实际坐标。`bt_state` 为节点返回值，`bt_branch`、`bt_node` 分别显示根分支和叶节点，`state` 仍报告规划、行驶、驻留或阻塞。另有 `spin_evade` 与 `engagement_active`。
 
-`Room` 经由 `NavigationSlot` 向 `SentryDriver` 传入进程内的 `engagement_policy`。协议为 `evaluate(world, seat, blackboard, now_s) -> dict`。默认 `NullEngagementPolicy` 只返回 `{'active': False}`。仅自主模式在扫视、正常行驶或中央驻留时查询扩展。适配器允许扩展提供现有仿真控制字段，忽略目标标识和路线改写。默认与普通导航模式保持五元组。扩展拥有 world 参数，必须信任其实现并独立审查其数据来源。第二阶段不包含目标选择、瞄准或开火策略。
+[Room](../arena/session.py) 在省略 `engagement_policy` 或传入 `None` 时创建 [VisionEngagementPolicy](../arena/sentry_engage.py)，经 `NavigationSlot` 交给 `SentryDriver`。需要关闭插件时显式传入 `NullEngagementPolicy()`。直接构造 `SentryDriver` 且未注入策略时仍使用空策略。
 
-- [Python 测试](../tests/test_sentry_bt.py)覆盖节点抢占、时钟、补给、状态切换、地面保护、插件和房间遥测。
-- [界面测试](../tests/test_sentry_ui.mjs)覆盖车型限制、分支显示和模式切换。设置 `SENTRY_URL` 时，浏览器测试还会操作一个独立的本机 UL3 哨兵房间。
+只有哨兵的自主模式调用 `evaluate(world, seat, blackboard, now_s)`。扫视、正常行驶和驻留时可以调用，补给驻留时底盘保持制动。停车、避障和脱困优先。适配器只合并约定的控制字段，插件返回的目标标识不会成为导航目标。
+
+界面优先显示区内补给状态，其次显示插件活动，再显示行为树分支。默认插件在搜索时也会报告活动，因此「自主 · 接敌」可以与 `bt_branch=center`、`bt_node=go_center` 和 `bt_state=RUNNING` 同时出现。判断当前路线请查看 `navigation` 遥测。[操作手视角截图](screenshots/sentry/ul3-sentry-autonomous-hud.png) 左下角显示导航与插件状态。
+
+## 回归验证
+
+- Python 全量 255 项通过，0 失败、0 跳过。[行为树测试](../tests/test_sentry_bt.py)覆盖节点抢占、时钟、补给、状态切换和房间遥测。[插件集成测试](../tests/test_sentry_autonomous_combat.py)覆盖仿真接敌、遮挡和补给驻留。
+- JavaScript 全量 17 项通过，0 失败、0 跳过。单独运行的 [Sentry UI 测试](../tests/test_sentry_ui.mjs) 7 项全部通过，已包含在 17 项内。浏览器同时验证界面标签与 WebSocket 分支遥测，控制台错误和页面异常均为 0。详见[验收报告](SENTRY_REPORT.md)。

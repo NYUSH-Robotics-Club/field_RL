@@ -1,20 +1,32 @@
-# 哨兵上装、裁判遥测与 UL3 地面导航验收
+# UL3 哨兵自主决策与地面导航验收
 
-2026-12-15 · MuJoCo 教学仿真 · UL3 · 哨兵（`sentry`）
+2026-12-15 · 第三阶段 · MuJoCo 教学仿真 · UL3 · 哨兵（`sentry`）
 
-选择红方 01，按 **C** 选循环巡航、中央驻留或返回补给并启用。手动输入接管，空格制动并退出导航。**M** 展开轮端和裁判遥测，**O** 切换操作手视角。场地菜单保留过洞步兵、标准样车和重载样车。
+选择红方 01，按 **C** 选择「自主决策 (BT)」并启用。也可单独选择循环巡航、中央驻留或返回补给。按 **M** 展开轮端和裁判遥测，按 **O** 切换操作手视角。手动驾驶接管，空格制动并退出导航。
 
 ## 本次回归
 
-在 Mac 上通过 Playwright 启动 Chrome，连接独立回环端口上的 `server.py --field ul3 --profile sentry`。测试房间使用临时录像目录。浏览器测试和截图期间均未发现控制台错误或页面异常。
+Playwright 在 Mac 上启动 Chrome，连接两个独立的本机 UL3 临时房间。`SENTRY_URL` 指向哨兵房间，`ODIN1_URL` 指向标准样车房间。两者都使用临时录像目录。浏览器测试与截图期间，控制台错误和页面异常均为 0。
 
-| 检查 | 证据 |
-|---|---|
-| Python 全量 | `.venv-Darwin/bin/python -m unittest discover -s tests -p "test_*.py"`，212 通过、0 失败、0 跳过，耗时 556.040 秒。覆盖上装与裁判、底盘物理、两种地面导航、房间切换和回放 |
-| JavaScript 全量 | Playwright 自带 Node.js 执行 `--test tests/*.mjs`，设置 `SENTRY_URL` 后 14 通过、0 失败、0 跳过。单独运行 [Sentry UI](../tests/test_sentry_ui.mjs) 的 6 项均通过，已计入 14 项 |
-| 驾驶与车型切换 | 验证三种导航、W 手动接管、轮速响应、空格制动、切换红方 02 后隐藏导航，以及哨兵 → 重载样车 → 哨兵 |
-| [桌面近景 · M](screenshots/sentry/ul3-sentry-desktop.png) | 红方 01 车体直立，轮组接地，上装完整可见。面板显示四轮轮速、舵角、行程、整车质量、裁判状态与上装角度 |
-| [操作手 HUD · O](screenshots/sentry/ul3-sentry-hud.png) | 地平线水平，双方六车血量和训练裁判提示可见。本车血量 400/400、弹量 750/750、热量 0/240，静止截图中功率 3.0/100 W、缓冲 60.0/60 J |
+| 测试 | 通过 | 失败 | 跳过 | 运行方式 |
+| --- | ---: | ---: | ---: | --- |
+| Python 全量 | 255 | 0 | 0 | `.venv-Darwin/bin/python -m unittest discover -s tests -p "test_*.py"`，耗时 1108.055 秒 |
+| JavaScript 全量 | 17 | 0 | 0 | Playwright 自带 Node.js 执行 `"$NODE" --test tests/*.mjs`，同时设置两个房间地址 |
+| [Sentry UI 单独运行](../tests/test_sentry_ui.mjs) | 7 | 0 | 0 | `SENTRY_URL=… "$NODE" --test tests/test_sentry_ui.mjs`，这 7 项已包含在全量结果中 |
+
+- **[驾驶席与 M 面板](screenshots/sentry/ul3-sentry-autonomous.png)**　红方 01 行驶中，车体和轮组完整可见。菜单显示「自主决策 (BT)」、估计位姿、地图与回波，左侧同时显示四轮转速、舵角、行程和裁判状态。
+- **[操作手 HUD](screenshots/sentry/ul3-sentry-autonomous-hud.png)**　左下角显示「Odin1 地面导航」和「自主 · 接敌」。双方六车血量、场地定位、功率与缓冲均可见。
+- **模式与接管**　依次启用中央驻留、巡航、返回补给和自主决策。验证关闭导航、W 接管、轮速响应、空格制动、红方 02 隐藏导航，以及哨兵 → 重载样车 → 哨兵。
+- **实时分支**　默认插件搜索时也会显示「自主 · 接敌」。浏览器同时核对 WebSocket 中的 `engagement_active=true`、`bt_branch=center`、`bt_node=go_center` 和 `bt_state=RUNNING`。
+
+## 第三阶段架构
+
+| 模块 | 数据与职责 |
+| --- | --- |
+| [Odin1 零作弊导航](odin1-sentry-nav.md) | 接收一次开局放置指令，随后用轮速、转向反馈、陀螺和单台 Odin1 局部点云从空图定位建图。标准样车和哨兵共享导航核心。[AST 测试](../tests/test_odin1_zero_cheat.py)检查依赖、传感器和房间边界。 |
+| [行为树](sentry-autonomous-decision.md) | 参考 `pb2025_sentry_behavior` 的条件检查与黑板设计，用 Python 实现。每步依据本席裁判信息、公开控区状态和估计位姿，按停车、撤退补给、争夺中央、巡逻的优先级选择目标。 |
+| [UL3 裁判](../arena/cross_referee.py) | 两队补给中心关于原点镜像，半径均为 0.40 m。裁判独立计算己方入区与恢复。存活且最近 1 秒未受伤时每 100 ms 恢复 4 HP，空弹持续满足条件 1 秒后补满。 |
+| [默认接敌插件](../arena/sentry_engage.py) | `Room` 省略策略或收到 `None` 时注入 `VisionEngagementPolicy`。只有哨兵自主模式调用，补给驻留时仍保持底盘制动。可显式注入 `NullEngagementPolicy()`。插件和裁判使用仿真世界数据，导航核心不接收这些场景数据。 |
 
 [集成前的接口清单](sentry-integration-brief.md) 记录了 `a3f29a5` 的旧结构。本版哨兵启用裁判，状态包含全场及单车的 `referee`、上装关节和功率遥测。操作手视角显示本车状态、双方血量和功率缓冲，过洞步兵专用帮助保持隐藏。
 
@@ -42,7 +54,7 @@
 
 浏览器验证了四种车型切换、加速制动、轮端反馈、三种导航和手动接管。Mac 上 Chrome 的 Metal 渲染回调约 60 次/秒，强制使用 SwiftShader 时约 2 次/秒。两次发布包验收均无控制台错误。软件渲染在高负载下曾触发输入超时，仍保留 250 ms 失联停车保护。[正面](screenshots/sentry/front.png) · [侧面](screenshots/sentry/side.png) · [俯视](screenshots/sentry/top.png) · [碰撞盒、轮心、质心与雷达](screenshots/sentry/quarter-markers.png) · [场内近景](screenshots/sentry/ul3-near.png) · [驾驶席导航](screenshots/sentry/ul3-navigation.png)。独立测试脚本、日志及更多截图保存在本机 `results/sentry-qa/`。
 
-## 上一版双机发布记录（`76e26ab`）
+## 历史双机发布记录（`76e26ab`）
 
 Mac 的 launchd 和联想的 systemd 用户服务均使用 `--field ul3 --profile sentry`。版本目录 `76e26ab12-sentry-20261215T055050Z` 的 323 个文件哈希一致，旧版本与录像均保留。联想首次切换因缺少 curl 触发回滚，改用 Python 标准库检查后重新启动成功。
 

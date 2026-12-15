@@ -265,10 +265,19 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
   page.on('request',r=>{if(r.url().includes('/sentry.glb'))requests.push(r.url())});
-  page.on('websocket',socket=>socket.on('framesent',({payload})=>{
-    const msg=JSON.parse(payload);
-    if(msg.type==='input')inputs.push(msg);
-  }));
+  let autonomous;
+  page.on('websocket',socket=>{
+    socket.on('framesent',({payload})=>{
+      const msg=JSON.parse(payload);
+      if(msg.type==='input')inputs.push(msg);
+    });
+    socket.on('framereceived',({payload})=>{
+      const {navigation}=JSON.parse(payload);
+      if(navigation?.enabled&&navigation.mode==='autonomous'&&navigation.bt_branch){
+        autonomous??=navigation;
+      }
+    });
+  });
   const q=s=>page.locator(s),click=s=>q(s).click();
   const waitText=(id,text)=>page.waitForFunction(([id,text])=>
     document.getElementById(id)?.textContent.includes(text),[id,text]);
@@ -286,9 +295,16 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   assert.match(telemetry,/云台 Y -?\d+\.\d° \/ P -?\d+\.\d°/);
   await click('#seatBtn');
   for(const [mode,label] of [['center','中央驻留'],['patrol','巡航'],['supply','返回补给'],
-                             ['autonomous','自主 · 争夺中心']]){
+                             ['autonomous','自主 · 接敌']]){
     await q('#navMode').selectOption(mode);
     await click('#navEnable');await waitText('navStatus',label);
+    if(mode==='autonomous'){
+      // The default policy's activity badge takes precedence over the BT branch label.
+      assert.equal(autonomous.engagement_active,true);
+      assert.equal(autonomous.bt_branch,'center');
+      assert.equal(autonomous.bt_node,'go_center');
+      assert.equal(autonomous.bt_state,'RUNNING');
+    }
     await click('#seatBtn');
   }
   await page.waitForFunction(()=>/回波 [1-9]/.test(document.getElementById('navStatus').textContent));

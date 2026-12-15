@@ -42,6 +42,9 @@ class Room:
         self.serial = 0
         self.loading = first
         self.members = {}
+        if engagement_policy is None:
+            from .sentry_engage import VisionEngagementPolicy
+            engagement_policy = VisionEngagementPolicy()
         self.navigation = NavigationSlot(engagement_policy)
         self.controls = {}
         self.step_deltas = {}

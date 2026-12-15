@@ -59,7 +59,8 @@ class SentryDriver:
                 nav.arrivals += 1
             nav.state, nav.fsm, nav.move = 'holding', 'supply', STOP
             nav.path.clear()
-            return STOP
+            self.engagement = self.policy.evaluate(self.world, SEAT, self.board, packet.t)
+            return self._with_overrides(STOP, decision, self.engagement)
         move = nav.command(packet)
         if nav.state not in ('scanning', 'driving', 'holding') or nav.fsm in ('evade', 'recovery'):
             return move
