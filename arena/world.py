@@ -5,6 +5,7 @@ import numpy as np
 from . import cross
 from .cross_referee import Referee
 from .league import League, duration
+from .rune import PowerRune
 from .cart import Cart, CartProfile, body, load_profile
 
 FIELDS = ('ul3', 'ul1', 'uc')
@@ -50,13 +51,18 @@ class World:
         else:
             self.carts = [Cart(self.model, i, configuration) for i in range(len(self.spawns))]
         self.referee = None
+        self.rune = None
         if self.shooter:
             self.referee = Referee(self.shooter, free=free)
             self.referee.bind_field(self.model)
             self.power_limit_w = float(self.shooter['robot']['chassis_power_limit_w'])
             self.power_buffer_max_j = float(self.shooter['robot']['chassis_power_buffer_j'])
+            if self.field == 'uc':
+                self.rune = PowerRune()
             for cart in self.carts:
                 cart.referee = self.referee
+                if self.rune is not None:
+                    cart.rune = self.rune
         if custom:
             self.chassis = self.carts[0].info(configuration)
         self.teams = [int(i >= len(self.carts) // 2) for i in range(len(self.carts))]
@@ -130,6 +136,8 @@ class World:
             self.referee.reset()
             for i, cart in enumerate(self.carts):
                 self.referee.register(i, cart.projectile_type)
+        if self.rune is not None:
+            self.rune.reset()
 
     def reset(self):
         mj.mj_resetData(self.model, self.data)
@@ -244,6 +252,8 @@ class World:
         else:
             mj.mj_step(self.model, data)
         self.tick += 1
+        if self.rune is not None:
+            self.rune.scan_projectiles(data, self.carts, self.tick * PERIOD)
         if self.referee is not None:
             now_ms = int(round(self.tick * PERIOD * 1000))
             self.referee.tick(now_ms)

@@ -45,6 +45,7 @@ class Room:
         self.navigation = NavigationSlot()
         self.controls = {}
         self.step_deltas = {}
+        self.vision_seats = set()
         self.paused = False
         self.recording = False
         self.frames = []
@@ -94,6 +95,7 @@ class Room:
             self.fault = None
             self.controls.clear()
             self.step_deltas.clear()
+            self.vision_seats.clear()
             self.members = dict.fromkeys(self.members, -1)
             self.world = world
             self.vehicle_rev.clear()
@@ -163,6 +165,7 @@ class Room:
         self.navigation.cancel()
         self.controls.clear()
         self.step_deltas.clear()
+        self.vision_seats.clear()
 
     def command(self, uid, msg, when):
         op = msg.get("type")
@@ -170,6 +173,9 @@ class Room:
             self.members[uid] = -1
             return
         if op == "_quit":
+            old_seat = self.members.get(uid, -1)
+            if old_seat >= 0:
+                self.vision_seats.discard(old_seat)
             self.navigation.cancel(uid)
             self.members.pop(uid, None)
             self.vehicle_edits.pop(uid, None)
@@ -183,12 +189,30 @@ class Room:
             return
         if op == 'navigation':
             return self.navigation.command(self, uid, msg, when)
+        if op == 'vision':
+            seat = self.members[uid]
+            if seat < 0:
+                raise ValueError('请先选择驾驶席')
+            if self.cursor is not None:
+                raise ValueError('请先退出回放')
+            if not self.world or getattr(self.world, 'rune', None) is None:
+                raise ValueError('仅 RMUC 场地过洞步兵支持一键能量机关视觉识别')
+            want = msg.get('enabled')
+            if want is None:
+                want = seat not in self.vision_seats
+            if bool(want):
+                self.vision_seats.add(seat)
+            else:
+                self.vision_seats.discard(seat)
+            return
         if op == 'seat':
             i = msg.get('i')
             if type(i) is not int or i < -1 or i >= len(self.world.carts):
                 raise ValueError('无效驾驶席')
             if i >= 0 and i in self.members.values() and i != self.members[uid]:
                 raise ValueError('该驾驶席已有人')
+            if self.members[uid] >= 0 and self.members[uid] != i:
+                self.vision_seats.discard(self.members[uid])
             self.navigation.cancel(uid)
             self.members[uid] = i
             self.controls.pop(uid, None)
@@ -329,13 +353,18 @@ class Room:
                 continue
             moves[seat] = STOP
             ys, ps = self.step_deltas.pop(uid, (0., 0.))
+            vis = seat in self.vision_seats
             if uid in self.controls:
                 when, values, frame = self.controls[uid]
                 if now-when < .25:
-                    if (ys or ps or frame != 'chassis') and steps > 0:
-                        moves[seat] = (*values, ys / steps, ps / steps, frame)
+                    if (ys or ps or frame != 'chassis' or vis) and steps > 0:
+                        moves[seat] = (*values, ys / steps, ps / steps, frame, vis)
                     else:
                         moves[seat] = values
+                elif vis:
+                    moves[seat] = (*STOP, False, False, 0., 0., None, 0., 0., 'chassis', True)
+            elif vis:
+                moves[seat] = (*STOP, False, False, 0., 0., None, 0., 0., 'chassis', True)
         for _ in range(steps):
             if not self.world.ended:
                 if self.navigation.driver:
@@ -384,7 +413,10 @@ class Room:
                        replayDuration=self.timestamps[-1] if self.cursor is not None else 0.,
                        cars=[dict(c, driver=drivers.get(c['i'])) for c in frame['cars']])
         if payload['ready'] and not self.loading:
-            payload['powerRune'] = rune_display(payload['field'], self.profile, frame['t'])
+            if self.world and getattr(self.world, 'rune', None) is not None and self.cursor is None:
+                payload['powerRune'] = self.world.rune.state()
+            else:
+                payload['powerRune'] = rune_display(payload['field'], self.profile, frame['t'])
             if has_navigation(self.world):
                 payload['navigation'] = self.navigation.status()
         self.packet = json.dumps(payload, ensure_ascii=False, separators=(',',':'), allow_nan=False)

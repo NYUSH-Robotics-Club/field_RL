@@ -30,5 +30,14 @@ python -B server.py --field uc --profile sample
 
 ```sh
 python -B -m unittest discover -s tests -p test_rune.py -v
+python -B -m unittest discover -s tests -p test_cross_rune_vision.py -v
 python -B -m tests.test_rune_browser
 ```
+
+## 过洞步兵一键视觉识别与大能量机关跟踪（`cross` + `uc`）
+
+在 RMUC 场地选择 **过洞步兵（`cross`）** 并入座后，大能量机关进入可交互变速旋转模式（$\omega(t) = 0.780\sin(1.884 t) + 1.305\text{ rad/s}$）：
+
+- 点击右上角 **视觉打符** 或按快捷键 **U**（或发送 WS 消息 `{"type":"vision","enabled":true}`），一键开启车载模拟相机视觉识别（`arena/cross_vision.py`）。
+- 视觉模块基于头端虚拟相机坐标系输出对齐 `crosstunnel-infantry` 契约（`CboardVisionTarget` / `InfantryAim`）的误差与连续电机目标，经 `PosturePlanner.apply_manual(absolute_aim=True)` 闭环驱动下位 `yaw` + `small pitch` 电机，并结合空气阻力弹道与旋转超前预测在锁定时自动触发供弹与发射。
+- 弹丸命中当前待激活扇叶后实时累计 `hits`（`0..5`）与完整激活轮次 `activations`，再次按 **U** 或点击按钮立即平滑切回手动操控。

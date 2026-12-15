@@ -131,10 +131,14 @@ export function mountRune(scene){
     }
   }
   return ({t=0,powerRune})=>{
-    // Absolute frame time also covers pause, reset and backwards seeks.
-    rotor.quaternion.setFromAxisAngle(AXIS,(t%10)*TAU/10);
+    // Use interactive Big Rune angle when available; fall back to passive clock.
+    const angle=typeof powerRune?.angle==='number'?powerRune.angle:(t%10)*TAU/10;
+    rotor.quaternion.setFromAxisAngle(AXIS,angle);
     panels.forEach((panel,i)=>{
-      panel.material.color.setScalar(powerRune?.panels[i%5]?1:.055);
+      const idx=i%5;
+      const isActive=powerRune?.interactive&&powerRune.activeIndex===idx;
+      const isOn=Boolean(powerRune?.panels?.[idx]);
+      panel.material.color.setScalar(isActive?1.35:isOn?0.85:.055);
     });
   };
 }

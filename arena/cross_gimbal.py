@@ -132,6 +132,11 @@ class Intent:
     posture: str = KEEP
     armed: bool = True
     fresh: bool = True
+    vision_requested: bool = False
+    absolute_aim: bool = False
+    reset_aim: bool = False
+    aim_yaw: float = 0.
+    aim_pitch: float = 0.
 
 
 @dataclass
@@ -170,6 +175,7 @@ class Posture:
     yaw_align_speed: float = 1.
     small_align_speed: float = .8
     path_phase_error: float = .025
+    path_phase_pause_ratio: float = .5
     transition_seconds: float = 1.2
     manual_lead: float = .05
     settled_ms: int = 50
@@ -177,6 +183,12 @@ class Posture:
     no_progress_ms: int = 1500
     enable_timeout_ms: int = 500
     path_verified: bool = False
+    # Calibrated encoder windows ported from control/board/pitch_limit_calibration.hpp:
+    # (extended, retracted, transition) as (low_rad, high_rad) per pitch axis.
+    pitch_envelopes_enabled: bool = True
+    small_vision_max: float = 0.
+    small_envelope: tuple = ()
+    big_envelope: tuple = ()
 
 
 @dataclass
@@ -319,6 +331,7 @@ class PosturePlanner:
         self.progress_at = 0
         self.progress_position = 0.
         self.phase = 0.
+        self.phase_lag_ms = 0.
         self.locked_yaw = 0.
         self.yaw_reference = 0.
         self.folded_yaw_alignment = False
@@ -332,6 +345,7 @@ class PosturePlanner:
         self.entered = self.progress_at = now
         self.settled_started = False
         self.progress_position = 0.
+        self.phase_lag_ms = 0.
 
     def fail(self, fault):
         if self.fault != NONE:
@@ -356,16 +370,25 @@ class PosturePlanner:
     def apply_manual(self, fb, intent):
         p = self.c.posture
         yaw, small, big = fb['yaw'], fb['small'], fb['big']
+        if intent.reset_aim:
+            self.targets.position[0] = yaw.position
+            self.targets.position[1] = small.position
         for axis in range(2):
             actual = yaw.position if axis == 0 else small.position
             delta = intent.yaw_delta if axis == 0 else intent.pitch_delta
             target = self.targets.position[axis]
-            # Reversing the input must discard the outward lead immediately.
-            if delta * (target - actual) < 0:
+            # Reversing manual input discards outward lead immediately.
+            if not intent.absolute_aim and delta * (target - actual) < 0:
                 target = actual
-            self.targets.position[axis] = clamp(target + delta,
+            if intent.absolute_aim:
+                requested = intent.aim_yaw if axis == 0 else intent.aim_pitch
+            else:
+                requested = target + delta
+            self.targets.position[axis] = clamp(requested,
                                                 actual - p.manual_lead, actual + p.manual_lead)
         upper = small_upper_at(self.c, big.position)
+        if intent.absolute_aim and p.small_vision_max > upper:
+            upper = p.small_vision_max
         buffered = small_buffered_bounds(self.c, p.small_manual_min, upper, big.position)
         self.targets.position[1] = clamp(self.targets.position[1], buffered[0], buffered[1])
 
@@ -381,9 +404,25 @@ class PosturePlanner:
         folded_yaw_safe = (p.folded_yaw_recovery_enabled
                            and yaw_raw >= p.folded_yaw_safe_raw[0] - .01
                            and yaw_raw <= p.folded_yaw_safe_raw[1] + .01)
-        extended_pose = (near(big.position, p.big_extended, p.tolerance)
-                         and small.position >= p.small_manual_min - p.tolerance
-                         and small.position <= p.small_manual_max + p.tolerance)
+        use_env = bool(p.pitch_envelopes_enabled and len(p.small_envelope) == 3 and len(p.big_envelope) == 3)
+
+        def calibrated_pose(pose_idx):
+            s_lo, s_hi = p.small_envelope[pose_idx]
+            b_lo, b_hi = p.big_envelope[pose_idx]
+            if pose_idx == 0 and p.mapped_small_upper:
+                # Allow small tolerance around the big-coupled upper curve so
+                # brief chassis bumps do not false-trip alignment while extended.
+                s_hi = max(s_hi, small_upper_at(c, big.position)) + p.tolerance
+                s_lo = s_lo - p.tolerance
+            return (small.position >= s_lo - quantization
+                    and small.position <= s_hi + quantization
+                    and big.position >= b_lo - quantization
+                    and big.position <= b_hi + quantization)
+
+        extended_pose = (calibrated_pose(0) if use_env else
+                         (near(big.position, p.big_extended, p.tolerance)
+                          and small.position >= p.small_manual_min - p.tolerance
+                          and small.position <= p.small_manual_max + p.tolerance))
 
         def folded_arrival():
             error = (small.position - p.small_retracted, big.position - p.big_retracted)
@@ -394,8 +433,11 @@ class PosturePlanner:
             return True
 
         def folded_pose():
-            return (near(small.position, p.small_retracted, p.tolerance + quantization)
-                    and near(big.position, p.big_retracted, p.tolerance + quantization))
+            if use_env:
+                return calibrated_pose(1)
+            return folded_arrival() or (
+                near(small.position, p.small_retracted, p.tolerance + quantization)
+                and near(big.position, p.big_retracted, p.tolerance + quantization))
 
         self.targets.manual_allowed = False
         self.targets.velocity = [0., 0., 0.]
@@ -404,10 +446,13 @@ class PosturePlanner:
                 self.fail(FEEDBACK)
             self.targets.enabled = False
             return self.targets
-        travel = (small.position >= min(p.small_retracted, p.small_manual_min) - p.tolerance
-                  and small.position <= max(p.small_retracted, p.small_manual_max) + p.tolerance
-                  and big.position >= min(p.big_extended, p.big_retracted) - p.tolerance
-                  and big.position <= max(p.big_extended, p.big_retracted) + p.tolerance)
+        if use_env:
+            travel = calibrated_pose(2)
+        else:
+            travel = (small.position >= min(p.small_retracted, p.small_manual_min) - p.tolerance
+                      and small.position <= max(p.small_retracted, p.small_manual_max) + p.tolerance
+                      and big.position >= min(p.big_extended, p.big_retracted) - p.tolerance
+                      and big.position <= max(p.big_extended, p.big_retracted) + p.tolerance)
         if not travel:
             self.fail(TRAVEL)
             self.targets.enabled = False
@@ -504,12 +549,15 @@ class PosturePlanner:
         elif intent.posture != KEEP:
             self.goal = intent.posture
         if yaw_excursion:
-            # Pause the coupled pitch path at feedback while yaw returns.
-            self.targets.position = [self.locked_yaw, small.position, big.position]
+            # Pause the coupled pitch path at its current trajectory hold while
+            # yaw returns (re-writing targets to measured every tick would zero
+            # position error and let gravity pull an uncompensated pitch axis).
+            self.targets.position = [self.locked_yaw, self.targets.position[1], self.targets.position[2]]
             self.targets.velocity = [0., 0., 0.]
             self.settled_started = False
-            self.entered += int(dt * 1000.)
-            self.progress_at += int(dt * 1000.)
+            dt_ms = int(_round(dt * 1000.))
+            self.entered += dt_ms
+            self.progress_at += dt_ms
             return self.targets
         stable = self.state in (EXTENDED, RETRACTED)
         if stable and ((self.state == EXTENDED and self.goal == GOAL_RETRACTED)
@@ -557,6 +605,14 @@ class PosturePlanner:
             remaining = abs(self.locked_yaw - self.targets.position[0])
             speed = min(p.yaw_align_speed, sqrt(2. * 8. * remaining))
             self.targets.position[0] = approach(self.targets.position[0], self.locked_yaw, speed * dt)
+            if self.folded_yaw_alignment:
+                self.targets.position[1] = p.small_retracted
+                self.targets.position[2] = p.big_retracted
+            else:
+                upper = small_upper_at(self.c, big.position)
+                buffered = small_buffered_bounds(self.c, p.small_manual_min, upper, big.position)
+                self.targets.position[1] = clamp(self.targets.position[1], buffered[0], buffered[1])
+                self.targets.position[2] = p.big_extended
             inner = min(-p.yaw_alignment_offset[0], p.yaw_alignment_offset[1]) * .5
             if self.settled(near(self.targets.position[0], self.locked_yaw, 1e-6)
                             and near(yaw.position, self.yaw_reference, inner), now, 150):
@@ -572,6 +628,7 @@ class PosturePlanner:
         elif self.state == ALIGN_PITCH:
             goal = p.small_extended
             self.targets.position[1] = approach(self.targets.position[1], goal, p.small_align_speed * dt)
+            self.targets.position[2] = p.big_extended
             if self.settled(near(small.position, goal, p.tolerance)
                             and near(self.targets.position[1], goal, 1e-6), now):
                 self.phase = 0.
@@ -586,7 +643,16 @@ class PosturePlanner:
                               / (p.small_retracted - p.small_extended))
             big_progress = ((big.position - p.big_extended)
                             / (p.big_retracted - p.big_extended))
-            together = abs(small_progress - big_progress) <= p.path_phase_error
+            pause_band = p.path_phase_error * clamp(p.path_phase_pause_ratio, .2, 1.)
+            phase_gap = abs(small_progress - big_progress)
+            together = phase_gap <= pause_band
+            if together:
+                self.phase_lag_ms = max(0., self.phase_lag_ms - dt * 1000.)
+            else:
+                self.phase_lag_ms += dt * 1000.
+                if self.phase_lag_ms >= 350.:
+                    self.fail(ALIGNMENT)
+                    return self.targets
             if (together and near(small.position, before[1], p.tracking_error)
                     and near(big.position, before[2], p.tracking_error)):
                 self.phase = min(1., self.phase + dt / p.transition_seconds)
@@ -749,6 +815,7 @@ def build_config(spec=None):
         yaw_align_speed=float(posture_spec['yaw_align_speed_rad_s']),
         small_align_speed=float(posture_spec['small_align_speed_rad_s']),
         path_phase_error=float(posture_spec['path_phase_error']),
+        path_phase_pause_ratio=float(posture_spec.get('path_phase_pause_ratio', .5)),
         transition_seconds=float(posture_spec['transition_seconds']),
         manual_lead=float(posture_spec['manual_lead_rad']),
         settled_ms=int(posture_spec['settled_ms']),
@@ -757,6 +824,30 @@ def build_config(spec=None):
         enable_timeout_ms=int(posture_spec['enable_timeout_ms']),
         path_verified=bool(flags.get('path_verified', False)
                            or simulation.get('bypass_path_verified_gate', False)))
+    # Build calibrated pitch envelopes matching control/board/pitch_limit_calibration.hpp.
+    s_ret_lo = posture.small_retracted + posture.retracted_min_offset[0]
+    s_ret_hi = posture.small_retracted + posture.retracted_max_offset[0]
+    b_ret_lo = posture.big_retracted + posture.retracted_min_offset[1]
+    b_ret_hi = posture.big_retracted + posture.retracted_max_offset[1]
+    b_ext_lo = raw_rad(float(posture_spec.get('big_extended_min_code', 11925)))
+    b_ext_hi = raw_rad(float(posture_spec.get('big_extended_max_code', 13490)))
+    s_trans_hi = raw_rad(
+        float(posture_spec['small_upper_anchor_value_code'])
+        + (3350.0 / 6064.0) * (float(posture_spec['small_upper_anchor_big_code'])
+                               - float(posture_spec.get('big_extended_min_code', 11925)))
+    )
+    posture.small_vision_max = posture.small_extended + 0.68
+    s_vis_env_hi = posture.small_vision_max + 0.16
+    posture.small_envelope = (
+        (posture.small_manual_min, max(posture.small_manual_max, s_vis_env_hi)),
+        (s_ret_lo, s_ret_hi),
+        (min(s_ret_lo, posture.small_manual_min), max(s_trans_hi, posture.small_manual_max, s_vis_env_hi)),
+    )
+    posture.big_envelope = (
+        (b_ext_lo, b_ext_hi),
+        (b_ret_lo, b_ret_hi),
+        (min(b_ext_lo, b_ret_lo), max(b_ext_hi, b_ret_hi)),
+    )
     common = spec['gains']['common']
     gains = {}
     for axis in AXES:

@@ -14,6 +14,7 @@ import numpy as np
 from . import cross_gimbal
 from .cart import CAMERA_POS, CAMERA_PITCH, CAMERA_FOV, PROFILES
 from .cross_motion import WHEELS, MAX_EFFORT, SOURCE_REVISION
+from .cross_vision import RuneVisionTracker
 
 LOCAL = Path(__file__).resolve().parents[1] / 'local-models'
 INSTALLED = all((LOCAL/name).is_file() for name in ('cross-model.json','cross.glb'))
@@ -326,6 +327,8 @@ def _gimbal(name, gimbal, launcher=''):
         axis = axes[code]
         reduction = float(axis['reduction'])
         rng = axis.get('joint_range_rad')
+        if code == 'small' and rng is not None:
+            rng = [min(float(rng[0]), -0.85), float(rng[1])]
         limit = f' limited="true" range="{vec(rng)}"' if rng else ''
         at = f' pos="{vec(pos)}"' if pos else ''
         return (f'<joint name="{name}_gimbal_{code}" type="hinge" '
@@ -569,8 +572,11 @@ class CrossCart:
         self.gimbal_axes = {}
         self.gimbal_rates = (0., 0.)
         self.launcher_body_id = self.body_id
+        self.rune = None
+        self.vision = None
         if gimbal:
             self.gimbal = cross_gimbal.build_controller(gimbal)
+            self.vision = RuneVisionTracker()
             self.gimbal_rates = (float(gimbal['input']['room_yaw_rate_rad_s']),
                                  float(gimbal['input']['room_pitch_rate_rad_s']))
             for code in cross_gimbal.AXES:
@@ -635,6 +641,8 @@ class CrossCart:
         self.angles.fill(0.)
         if self.gimbal is not None:
             self.gimbal.reset()
+        if self.vision is not None:
+            self.vision.reset()
         if self.shooter is not None:
             self.shooter.reset()
             self.ball_stage = [MAGAZINE] * len(self.projectile_bodies)
@@ -690,7 +698,8 @@ class CrossCart:
                 self.gimbal.update_feedback(code, position, velocity, effort, now_ms)
 
     def drive(self, data, forward, left, turn, boost, brake, feed=False, fire=False,
-              yaw=0., pitch=0., posture=None, yaw_step=0., pitch_step=0., frame='chassis'):
+              yaw=0., pitch=0., posture=None, yaw_step=0., pitch_step=0., frame='chassis',
+              vision=False):
         if data.time<=self.time:
             self.controller.reset()
             self.angles.fill(0.)
@@ -698,6 +707,8 @@ class CrossCart:
                 self.shooter.reset()
             if self.gimbal is not None:
                 self.gimbal.reset()
+            if self.vision is not None:
+                self.vision.reset()
         self.time = data.time
         turret_drive = frame == 'turret' and self.gimbal is not None
         if turret_drive and (forward or left):
@@ -710,16 +721,27 @@ class CrossCart:
         self.command = self.controller.step(self.dt,forward,left,turn,boost,brake,rates)
         data.ctrl[self.motors] = self.command.torques
         if self.gimbal is not None:
-            self._aim(data, yaw, pitch, posture, yaw_step, pitch_step, stabilize=turret_drive)
+            self._aim(data, yaw, pitch, posture, yaw_step, pitch_step,
+                      stabilize=turret_drive, vision=bool(vision))
         if self.shooter is not None:
             # The firmware only feeds while the head is extended and healthy.
             allowed = self.gimbal is None or (self.gimbal.shooter_allowed()
                                                and posture not in ('retract', 'retracted'))
-            self._shoot(data, feed and allowed, fire and allowed)
+            v_fire = fire
+            v_feed = feed
+            if (self.vision is not None and self.vision.enabled
+                    and self.vision.target.valid and allowed):
+                if self.vision.target.reachable:
+                    v_fire = True
+                if self.vision.target.auto_fire:
+                    v_feed = True
+                    v_fire = True
+            self._shoot(data, v_feed and allowed, v_fire and allowed)
             return self._release(data)
         return False
 
-    def _aim(self, data, yaw, pitch, posture, yaw_step=0., pitch_step=0., stabilize=False):
+    def _aim(self, data, yaw, pitch, posture, yaw_step=0., pitch_step=0.,
+             stabilize=False, vision=False):
         """Feed the gimbal controller and convert its torque commands.
 
         The room input carries keyboard rates in [-1, 1] plus optional one-shot
@@ -727,21 +749,14 @@ class CrossCart:
         counter-clockwise and positive pitch raises the muzzle. When stabilize
         is enabled (operator turret-frame driving), counter-feed the chassis
         yaw rate so chassis turns/spins keep the view steady in world space.
+        When vision is enabled on UC, feed absolute motor targets from
+        RuneVisionTracker matching crosstunnel-infantry's InfantryAim contract.
         """
         now_ms = int(round(data.time*1000))
         goal = {'extend': cross_gimbal.GOAL_EXTENDED,
                 'extended': cross_gimbal.GOAL_EXTENDED,
                 'retract': cross_gimbal.GOAL_RETRACTED,
                 'retracted': cross_gimbal.GOAL_RETRACTED}.get(posture, cross_gimbal.KEEP)
-        yaw_delta = float(yaw)*self.gimbal_rates[0]*self.dt + float(yaw_step)
-        if stabilize and self.gimbal.shooter_allowed() and posture not in ('retract', 'retracted'):
-            chassis_wz = float(data.qvel[self.qvel_adr + 5])
-            if abs(chassis_wz) > .01:
-                yaw_delta -= chassis_wz * self.dt
-        intent = cross_gimbal.Intent(
-            yaw_delta=yaw_delta,
-            pitch_delta=float(pitch)*self.gimbal_rates[1]*self.dt + float(pitch_step),
-            posture=goal)
         for code,(actuator,dof,qpos_adr) in self.gimbal_actuators.items():
             axis = self.gimbal_axes[code]
             sign, reduction = axis['direction'], axis['reduction']
@@ -751,6 +766,42 @@ class CrossCart:
             # so the sign belongs to the torque conversion as well.
             effort = data.actuator_force[actuator]/(sign*reduction)
             self.gimbal.update_feedback(code, position, velocity, effort, now_ms)
+
+        use_vision = False
+        reset_aim = False
+        aim_yaw = 0.
+        aim_pitch = 0.
+        if self.vision is not None:
+            was_on = self.vision.enabled
+            want = bool(vision and self.rune is not None)
+            self.vision.enabled = want
+            if want and self.gimbal.shooter_allowed() and posture not in ('retract', 'retracted'):
+                vt = self.vision.update(data, self, self.rune, now_ms, self.rune.t)
+                if vt.valid:
+                    use_vision = True
+                    aim_yaw = vt.aim_yaw
+                    aim_pitch = vt.aim_pitch
+            else:
+                self.vision.target.auto_fire = False
+                if not want:
+                    self.vision.target.valid = False
+                    if was_on:
+                        reset_aim = True
+
+        yaw_delta = float(yaw)*self.gimbal_rates[0]*self.dt + float(yaw_step)
+        if not use_vision and stabilize and self.gimbal.shooter_allowed() and posture not in ('retract', 'retracted'):
+            chassis_wz = float(data.qvel[self.qvel_adr + 5])
+            if abs(chassis_wz) > .01:
+                yaw_delta -= chassis_wz * self.dt
+        intent = cross_gimbal.Intent(
+            yaw_delta=0. if use_vision else yaw_delta,
+            pitch_delta=0. if use_vision else float(pitch)*self.gimbal_rates[1]*self.dt + float(pitch_step),
+            posture=goal,
+            vision_requested=use_vision,
+            absolute_aim=use_vision,
+            reset_aim=reset_aim,
+            aim_yaw=aim_yaw,
+            aim_pitch=aim_pitch)
         output = self.gimbal.step(self.dt, now_ms, intent)
         for code,(actuator,_,_) in self.gimbal_actuators.items():
             axis = self.gimbal_axes[code]
@@ -903,6 +954,8 @@ class CrossCart:
                     axis['effort'] = 0.
             state['gimbal']['joints'] = {code: round(float(data.qpos[q]), 5)
                                           for code, (_, _, q) in self.gimbal_actuators.items()}
+        if self.vision is not None:
+            state['vision'] = self.vision.snapshot()
         return state
 
     def projectiles(self, data):

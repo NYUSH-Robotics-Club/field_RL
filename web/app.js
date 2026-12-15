@@ -210,6 +210,7 @@ window.addEventListener('keydown',e=>{
   }
   if(e.repeat)return;
   if(e.code==='KeyB'&&!operating&&!blocked()&&loaded)runeView.toggle();
+  if(e.code==='KeyU'&&!blocked()&&loaded){e.preventDefault();runeView.toggleVision();return}
   if(e.code==='KeyO'&&!blocked()){e.preventDefault();cockpit(!operating);return}
   if(operating&&['KeyC','KeyV','Slash'].includes(e.code))return;
   switch(e.code){
@@ -463,7 +464,7 @@ function animate(now){
 }
 try{
   arena=new Arena($('track'));
-  runeView=mountRuneView(arena,camera);
+  runeView=mountRuneView(arena,camera,{send,toast,getSeat:()=>mine});
   opHud=mountOperator({arena,onExit:()=>cockpit(false)});
   lab=mountLab({arena,getState:()=>state,getSeat:()=>mine,getFocus:()=>focus,getKey:()=>key,
     isAdmin:()=>admin,isActive:active,release,toast,send,menus});
