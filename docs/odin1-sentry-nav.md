@@ -85,7 +85,7 @@ print(world.tick, nav.status())
 ## 核对依据
 
 - RoboMaster 开源项目[深圳北理莫斯科大学北极熊战队 2025 导航架构](https://github.com/SMBU-PolarBear-Robotics-Team/pb2025_sentry_nav/blob/main/README_en.md)将 Nav2 全局路径规划与[全向底盘路径跟随](https://github.com/SMBU-PolarBear-Robotics-Team/pb_omni_pid_pursuit_controller)分开。这里只核对底盘导航的分层思路。样车分别用 `GroundMap.plan` 和 `Navigator._follow` 实现这两层，未引入该项目的代码或运行依赖。
-- 只读核对本地 `rm-cboard-control-sentry` 的 `sentry-test` 分支，提交 `a1dd7ec7fb83dfa04a8a0d88410b2ab6d9b6f0db`。仅查阅 `core/chassis/chassis_strategy.h` 与 `adapters/chassis/mecanum_chassis_strategy.c` 的底盘接口。参考工程将归一化车体平移、转动输入与轮组运算分开。本原型只沿用这种分层，正负方向和限速以本项目 [cart.py](../arena/cart.py) 和 [sentry.py](../arena/sentry.py) 为准，不链接参考工程。
+- 只读核对本地 `rm-cboard-control-sentry` 的 `sentry-test` 分支，提交 `a1dd7ec7fb83dfa04a8a0d88410b2ab6d9b6f0db`。核对了 `core/chassis/chassis_strategy.h`、`application/chassis/sentry_controller.c` 和 `adapters/chassis/mecanum_chassis_strategy.c` 的底盘约定。参考工程将归一化车体平移、转动输入与轮组运算分开。哨兵沿用这种分层及舵轮短转向、轮速反向的约定，正负方向和限速以本项目 [cart.py](../arena/cart.py) 和 [sentry.py](../arena/sentry.py) 为准，不链接参考工程。
 - [MuJoCo 射线 API](https://mujoco.readthedocs.io/en/stable/APIreference/APIfunctions.html#mj-multiray) 说明了运动学更新、几何分组及批量最近交点的语义。这里用私有分组屏蔽整个车体子树，避免只排除根刚体后仍测到自身轮体。
 - Nav2 的[传感器与占用更新](https://docs.nav2.org/rolling/configuration_and_development/first_time_robot_setup_guide/sensors/mapping_localization/)和[膨胀层](https://docs.nav2.org/rolling/configuration_and_development/configuration_guide/core_servers/costmap_2d/costmap_plugins/inflation/)分别说明了沿射线清除、端点标记和距离衰减代价。本实现另外保留不可清除的地面禁区。
 - [Smac 2D](https://docs.nav2.org/rolling/configuration_and_development/configuration_guide/planners_plugins/smac/smac_2d/configuring_smac_2d/) 采用带代价的全向 A*。[Regulated Pure Pursuit](https://docs.nav2.org/rolling/configuration_and_development/configuration_guide/controller_plugins/configuring_regulated_pp/) 介绍了前视点、接近终点时降速和沿运动方向检查碰撞。原型借鉴这些做法，自行实现平面全向跟随，没有接入 Nav2 插件。
@@ -98,7 +98,7 @@ print(world.tick, nav.status())
 
 本原型使用仿真真值位姿、已知场地几何及近距车体真值，没有实现 SLAM。保守包围盒可能封闭可通行的窄缝。单传感器视场有盲区，盲区内的新障碍可能只触发近距停车，无法立即绕行。制动不会撤销外力造成的位移，无法保证其他车辆高速撞入时仍无接触。运行仅限 UL3 普通地垫和 CAD 浮雕地垫的地面路线，没有跨层路线、跳跃动作或实机接口。
 
-在项目根目录使用项目 Python 3.12 运行 `python -B -m unittest discover -s tests -p 'test_odin1_*.py' -v`。用例覆盖解析距离、车轮排除、遮挡、占用清除和过期、巡航绕行、中央驻留、返程、两侧禁区、扫描间制动、替换碰撞几何、驾驶权、生命周期与本地 WebSocket。原静态兼容性可另跑 `test_lidar.py` 和 `test_depth.py`。
+在项目根目录使用项目 Python 3.12 运行 `python -B -m unittest discover -s tests -p 'test_odin1_*.py' -v`。另跑 `python -B -m unittest discover -s tests -p 'test_sentry*.py' -v` 检查哨兵。用例覆盖解析距离、车轮排除、遮挡、占用清除和过期、巡航绕行、中央驻留、返程、两侧禁区、扫描间制动、替换碰撞几何、驾驶权、生命周期与本地 WebSocket。原静态兼容性可另跑 `test_lidar.py` 和 `test_depth.py`。
 
 单传感器回归检查实际扫描次数、安装位姿、角网格和采样时刻。临时障碍回归在原比例 UL3 上执行 `hold`，第 1800 步把 4 号席移至 (−4.7, −0.1)，第 4100 步恢复到 (5.55, −2.72)。检查样车与其他车无接触、全程避开静态禁区并最终驻留中央。另有独立用例复现 (−5.40, 0.50) 附近连续绕过旧路径点的情况。
 
