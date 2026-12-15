@@ -1,0 +1,50 @@
+# cross_tunnel · 过洞步兵仿真与姿态回归
+
+本分支从 [V1.1](README.md) 保留完整的场地、物理引擎和浏览器客户端。重点是伸缩姿态边界、连续切换和车体运动时的稳定性。所有专题文件按仓库相对路径列在 [BRANCH_FILES.txt](BRANCH_FILES.txt)。
+
+## 启动与复现
+
+从仓库根目录运行，需要 [uv](https://docs.astral.sh/uv/getting-started/installation/)。浏览器地址为 <http://127.0.0.1:8765/>，用 Ctrl+C 停服。
+
+```sh
+sh start.sh --field ul3 --profile cross --open
+```
+
+按 **M** 查看轮端遥测。检查混编时将 `cross` 换为 `mixed`，按 **C** 确认驾驶席车型。复现姿态问题时优先运行下方的独立压力测试，避免在队友使用的房间重置场地。
+
+## 从输入到仿真帧
+
+| 环节 | 代码与资料 |
+|---|---|
+| 席位输入与显示 | [web/app.js](web/app.js) 采集输入，[web/vehicles.js](web/vehicles.js) 解析当前车型，[web/cross.js](web/cross.js) 和 [样式](web/cross.css) 更新状态面板，[web/arena.js](web/arena.js) 绘制关节姿态 |
+| 房间与车辆 | [server.py](server.py) 接收消息，[session.py](arena/session.py) 分配席位，[world.py](arena/world.py) 推进物理，[cross.py](arena/cross.py) 组合车辆模型并发布状态 |
+| 底盘与原生库 | [cross_motion.py](arena/cross_motion.py) 处理四轮运动，[cross_native.py](arena/cross_native.py) 封装本地控制库。接口与平台范围见[底盘说明](docs/cross-motion.md)、[原生运动说明](docs/native-motion.md) |
+| 姿态边界与云台 | [cross_gimbal.py](arena/cross_gimbal.py) 维护姿态规划和状态切换。核对到位窗口、同步暂停、路面扰动和反复伸缩场景时对照[姿态压力测试](tests/test_cross_posture_stress.py)及[云台文档](docs/cross-gimbal.md) |
+| 发射机构与裁判 | [cross_shooter.py](arena/cross_shooter.py) 维护模拟机构状态，[cross_referee.py](arena/cross_referee.py) 处理裁判状态与补给，[league.py](arena/league.py) 处理场地计分。参阅[仿真判定文档](docs/cross-shooter.md)与[比赛规则](docs/rules.md) |
+| UC 联动 | [cross_vision.py](arena/cross_vision.py)、[rune.py](arena/rune.py) 和 [web/rune.js](web/rune.js) 覆盖模拟相机与机关显示，详见[UC 说明](docs/uc-rune.md) |
+| 资源与工程记录 | [local-models/](local-models/) 包含模型、原生库和 [cross-definition/](local-models/cross-definition/) 资源。[固件建议记录](docs/crosstunnel-firmware-recommendations.md) 与仿真代码分开维护，桌面测试结果只覆盖仿真环境 |
+
+## 回归与压力测试
+
+以下命令在仓库根目录执行。单项压力测试包含运动中切换姿态、重复伸缩、UL3 颠簸和随机输入。全组命令包含这项测试，预取 UC 参考几何可避免跳过跨场地用例。
+
+```sh
+export UV_PROJECT_ENVIRONMENT=".venv-$(uname -s)"
+uv sync --locked --python 3.12
+. "$UV_PROJECT_ENVIRONMENT/bin/activate"
+
+# 单独复测姿态，或完整执行 test_cross_*.py
+python -B -m unittest -v tests.test_cross_posture_stress
+python -B -c 'from tools.scene import reference; reference()'
+python -B -m unittest discover -s tests -p 'test_cross_*.py' -v
+
+# 混编兼容、房间状态与浏览器模块（Node.js 22.15+）
+python -B -m unittest -v tests.test_mixed_fleet tests.test_session
+node --test tests/test_cross_ui.mjs
+```
+
+| 排查范围 | 回归入口 |
+|---|---|
+| 底盘、原生库、整车集成 | [运动](tests/test_cross_motion.py) · [原生库](tests/test_cross_native.py) · [物理世界](tests/test_cross_world.py) |
+| 姿态与模拟机构状态 | [云台](tests/test_cross_gimbal.py) · [姿态压力](tests/test_cross_posture_stress.py) · [机构](tests/test_cross_shooter.py) |
+| 裁判、跨模块与前端 | [裁判集成](tests/test_cross_combat.py) · [UC 视觉](tests/test_cross_rune_vision.py) · [界面](tests/test_cross_ui.mjs) · [混编](tests/test_mixed_fleet.py) |
