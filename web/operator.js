@@ -285,7 +285,7 @@ export function mountOperator({onExit,arena}){
     set('degrees',Math.abs(degrees)===180?'180°':(degrees>0?'+':'')+degrees+'°');
   }
   function updateCrossHud(s,car,mine){
-    const r=car.referee,cross=s.profile==='cross';
+    const r=car.referee,cross=s.profile==='cross'||(s.profile==='sentry'&&!!r);
     hide('vitals',!cross||!r);hide('summary',!cross||!r);
     hide('reticle',!cross);
     hide('compass',!cross);

@@ -697,16 +697,21 @@ function prepareSentry(asset,chassis,software){
     }
     if(name==='Frame'){
       // Tint the ivory side panels and collar, retaining CAD colours elsewhere.
-      const frame=[],paint=[],rails=[];
+      // Split vertices above the deck collar (z >= 0.155 m) into Upper so the
+      // turret assembly rotates smoothly with the gimbal yaw joint while Frame
+      // stays fixed to the chassis.
+      const frame=[],paint=[],rails=[],upper=[];
       for(let j=0;j<index.length;j+=3){
-        const i=index[j];
-        const ivory=color.getX(i)>.7&&color.getZ(i)>.7;
-        const gold=color.getX(i)>.8&&color.getZ(i)<.1;
-        const cap=position.getZ(i)>=.206&&position.getZ(index[j+1])>=.206&&position.getZ(index[j+2])>=.206;
-        const group=gold?rails:ivory&&!cap?paint:frame;
-        group.push(i,index[j+1],index[j+2]);
+        const i0=index[j],i1=index[j+1],i2=index[j+2];
+        const zAvg=(position.getZ(i0)+position.getZ(i1)+position.getZ(i2))/3;
+        const ivory=color.getX(i0)>.7&&color.getZ(i0)>.7;
+        const gold=color.getX(i0)>.8&&color.getZ(i0)<.1;
+        const cap=position.getZ(i0)>=.206&&position.getZ(i1)>=.206&&position.getZ(i2)>=.206;
+        const group=zAvg>=.155?upper:gold?rails:ivory&&!cap?paint:frame;
+        group.push(i0,i1,i2);
       }
       batch(name,frame);batch('Team',paint);batch('Rails',rails);
+      if(upper.length)batch('Upper',upper);
     }else if(name.startsWith('Carrier')&&spec.steering_pivot_xy_m){
       // Classify whole connected solids in vehicle coordinates. The 42 mm
       // drive plates, fork and adapters fit inside the bearing. The outboard
@@ -741,6 +746,30 @@ function prepareSentry(asset,chassis,software){
 
 function sentryRobot(asset,car,number,chassis){
   const base=new T.Group(),parents={Frame:base,Team:base,Rails:base};
+  const gimbal=chassis?.gimbal??null;
+  const yawPivot=gimbal?.yaw_pivot??[0,0,.165];
+  const pitchPivot=gimbal?.pitch_pivot??[0,0,.255];
+  const yawAxis=new V(...(gimbal?.axes?.yaw?.axis??[0,0,1])).normalize();
+  const pitchAxis=new V(...(gimbal?.axes?.pitch?.axis??[0,-1,0])).normalize();
+  const yawGroup=add(base,new T.Group(),yawPivot[0],yawPivot[1],yawPivot[2]);
+  yawGroup.name='TurretYaw';
+  const upperOffset=add(yawGroup,new T.Group(),-yawPivot[0],-yawPivot[1],-yawPivot[2]);
+  parents.Upper=upperOffset;
+  const headGroup=add(yawGroup,new T.Group(),
+    pitchPivot[0]-yawPivot[0],pitchPivot[1]-yawPivot[1],pitchPivot[2]-yawPivot[2]);
+  headGroup.name='TurretHead';
+  if(gimbal)base.turret={yawGroup,headGroup,yawAxis,pitchAxis};
+
+  let flash=null;
+  if(chassis?.launcher){
+    const tip=gimbal?.muzzle_tip??[.2,0,0];
+    const barrelMat=standard(0x282f37);
+    const barrel=make(headGroup,new T.CylinderGeometry(.0095,.011,.17,12),barrelMat,tip[0]-.085,tip[1],tip[2]);
+    barrel.rotation.z=PI/2;
+    barrel.name='TurretBarrel';
+    flash=flashEffect(headGroup,tip[0]+.012,tip[1],tip[2]);
+  }
+
   const corners=chassis.wheels.map((spec,i)=>{
     const hub=chassis.hubs[i],pivot=spec.steering_pivot_xy_m;
     // Vertices are hub-local. Replace the GLB translation with exactly one
@@ -752,12 +781,23 @@ function sentryRobot(asset,car,number,chassis){
     parents['Fork'+i]=parents['Wheel'+i]=axle;
     return {slide,steer,axis:new V().fromArray(spec.spin_axis).normalize()};
   });
+  const teamColor=new T.Color(teams[car.team]);
+  const teamMat=asset.paint[car.team].clone();
   const meshes=asset.parts.map(({part,lite})=>{
-    const mesh=make(parents[part],lite,part==='Team'?asset.paint[car.team]:asset.body);
+    const mesh=make(parents[part],lite,part==='Team'?teamMat:asset.body);
     mesh.name=part;
     if(part.startsWith('Wheel'))corners[Number(part.at(-1))].wheel=mesh;
     return mesh;
   });
+  let paintState='';
+  base.setTeamPaint=(dead,hit)=>{
+    const next=dead?'dead':hit?'hit':'live';
+    if(next===paintState)return;
+    paintState=next;
+    if(dead){teamMat.color.setHex(0x3a4149);teamMat.emissive.setHex(0x000000);teamMat.emissiveIntensity=0}
+    else if(hit){teamMat.color.setHex(0xffffff);teamMat.emissive.setHex(0xffffff);teamMat.emissiveIntensity=.85}
+    else{teamMat.color.copy(teamColor);teamMat.emissive.copy(teamColor);teamMat.emissiveIntensity=.22}
+  };
   // Side panels slope back by 15 degrees. Share each seat number across teams.
   if(!asset.numbers.has(number))asset.numbers.set(number,label(number,'white',192,128));
   const badges=new T.InstancedMesh(new T.PlaneGeometry(.098,.073),asset.numbers.get(number),4);
@@ -783,6 +823,25 @@ function sentryRobot(asset,car,number,chassis){
       wheel.quaternion.setFromAxisAngle(axis,T.MathUtils.lerp(prev.angle[i],drive.angle[i],blend));
     }
     shade.position.z=chassis.ground_z_m+.004+travel/4;
+  };
+  let flashTime=0,prevAmmo=null,prevInFlight=0;
+  base.resetLauncherFx=()=>{flashTime=0;prevAmmo=null;prevInFlight=0;if(flash)flash.visible=false};
+  const target=new T.Quaternion();
+  base.syncLauncher=(drive,dt,paused=false,blend=1,prev=drive)=>{
+    const joints=drive?.gimbal?.joints,from=prev?.gimbal?.joints;
+    const t=!joints||paused?1:blend;
+    yawGroup.quaternion.setFromAxisAngle(yawAxis,from?.yaw??0)
+      .slerp(target.setFromAxisAngle(yawAxis,joints?.yaw??0),t);
+    headGroup.quaternion.setFromAxisAngle(pitchAxis,from?.pitch??0)
+      .slerp(target.setFromAxisAngle(pitchAxis,joints?.pitch??0),t);
+    if(!flash)return;
+    const l=drive?.launcher;
+    if(!l){base.resetLauncherFx();return}
+    const fired=(prevAmmo!=null&&l.ammo!=null&&l.ammo<prevAmmo)||(l.in_flight>prevInFlight);
+    prevAmmo=l.ammo??prevAmmo;
+    prevInFlight=l.in_flight??0;
+    flashTime=paused?0:fired?.06:Math.max(0,flashTime-dt);
+    flash.visible=flashTime>0;
   };
   return base;
 }
@@ -812,7 +871,7 @@ function validPose(car){
     Number.isFinite(p[2])&&Number.isFinite(q[0])&&Number.isFinite(q[1])&&Number.isFinite(q[2])&&Number.isFinite(q[3]);
 }
 function drivePose(sentry){
-  if(sentry)return {angle:new Float64Array(4),travel:new Float64Array(4),steer:new Float64Array(4)};
+  if(sentry)return {angle:new Float64Array(4),travel:new Float64Array(4),steer:new Float64Array(4),gimbal:{joints:{}}};
   return {slides:new Float64Array(4),angles:new Float64Array(4),gimbal:{joints:{}}};
 }
 function copyDrive(out,drive){
@@ -822,6 +881,9 @@ function copyDrive(out,drive){
       out.travel[i]=drive?.travel?.[i]??0;
       out.steer[i]=drive?.steer?.[i]??0;
     }
+    const src=drive?.gimbal?.joints,joints=out.gimbal.joints;
+    joints.yaw=src?.yaw??0;joints.pitch=src?.pitch??0;
+    out.launcher=drive?.launcher;
     return;
   }
   for(let i=0;i<4;i++){
@@ -1030,8 +1092,9 @@ export class Arena{
       this.frameStart=!this.snap&&this.frameSpan&&Math.abs(drift)<8?now-.85*drift:now;
       this.frameSpan=this.snap?0:span;
     }
+    const armed=!!(this.cross||(this.sentry&&state.chassis?.launcher));
     if(this.snap)this.hitUntil.length=0;
-    else if(this.cross&&state.referee?.hits){
+    else if(armed&&state.referee?.hits){
       for(const hit of state.referee.hits){
         if(hit.t>last.t&&hit.t<=state.t)this.hitUntil[hit.target]=hit.t+.16;
       }
@@ -1051,8 +1114,8 @@ export class Arena{
       const obj=this.cars[i];
       if(!sameFrame||!obj.currPos||obj.missingPose)snapshot(obj,car,this.snap||obj.missingPose,this.sentry);
       obj.missingPose=false;
-      if(!this.cross)return;
-      obj.setTeamPaint(car.referee?.dead,state.t<this.hitUntil[i]);
+      if(!armed)return;
+      obj.setTeamPaint?.(car.referee?.dead,state.t<this.hitUntil[i]);
       if(sameFrame)return;
       // World-space meshes are shared across successive snapshots, including empty ones.
       const points=car.projectiles||[],ids=car.projectile_ids;
@@ -1151,7 +1214,14 @@ export class Arena{
         obj.position.lerp(pos,alpha);obj.quaternion.slerp(quat,alpha);
       }
       if(this.sentry){
-        if(state.chassis?.hubs)obj.syncDrive(state.chassis.hubs,obj.currDrive,blend,obj.prevDrive);
+        const drive=obj.currPos?obj.currDrive:car?.drive;
+        if(state.chassis?.hubs)obj.syncDrive(state.chassis.hubs,drive,blend,obj.prevDrive);
+        obj.syncLauncher?.(drive,dt,!!state.paused,blend,obj.prevDrive);
+        const pool=this.shots?.[i];
+        if(pool)for(let j=0;j<pool.length;j++){
+          const mesh=pool[j];
+          if(mesh.visible)mesh.position.lerpVectors(mesh.from,mesh.to,blend);
+        }
         continue;
       }
       if(!this.cross)continue;

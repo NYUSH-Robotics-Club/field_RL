@@ -22,15 +22,23 @@ class World:
         self.profile = profile
         self.chassis = None
         is_cross = profile == 'cross'
-        if profile == 'sentry':
+        is_sentry = profile == 'sentry'
+        if is_sentry:
             configuration = sentry.definition()
             self.chassis = sentry.info(configuration)
         else:
             configuration = cross.definition() if is_cross else load_profile(profile)
         self.default = configuration
-        self.shooter = cross.shooter_definition() if is_cross and cross.SHOOTER_INSTALLED else None
-        self.gimbal = (cross.gimbal_definition()
-                       if is_cross and self.shooter and cross.GIMBAL_INSTALLED else None)
+        if is_cross:
+            self.shooter = cross.shooter_definition() if cross.SHOOTER_INSTALLED else None
+            self.gimbal = (cross.gimbal_definition()
+                           if self.shooter and cross.GIMBAL_INSTALLED else None)
+        elif is_sentry:
+            self.shooter = sentry.shooter_definition() if sentry.SHOOTER_INSTALLED else None
+            self.gimbal = sentry.gimbal_definition() if self.shooter else None
+        else:
+            self.shooter = None
+            self.gimbal = None
         self.relief = bool(relief and field == 'ul3')
         self.vehicles = {}
         self.free = free
@@ -39,8 +47,8 @@ class World:
         options = dict(relief=True) if self.relief else {}
         if is_cross:
             bodies,options['mechanisms'] = cross.build(self.spawns,configuration,self.shooter,self.gimbal)
-        elif profile == 'sentry':
-            bodies, options['mechanisms'] = sentry.build(self.spawns, configuration)
+        elif is_sentry:
+            bodies, options['mechanisms'] = sentry.build(self.spawns, configuration, self.shooter, self.gimbal)
         else:
             bodies = ''.join(body(i, xyz, configuration) for i, xyz in enumerate(self.spawns))
         if ball and not self.free:
@@ -56,8 +64,9 @@ class World:
         if is_cross:
             self.carts = [cross.CrossCart(self.model, i, configuration, self.shooter, self.gimbal)
                           for i in range(len(self.spawns))]
-        elif profile == 'sentry':
-            self.carts = [sentry.SentryCart(self.model, i, configuration) for i in range(len(self.spawns))]
+        elif is_sentry:
+            self.carts = [sentry.SentryCart(self.model, i, configuration, self.shooter, self.gimbal)
+                          for i in range(len(self.spawns))]
         else:
             self.carts = [Cart(self.model, i, configuration) for i in range(len(self.spawns))]
         self.referee = None
@@ -73,7 +82,7 @@ class World:
                 cart.referee = self.referee
                 if self.rune is not None:
                     cart.rune = self.rune
-        if is_cross:
+        if is_cross or is_sentry:
             self.chassis = self.carts[0].info(configuration)
         self.teams = [int(i >= len(self.carts) // 2) for i in range(len(self.carts))]
         self.reset()
@@ -171,7 +180,7 @@ class World:
 
     def revive(self):
         if not self.free or not self.referee:
-            raise ValueError('仅限过洞步兵自由训练')
+            raise ValueError('仅限带裁判系统的自由训练')
         for i, car in enumerate(self.carts):
             self.referee.revive(i)
             self.league.clear_seat(i)
@@ -179,7 +188,7 @@ class World:
 
     def set_heat_mode(self, mode):
         if not self.free or not self.referee:
-            raise ValueError('仅限过洞步兵自由训练')
+            raise ValueError('仅限带裁判系统的自由训练')
         self.referee.set_heat_mode(mode)
 
     def target_control(self):
@@ -228,7 +237,8 @@ class World:
         if self.ended:
             return
         data = self.data
-        if self.profile == 'cross':
+        armed = self.shooter is not None
+        if armed:
             for i, car in enumerate(self.carts):
                 if self.alive(i):
                     car.enable()
@@ -239,13 +249,11 @@ class World:
             mj.mj_step1(self.model, data)
         shots = []
         for i, car in enumerate(self.carts):
-            if self.profile != 'cross' or not car.disabled:
+            if not armed or not car.disabled:
                 control = controls[i]
                 if control is None:
                     control = self.target_control()
-                if self.profile == 'sentry':
-                    car.drive(data, *control[:5])
-                elif car.drive(data, *self._fields(car, control)):
+                if car.drive(data, *self._fields(car, control)):
                     shots.append(i)
             elif self.chassis:
                 car.observe_disabled(data)
@@ -319,7 +327,7 @@ class World:
                              w=round(float(v[5]), 4), power=round(self.output[i], 4)))
             if self.chassis:
                 cars[-1]['drive'] = car.telemetry(self.data)
-            if self.profile == 'cross':
+            if self.shooter:
                 cars[-1]['projectiles'] = car.projectiles(self.data)
                 if cars[-1]['projectiles']:
                     # Position arrays compact as objects disappear. Keep the

@@ -245,6 +245,10 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   assert.equal(await q('.cross-only:visible,#programBtn:visible,#visionBtn:visible').count(),0);
   await page.keyboard.press('m');await q('#sentryPanel').waitFor();
   assert.equal(await q('#sentryWheels tbody tr').count(),4);
+  await q('#sentryCombat').waitFor();
+  const telemetry=await q('#sentryCombat').innerText();
+  assert.match(telemetry,/血量 400\/400 · 弹量 750\/750 · 热量 0\/240/);
+  assert.match(telemetry,/云台 Y -?\d+\.\d° \/ P -?\d+\.\d°/);
   await click('#seatBtn');
   for(const [mode,label] of [['center','中央驻留'],['patrol','巡航'],['supply','返回补给']]){
     await q('#navMode').selectOption(mode);
@@ -266,14 +270,29 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   assert.equal(await q('[data-ref=model]').innerText(),'哨兵');
   await q('[data-ref=ctrl]').filter({hasText:'Odin1'}).waitFor();
   await page.keyboard.press('Space');await waitText('navStatus','已关闭');
-  assert.equal(await q('[data-ref=crossHelp]:visible,.op-reticle:visible,.op-vitals:visible').count(),0);
+  assert.ok(await q('[data-ref=crossHelp]').isHidden());
+  for(const ref of ['reticle','vitals','summary','energy']){
+    assert.ok(await q('[data-ref='+ref+']').isVisible(),ref);
+  }
+  assert.equal(await q('[data-ref=hp]').innerText(),'400 / 400');
+  assert.equal(await q('[data-ref=ammo]').innerText(),'750 / 750');
+  assert.equal(await q('[data-ref=heat]').innerText(),'0 / 240');
+  assert.match(await q('[data-ref=watts]').innerText(),/^\d+\.\d \/ 100 W$/);
+  assert.match(await q('[data-ref=buffer]').innerText(),/^\d+\.\d \/ 60 J$/);
   await page.keyboard.press('Escape');
   await click('#seatBtn');await click('#cars .row:nth-child(2) button:first-child');
   await waitText('seatLabel','红方 02');await click('#seatBtn');
   assert.ok(await q('#navigation').isHidden());
   await page.keyboard.press('Escape');
-  assert.ok(inputs.some(msg=>msg.f===1)&&inputs.some(msg=>msg.brake));
-  assert.ok(inputs.every(msg=>Object.keys(msg).sort().join(',')==='boost,brake,f,l,r,type'));
+  assert.ok(inputs.some(msg=>msg.f===1&&msg.frame==='chassis'));
+  assert.ok(inputs.some(msg=>msg.brake&&msg.frame==='turret'));
+  for(const {f,l,r,boost,brake,frame,...rest} of inputs){
+    assert.ok([f,l,r].every(Number.isFinite));
+    assert.equal(typeof boost,'boolean');
+    assert.equal(typeof brake,'boolean');
+    assert.ok(['chassis','turret'].includes(frame));
+    assert.deepEqual(rest,{type:'input',feed:false,fire:false,yaw:0,pitch:0,yaw_step:0,pitch_step:0,posture:null});
+  }
   assert.equal(requests.length,1);
   await click('#field');
   assert.equal(await q('[data-profile]:visible').count(),4);

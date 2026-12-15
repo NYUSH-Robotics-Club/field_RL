@@ -1,17 +1,31 @@
-# 哨兵底盘与 UL3 地面导航验收
+# 哨兵上装、裁判遥测与 UL3 地面导航验收
 
-2026-12-15 · MuJoCo 教学仿真 · 运行版本 `76e26ab`
+2026-12-15 · MuJoCo 教学仿真 · UL3 · 哨兵（`sentry`）
 
-选择红方 01，按 **C** 选循环巡航、中央驻留或返回补给并启用。手动输入接管，空格制动并退出导航。**M** 显示轮速、舵角和悬挂行程。场地菜单保留过洞步兵、标准样车和重载样车。
+选择红方 01，按 **C** 选循环巡航、中央驻留或返回补给并启用。手动输入接管，空格制动并退出导航。**M** 展开轮端和裁判遥测，**O** 切换操作手视角。场地菜单保留过洞步兵、标准样车和重载样车。
+
+## 本次回归
+
+在 Mac 上通过 Playwright 启动 Chrome，连接独立回环端口上的 `server.py --field ul3 --profile sentry`。测试房间使用临时录像目录。浏览器测试和截图期间均未发现控制台错误或页面异常。
+
+| 检查 | 证据 |
+|---|---|
+| Python 全量 | `.venv-Darwin/bin/python -m unittest discover -s tests -p "test_*.py"`，212 通过、0 失败、0 跳过，耗时 556.040 秒。覆盖上装与裁判、底盘物理、两种地面导航、房间切换和回放 |
+| JavaScript 全量 | Playwright 自带 Node.js 执行 `--test tests/*.mjs`，设置 `SENTRY_URL` 后 14 通过、0 失败、0 跳过。单独运行 [Sentry UI](../tests/test_sentry_ui.mjs) 的 6 项均通过，已计入 14 项 |
+| 驾驶与车型切换 | 验证三种导航、W 手动接管、轮速响应、空格制动、切换红方 02 后隐藏导航，以及哨兵 → 重载样车 → 哨兵 |
+| [桌面近景 · M](screenshots/sentry/ul3-sentry-desktop.png) | 红方 01 车体直立，轮组接地，上装完整可见。面板显示四轮轮速、舵角、行程、整车质量、裁判状态与上装角度 |
+| [操作手 HUD · O](screenshots/sentry/ul3-sentry-hud.png) | 地平线水平，双方六车血量和训练裁判提示可见。本车血量 400/400、弹量 750/750、热量 0/240，静止截图中功率 3.0/100 W、缓冲 60.0/60 J |
+
+[集成前的接口清单](sentry-integration-brief.md) 记录了 `a3f29a5` 的旧结构。本版哨兵启用裁判，状态包含全场及单车的 `referee`、上装关节和功率遥测。操作手视角显示本车状态、双方血量和功率缓冲，过洞步兵专用帮助保持隐藏。
 
 ## 从 STEP 到物理模型
 
 - [提取脚本](../tools/build_sentry.py)读取 `Sentry-CAD/sentry.STEP` 的 982 个实例，去除重叠板件及游离线缆。约 492 万个原始三角面简化为 79,337 个，9 个图元，[GLB](../local-models/sentry.glb) 共 1,077,532 字节。近、中、远三档分别为 54,790、21,580、10,217 面。CAD 依赖独立安装在 `/tmp/cad-tools-venv`。
 - 以电池对侧为 +X 前方，+Y 向左，+Z 向上。长宽高约 577.8 × 577.8 × 544.7 mm，静态离地间隙 19.1 mm。采用 22 个碰撞盒和四个等效滚动接触体。轮组转向全行程按半径 360.7 mm 的外接圆规划。
-- [质量预算](../local-models/sentry-budget.json)按实体体积和材料估计，底盘 11.625 kg，上部固定载荷 4.436 kg。整车质心相对车体原点为 (−6.72, −1.13, 53.32) mm，惯量张量对角项为 (0.527, 0.557, 0.666) kg·m²。全向轮接触采用等效轴向惯量。整车质量、悬挂参数和光学中心均未经实车标定。
+- [质量预算](../local-models/sentry-budget.json)按实体体积和材料估计，底盘 11.625 kg，上部总成 4.436 kg（原固定载荷预算）。整车质心相对车体原点为 (−6.72, −1.13, 53.32) mm，惯量张量对角项为 (0.527, 0.557, 0.666) kg·m²。全向轮接触采用等效轴向惯量。整车质量、悬挂参数和光学中心均未经实车标定。
 - [轮组定义](../local-models/sentry-model.json)按右前、左前、左后、右后排列。右前与左后为半径 76.5 mm 的固定全向轮，另两轮为半径 48 mm 的舵轮。按共同接地面调平，四轮独立预载悬挂，行程 −8 至 +12 mm。参考 `rm-cboard-control-sentry@a1dd7ec` 的底盘输入和最短转向约定，按实际轮心投影速度，可反转轮速。仿真只施加电机力矩，普通档与加速档上限分别为 0.9 与 1.8 m/s。
 
-## 验收结果
+## 早期底盘与导航实测（`76e26ab`）
 
 [Odin1](odin1-sentry-nav.md) 安装点为车体系 (0.11845, −0.06477, 0.24017) m，偏航 −28.67°，按 CAD 外壳前面中心估算。以 240 × 180、15 Hz 实时扫描。沿用主分支的已知场地、仿真位姿和近距停车检查，回波更新动态占用。低通道和高台始终禁行。单雷达有视场盲区，手动驾驶和其他车辆推挤不在自主导航验收范围内。
 
@@ -26,9 +40,9 @@
 
 临时障碍测试在两车中心相距 1.07 m 以上时放置障碍车。早期脚本曾把两车直接叠放，触发求解器警告。该无效场景已修正并重跑。
 
-浏览器验证了四种车型切换、加速制动、轮端反馈、三种导航和手动接管。Mac 上 Chrome 的 Metal 渲染回调约 60 次/秒，强制使用 SwiftShader 时约 2 次/秒。两次发布包验收均无控制台错误。软件渲染在高负载下曾触发输入超时，仍保留 250 ms 失联停车保护。。[正面](screenshots/sentry/front.png) · [侧面](screenshots/sentry/side.png) · [俯视](screenshots/sentry/top.png) · [碰撞盒、轮心、质心与雷达](screenshots/sentry/quarter-markers.png) · [场内近景](screenshots/sentry/ul3-near.png) · [驾驶席导航](screenshots/sentry/ul3-navigation.png)。独立测试脚本、日志及更多截图保存在本机 `results/sentry-qa/`。
+浏览器验证了四种车型切换、加速制动、轮端反馈、三种导航和手动接管。Mac 上 Chrome 的 Metal 渲染回调约 60 次/秒，强制使用 SwiftShader 时约 2 次/秒。两次发布包验收均无控制台错误。软件渲染在高负载下曾触发输入超时，仍保留 250 ms 失联停车保护。[正面](screenshots/sentry/front.png) · [侧面](screenshots/sentry/side.png) · [俯视](screenshots/sentry/top.png) · [碰撞盒、轮心、质心与雷达](screenshots/sentry/quarter-markers.png) · [场内近景](screenshots/sentry/ul3-near.png) · [驾驶席导航](screenshots/sentry/ul3-navigation.png)。独立测试脚本、日志及更多截图保存在本机 `results/sentry-qa/`。
 
-## 双机发布
+## 上一版双机发布记录（`76e26ab`）
 
 Mac 的 launchd 和联想的 systemd 用户服务均使用 `--field ul3 --profile sentry`。版本目录 `76e26ab12-sentry-20261215T055050Z` 的 323 个文件哈希一致，旧版本与录像均保留。联想首次切换因缺少 curl 触发回滚，改用 Python 标准库检查后重新启动成功。
 

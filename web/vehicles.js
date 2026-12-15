@@ -24,16 +24,31 @@ function sentryTelemetry(api){
     row.innerHTML='<th scope="row">'+corner+' <small>'+(i%2?'舵轮':'全向')+'</small></th>';
     return [row.insertCell(),row.insertCell(),row.insertCell()];
   });
+  let combatLine=document.getElementById('sentryCombat');
+  if(!combatLine){
+    combatLine=document.createElement('p');
+    combatLine.id='sentryCombat';
+    combatLine.style.cssText='margin:6px 0 0;font-size:12px;color:#b8c7d9;line-height:1.45;white-space:pre-line';
+    panel.append(combatLine);
+  }
   function update(s){
     root.hidden=s?.profile!=='sentry';
     if(root.hidden&&!panel.hidden)expand(false);
     if(root.hidden||panel.hidden)return;
-    const car=s.cars[api.getFocus()],mass=s.chassis?.mass_kg;
+    const car=s.cars[api.getFocus()],mass=s.chassis?.total_mass_kg??s.chassis?.mass_kg;
     const text=Number.isFinite(mass)?'整车 '+mass.toFixed(2)+' kg':'';
     if($('sentryMass').textContent!==text)$('sentryMass').textContent=text;
     rows.forEach((cells,i)=>wheelReadings(car?.drive,i).forEach((value,j)=>{
       if(cells[j].textContent!==value)cells[j].textContent=value;
     }));
+    const r=car?.referee,l=car?.drive?.launcher,j=car?.drive?.gimbal?.joints;
+    if(r&&l){
+      const deg=v=>Number.isFinite(v)?(v*180/Math.PI).toFixed(1).replace(/^-0\.0$/,'0.0')+'°':'—';
+      const summary=`血量 ${r.hp}/${r.max} · 弹量 ${r.ammo}/${r.ammo_max} · 热量 ${r.heat}/${r.heat_max}\n`+
+        `初速 ${Number(l.launch_speed||0).toFixed(1)} m/s · 云台 Y ${deg(j?.yaw)} / P ${deg(j?.pitch)}`;
+      if(combatLine.textContent!==summary)combatLine.textContent=summary;
+      combatLine.hidden=false;
+    }else combatLine.hidden=true;
   }
   function expand(on){
     panel.hidden=!on;

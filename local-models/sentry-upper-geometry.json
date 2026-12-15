@@ -1,0 +1,97 @@
+{
+  "coordinate_frame": {
+    "axes": "+X forward (opposite battery), +Y left, +Z up. Origin on deck p121 centerline in XY, 65 mm above mean omni hub height.",
+    "units": "Metres and kilograms. Bounds are [min_xyz, max_xyz] in the chassis frame at nominal ride height.",
+    "step_to_vehicle": "(x,-z,y) * 0.001 - origin_flu_m before ride-height correction",
+    "origin_flu_m": [-0.0164729402, -0.48173523744, -0.05330179807],
+    "ground_z_m": -0.1415
+  },
+  "sources": {
+    "step_sha256": "ad257a0a6be9ee12fe6818a0c6c8146b84498f4058af93a321db771e06076c0c",
+    "model": "sentry-model.json",
+    "budget": "sentry-budget.json",
+    "measurement": "tools/build_sentry.py uses 0.22 mm CAD tessellation for envelopes. Mass and CoM are estimates from budget.sections, including the wheel leveling corrections."
+  },
+  "chassis": {
+    "bounds_m": [[-0.28888389051, -0.28888389051, -0.14148944109], [0.28888389051, 0.28888389051, 0.15047575628]],
+    "mass_kg": 11.62525966615,
+    "com_m": [-0.01254268746, 0.00132803019, -0.00440305851],
+    "node_names": ["Carrier0", "Carrier1", "Carrier2", "Carrier3", "Frame", "Wheel0", "Wheel1", "Wheel2", "Wheel3"],
+    "scope": "Chassis, suspension, carriers and wheels. Only the chassis portion of Frame contributes here. The model.chassis mass includes the upper load."
+  },
+  "fixed_upper": {
+    "bounds_m": [[-0.2145816296, -0.14499622825, 0.03816790056], [0.15088336396, 0.14499902325, 0.40316789776]],
+    "mass_kg": 4.43603764375,
+    "com_m": [0.00852502545, -0.00755780148, 0.20457332294],
+    "node_names": ["Frame"],
+    "scope": "One fixed load including Odin1 and its cover. Bounds remove 1 mm of padding per side from the upper collision box. No independent upper joints in the current model."
+  },
+  "yaw_assembly": null,
+  "pitch_assembly": null,
+  "chassis_armor_plates": {
+    "front": {
+      "center": [0.2340293162, 0.0, 0.0203291872],
+      "normal": [0.9659258263, 0.0, 0.2588190451],
+      "up": [-0.2588190451, 0.0, 0.9659258263],
+      "size": [0.141, 0.019, 0.129965],
+      "collision_box": "panel0",
+      "step_usage": [2120646, 2120745, 2121134]
+    },
+    "right": {
+      "center": [0.0, -0.2340293162, 0.0203291872],
+      "normal": [0.0, -0.9659258263, 0.2588190451],
+      "up": [0.0, 0.2588190451, 0.9659258263],
+      "size": [0.141, 0.019, 0.129965],
+      "collision_box": "panel3",
+      "step_usage": [2120646, 2120742, 2121134]
+    },
+    "back": {
+      "center": [-0.2340293162, 0.0, 0.0201495041],
+      "normal": [-0.9659258263, 0.0, 0.2588190451],
+      "up": [0.2588190451, 0.0, 0.9659258263],
+      "size": [0.141, 0.019, 0.129965],
+      "collision_box": "panel2",
+      "step_usage": [2120646, 2120743, 2121134]
+    },
+    "left": {
+      "center": [0.0, 0.2340293162, 0.0201495041],
+      "normal": [0.0, 0.9659258263, 0.2588190451],
+      "up": [0.0, -0.2588190451, 0.9659258263],
+      "size": [0.141, 0.019, 0.129965],
+      "collision_box": "panel1",
+      "step_usage": [2120646, 2120744, 2121134]
+    }
+  },
+  "plate_measurement": {
+    "source": "STEP p37 / p204 / p39 / p96 (AM02). step_usage lists occurrence IDs. Open Cascade optimal local bounds transformed by each occurrence. Brackets excluded.",
+    "convention": "center is the oriented box midpoint. normal points outward, up follows the plate. size is full [width, thickness, height] in metres. The existing panel collision boxes include brackets and padding.",
+    "tilt_back_deg": 15,
+    "clearance": "Conservative lateral gaps for every plate across all steering angles. Wheel sweep radius about pivot is hub offset plus hypot(radius_m, swept_half_width_m), also covering the rendered fork. Carrier and guide boxes use padded extents. Vertical suspension motion leaves these gaps unchanged.",
+    "travel_m": [-0.008, 0.012],
+    "wheel_gap_lower_bound_m": 0.047628,
+    "suspension_gap_lower_bound_m": 0.026499
+  },
+  "odin1_lidar": {
+    "name": "Odin1",
+    "fixed_to": "Frame",
+    "source": "p45 MANIFOLD_TECH_ODIN_1",
+    "cad_origin_m": [0.08335078848, -0.04558120292, 0.24016790044],
+    "cad_rotation": [[-0.47980213604, 0.0, 0.87737672083], [-0.87737672083, 0.0, -0.47980213604], [0.0, -1.0, 0.0]],
+    "mount_m": [0.11844585731, -0.06477328837, 0.24016790044],
+    "rpy_deg": [0.0, 0.0, -28.67248000626],
+    "forward": [0.87737672083, -0.47980213604, 0.0],
+    "assumption": "Freeze the exported pose. Local +Z outward, scan origin at center of front plane. Optical calibration unavailable. Fixed XYZ degrees in vehicle frame.",
+    "step_path": ["p37", "p58", "p45"],
+    "step_usage": [2120656, 2120697],
+    "attachment": "The sensor and its p225 cover are direct children of the upper assembly p58. The STEP hierarchy gives no separate yaw or pitch parent. The simulator holds the scan pose fixed in Frame."
+  },
+  "glb_structure": {
+    "file": "sentry.glb",
+    "sha256": "ca617a09f7c0c75f348f431797c346e3fd576287838f3af05cec21d6f4714e59",
+    "bytes": 1077532,
+    "triangles": 79337,
+    "root_nodes": ["Carrier0", "Carrier1", "Carrier2", "Carrier3", "Frame", "Wheel0", "Wheel1", "Wheel2", "Wheel3"],
+    "separable_chassis_yaw_pitch": false,
+    "description": "Frame combines the fixed chassis and upper load in one primitive. Each CarrierN and WheelN uses hub-local vertices and a translation to the leveled hub. The browser rebuilds the hub transforms from chassis metadata."
+  }
+}

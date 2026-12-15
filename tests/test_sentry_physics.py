@@ -33,11 +33,17 @@ class SentryPhysics(unittest.TestCase):
         for relief in (False, True):
             w = World('ul3', profile='sentry', relief=relief)
             m, d = w.model, w.data
-            self.assertEqual((len(w.carts), m.nu, d.ncon), (6, 36, 24))
+            self.assertEqual((len(w.carts), m.nu, d.ncon), (6, 66 if w.shooter else 36, 24))
             self.assertEqual((w.spawns[0][0], w.spawns[0][1], w.spawns[0][3]), (-4.75, 2.55 if relief else 2.72, -pi/2))
-            self.assertEqual(w.chassis, dict(spec['chassis'], wheels=spec['wheels'], odin1=spec['odin1']))
+            for k, v in dict(spec['chassis'], wheels=spec['wheels'], odin1=spec['odin1']).items():
+                self.assertEqual(w.chassis[k], v)
             self.assertEqual([v['corner'] for v in w.chassis['wheels']], ['FR', 'FL', 'RL', 'RR'])
-            self.assertIsNone(w.referee)
+            if sentry.SHOOTER_INSTALLED:
+                self.assertIsNotNone(w.referee)
+                self.assertIn('launcher', w.chassis)
+                self.assertIn('gimbal', w.chassis)
+            else:
+                self.assertIsNone(w.referee)
             with self.assertRaises(ValueError):
                 w.set_vehicle(0, None)
             for i, car in enumerate(w.carts):
@@ -64,6 +70,10 @@ class SentryPhysics(unittest.TestCase):
             if name != 'Frame' and not name.startswith(('Wheel', 'Carrier')):
                 continue
             body = w.model.body('cart_0' if name == 'Frame' else 'cart_0_' + name.lower())
+            if name == 'Frame' and w.shooter:
+                moving = sentry._upper_moving_mass(w.shooter, w.gimbal)
+                self.assertAlmostEqual(body.mass[0] + moving, group['mass_kg'], places=6)
+                continue
             self.assertAlmostEqual(body.mass[0], group['mass_kg'])
             if name in ('Wheel0', 'Wheel2'):
                 np.testing.assert_allclose(body.inertia, group['spin_inertia'])
@@ -91,15 +101,18 @@ class SentryPhysics(unittest.TestCase):
         np.testing.assert_allclose(telemetry['angle'], angles + PERIOD * car.wheel_rates, atol=1e-6)
         np.testing.assert_allclose(telemetry['rpm'], car.wheel_rates * (30/pi), atol=.001)
         np.testing.assert_allclose(telemetry['travel'], d.qpos[car.slides], atol=1e-6)
-        # MuJoCo's transforms and the encoder sample are both from step1.
+        # With referee enabled, World.step refreshes mj_kinematics after mj_step2,
+        # so d.xpos/d.xmat align with post-step d.qpos rather than pre-step q.
+        q_pose = d.qpos if w.referee is not None else q
         rotation = d.xmat[car.body_id].reshape(3, 3)
         for j, wheel in enumerate(w.chassis['wheels']):
             hub = np.array(wheel['hub_m'])
-            hub[2] += q[car.slides[j]]
+            hub[2] += q_pose[car.slides[j]]
             if j in (1, 3):
                 pivot = np.array(wheel['steering_pivot_xy_m'])
-                theta = q[m.joint(f'cart_0_steer{j}').qposadr[0]]
-                self.assertAlmostEqual(car.steer_angles[j], theta)
+                theta_step1 = q[m.joint(f'cart_0_steer{j}').qposadr[0]]
+                self.assertAlmostEqual(car.steer_angles[j], theta_step1)
+                theta = q_pose[m.joint(f'cart_0_steer{j}').qposadr[0]]
                 c, s = cos(theta), sin(theta)
                 turn = np.array([[c, -s], [s, c]])
                 hub[:2] = pivot + turn @ (hub[:2] - pivot)
@@ -120,11 +133,12 @@ class SentryPhysics(unittest.TestCase):
         car.drive(d, 1., 0., 0., True, False)
         np.testing.assert_array_equal(d.qpos, q)
         np.testing.assert_array_equal(d.qvel, v)
-        np.testing.assert_array_equal(d.qfrc_applied, 0.)
+        body_dofs = car.projectile_dofs[0] if car.projectile_dofs else len(d.qfrc_applied)
+        np.testing.assert_array_equal(d.qfrc_applied[:body_dofs], 0.)
         np.testing.assert_array_equal(d.xfrc_applied, 0.)
         self.assertTrue(np.all(d.ctrl[car.motors] > 0))
         mj.mj_step2(m, d)
-        np.testing.assert_allclose(d.actuator_force, d.ctrl)
+        np.testing.assert_allclose(d.actuator_force[car.motors], d.ctrl[car.motors])
         self.assertTrue(np.all(d.ctrl <= m.actuator_ctrlrange[:, 1]))
 
     def test_directions_speed_tiers_and_brake_override(self):

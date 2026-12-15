@@ -42,7 +42,8 @@ function control(force=false){
   const k=code=>Number(held.has(code));
   const motion={f:k('KeyW')-k('KeyS'),l:k('KeyA')-k('KeyD'),r:k('KeyQ')-k('KeyE'),
     boost:held.has('ShiftLeft')||held.has('ShiftRight'),brake:held.has('Space')};
-  if(state?.profile==='sentry'){send('input',motion);return}
+  const armed=state?.profile==='cross'||(state?.profile==='sentry'&&!!state?.chassis?.launcher);
+  if(state?.profile==='sentry'&&!armed){send('input',motion);return}
   const yaw=k('ArrowLeft')-k('ArrowRight');
   const pitch=k('ArrowUp')-k('ArrowDown');
   const yaw_step=mouseYawStep,pitch_step=mousePitchStep;
@@ -52,8 +53,8 @@ function control(force=false){
     // Turret: yaw positive turns counter-clockwise, pitch positive raises the muzzle.
     // Z and X are the posture keys of the firmware (C and V are taken by the room).
     yaw,pitch,yaw_step,pitch_step,
-    frame:operating&&state?.profile==='cross'?'turret':'chassis',
-    posture:held.has('KeyZ')?'retract':held.has('KeyX')?'extend':null};
+    frame:operating&&armed?'turret':'chassis',
+    posture:state?.profile==='cross'?(held.has('KeyZ')?'retract':held.has('KeyX')?'extend':null):null};
   if(send('input',lab?.control(inputs,force)??inputs)){mouseYawStep=0;mousePitchStep=0}
 }
 function keyPaint(){
@@ -205,11 +206,12 @@ window.addEventListener('keydown',e=>{
   }
   if(e.code==='Escape'){if(operating)cockpit(false);menus();return}
   if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest?.('input,select,textarea')||document.querySelector('dialog[open]'))return;
-  if((state?.profile==='sentry'?motionKeys:axes).includes(e.code)&&!blocked()){
+  const armed=state?.profile==='cross'||(state?.profile==='sentry'&&!!state?.chassis?.launcher);
+  if((state?.profile==='sentry'&&!armed?motionKeys:axes).includes(e.code)&&!blocked()){
     e.preventDefault();if(!e.repeat)press(e.code,true);return;
   }
-  // Driving cross takes F for the launcher in every view; otherwise F stays fullscreen.
-  if(e.code==='KeyF'&&!blocked()&&state?.profile!=='sentry'&&(operating||(mine>=0&&state?.profile==='cross'&&!watching()))){
+  // Driving an armed profile takes F for the launcher in every view; otherwise F stays fullscreen.
+  if(e.code==='KeyF'&&!blocked()&&armed&&(operating||(mine>=0&&!watching()))){
     e.preventDefault();if(!e.repeat)press(e.code,true);return;
   }
   if(e.repeat)return;
@@ -228,8 +230,9 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('keyup',e=>{if(held.has(e.code))press(e.code,false)});
 const trackEl=$('track');
+const operatorArmed=()=>state?.profile==='cross'||(state?.profile==='sentry'&&!!state?.chassis?.launcher);
 trackEl.addEventListener('mousedown',e=>{
-  if(!operating||state?.profile!=='cross'||!active()||blocked())return;
+  if(!operating||!operatorArmed()||!active()||blocked())return;
   if(document.pointerLockElement!==trackEl){
     try{trackEl.requestPointerLock?.()}catch{}
     if(e.button===0)mouseDrag=true;
@@ -243,12 +246,12 @@ window.addEventListener('mouseup',e=>{
   else if(e.button===2&&mouseRight){mouseRight=false;control()}
 });
 window.addEventListener('mousemove',e=>{
-  if(!operating||state?.profile!=='cross'||!active())return;
+  if(!operating||!operatorArmed()||!active())return;
   if(document.pointerLockElement!==trackEl&&!mouseDrag)return;
   mouseYawStep=clamp(mouseYawStep-e.movementX*.0028,-.5,.5);
   mousePitchStep=clamp(mousePitchStep-e.movementY*.0028,-.5,.5);
 });
-trackEl.addEventListener('contextmenu',e=>{if(operating&&state?.profile==='cross')e.preventDefault()});
+trackEl.addEventListener('contextmenu',e=>{if(operating&&operatorArmed())e.preventDefault()});
 document.addEventListener('pointerlockchange',()=>{
   if(document.pointerLockElement!==trackEl){
     const hadInput=mouseLeft||mouseRight||mouseYawStep!==0||mousePitchStep!==0;
@@ -358,7 +361,7 @@ function updateMenus(s){
   $('practiceBall').disabled=!canManage||watching();
   $('practiceBall').classList.toggle('active',!!s.ball);
   set('ballState',s.ball?'开启':'关闭');
-  $('crossTraining').hidden=!(s.free&&s.profile==='cross');
+  $('crossTraining').hidden=!(s.free&&(s.profile==='cross'||(s.profile==='sentry'&&!!s.chassis?.launcher)));
   for(const b of all('#crossTraining button')){
     b.disabled=!canManage||!s.ready||watching();
     if(b.dataset.targetMode)b.setAttribute('aria-pressed',String(s.targetMode===b.dataset.targetMode));
