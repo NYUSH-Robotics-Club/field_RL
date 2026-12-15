@@ -97,6 +97,8 @@ h2{font-size:15px;margin:7px 10px 12px}
 .row button:first-child:before{content:"";height:12px;width:4px;background:var(--team)}
 .row small{margin-left:auto}
 dialog{max-width:92vw;width:420px;padding:21px}
+#copyInvite{color:var(--accent);background:#56c7e513;margin-bottom:12px}
+#inviteURL{width:100%;padding:10px;border:1px solid var(--line);border-radius:5px;user-select:text;-webkit-user-select:text}
 dialog::backdrop{background:#0208119c;backdrop-filter:blur(5px)}
 dialog h2{font-size:18px;margin:0}
 dialog>div{display:flex;align-items:center;justify-content:space-between}

@@ -156,11 +156,18 @@
   <p id="fieldNote">切换场地或车型将重置本局进度和驾驶席。</p>
 </section>
 <section class="menu" id="seats" hidden>
+  <button id="copyInvite" type="button" hidden>复制邀请链接<small>仅分享给队员</small></button>
+  <p id="inviteNote" hidden></p>
   <h2>选择驾驶席</h2>
   <div id="cars"></div>
   <button id="spectate"><svg><use href="#eye"/></svg>离席观战</button>
   <p id="seatNote">空闲席位可直接驾驶。点击眼睛图标可观战指定车辆。</p>
 </section>
+<dialog id="invite" aria-labelledby="inviteTitle">
+  <div><h2 id="inviteTitle">复制邀请链接</h2><button aria-label="关闭" data-close><svg><use href="#close"/></svg></button></div>
+  <p>按 Ctrl+C 或 ⌘C 复制。链接含房间密钥，请仅发送给队员。</p>
+  <input id="inviteURL" type="text" aria-label="邀请链接" readonly>
+</dialog>
 <dialog id="guide">
   <div><h2>操作指南</h2><button aria-label="关闭" data-close><svg><use href="#close"/></svg></button></div>
   <dl>

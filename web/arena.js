@@ -921,28 +921,24 @@ function copyDrive(out,drive){
   joints.yaw=src?.yaw??0;joints.big=src?.big??0;joints.small=src?.small??0;
   out.launcher=drive?.launcher;
 }
-function snapshot(obj,car,snap,sentry){
-  const first=!obj.currPos;
-  if(first){
-    obj.prevPos=new V();obj.currPos=new V();
-    obj.prevQuat=new T.Quaternion();obj.currQuat=new T.Quaternion();
-    if(obj.syncDrive){obj.prevDrive=drivePose(sentry);obj.currDrive=drivePose(sentry)}
-  }
-  obj.prevPos.copy(obj.currPos);obj.prevQuat.copy(obj.currQuat);
-  if(obj.syncDrive){
-    const spare=obj.prevDrive;
-    obj.prevDrive=obj.currDrive;obj.currDrive=spare;
-    copyDrive(spare,car.drive);
-  }
-  obj.currPos.fromArray(car.p);
+function snapshot(obj,car,snap,sentry,t){
+  // Keep a bounded set of detached poses. Recycle the oldest once full.
+  const poses=obj.poses??=[];
+  const previous=poses.at(-1);
+  const pose=poses.length===6?poses.shift():{
+    pos:new V(),quat:new T.Quaternion(),drive:obj.syncDrive?drivePose(sentry):null};
+  pose.t=t;
+  pose.pos.fromArray(car.p);
   const q=car.q;
-  obj.currQuat.set(q[1],q[2],q[3],q[0]).normalize();
-  if(first||snap||obj.prevPos.distanceToSquared(obj.currPos)>1){
-    obj.prevPos.copy(obj.currPos);obj.prevQuat.copy(obj.currQuat);
-    if(obj.syncDrive)copyDrive(obj.prevDrive,car.drive);
-    obj.position.copy(obj.currPos);obj.quaternion.copy(obj.currQuat);
+  pose.quat.set(q[1],q[2],q[3],q[0]).normalize();
+  if(obj.syncDrive)copyDrive(pose.drive,car.drive);
+  obj.currDrive=pose.drive;
+  if(!previous||snap||previous.pos.distanceToSquared(pose.pos)>1){
+    poses.length=0;
+    obj.position.copy(pose.pos);obj.quaternion.copy(pose.quat);
     obj.resetLauncherFx?.();
   }
+  poses.push(pose);
 }
 function viewScratch(){
   return {dir:new V(),target:new V(),pos:new V(),quat:new T.Quaternion(),
@@ -1125,6 +1121,7 @@ export class Arena{
     const last=this.lastFrame,now=performance.now();
     const span=Number.isFinite(state.t)&&Number.isFinite(last?.t)?state.t-last.t:(now-this.frameStart)/1000;
     this.snap=!last||state.paused||last.paused||span<0||span>.12||
+      last.roundId!==state.roundId||now-last.received>180||
       (last.mode==='replay')!==(state.mode==='replay');
     const sameFrame=!this.snap&&span===0;
     if(!sameFrame){
@@ -1133,6 +1130,18 @@ export class Arena{
       const drift=now-(this.frameStart+1000*this.frameSpan);
       this.frameStart=!this.snap&&this.frameSpan&&Math.abs(drift)<8?now-.85*drift:now;
       this.frameSpan=this.snap?0:span;
+      // Remote playback follows simulation time. Adjust speed gradually to
+      // absorb jitter without rewinding or extrapolating through a stall.
+      if(this.snap||!Number.isFinite(last.t)){
+        this.remoteStart=state.t;this.remoteSpeed=1;this.jitter=0;
+      }else{
+        const elapsed=(now-last.received)/1000;
+        this.jitter+=.15*(Math.abs(span-elapsed)-this.jitter);
+        const delay=Math.min(.08,1/60+2*this.jitter);
+        const cursor=Math.min(last.t,this.remoteStart+elapsed*this.remoteSpeed);
+        this.remoteStart=Math.max(cursor,state.t-.08);
+        this.remoteSpeed=T.MathUtils.clamp(1+6*(state.t-this.remoteStart-delay),.8,1.2);
+      }
     }
     const armed=!!(this.cross||state.referee||(this.sentry&&state.chassis?.launcher));
     if(this.snap)this.hitUntil.length=0;
@@ -1141,7 +1150,7 @@ export class Arena{
         if(hit.t>last.t&&hit.t<=state.t)this.hitUntil[hit.target]=hit.t+.16;
       }
     }
-    this.lastFrame={t:state.t,mode:state.mode,paused:state.paused};
+    if(!sameFrame)this.lastFrame={t:state.t,mode:state.mode,paused:state.paused,roundId:state.roundId,received:now};
     state.cars.forEach((car,i)=>{
       if(!validPose(car)){
         if(this.cars[i])this.cars[i].missingPose=true;
@@ -1157,7 +1166,7 @@ export class Arena{
         this.cars[i]=add(this.world,model);
       }
       const obj=this.cars[i];
-      if(!sameFrame||!obj.currPos||obj.missingPose)snapshot(obj,car,this.snap||obj.missingPose,profile==='sentry');
+      if(!sameFrame||!obj.poses||obj.missingPose)snapshot(obj,car,this.snap||obj.missingPose,profile==='sentry',state.t);
       obj.missingPose=false;
       if(!armed)return;
       obj.setTeamPaint?.(car.referee?.dead,state.t<this.hitUntil[i]);
@@ -1248,15 +1257,24 @@ export class Arena{
     if(!focus)return;
     const {dir,target,pos,quat}=this.scratch??=viewScratch();
     const now=performance.now();
+    const remoteTime=this.remoteStart+(now-this.lastFrame?.received)/1000*this.remoteSpeed;
     const blend=state.paused||!this.frameSpan?1:T.MathUtils.clamp((now-this.frameStart)/(1000*this.frameSpan),0,1);
     for(let i=0;i<this.cars.length;i++){
       const obj=this.cars[i],car=state.cars[i];
       if(!obj)continue;
       obj.visible=this.view!==1||obj!==focus;
       if(obj.missingPose)continue;
-      if(obj.currPos){
-        obj.position.lerpVectors(obj.prevPos,obj.currPos,blend);
-        obj.quaternion.slerpQuaternions(obj.prevQuat,obj.currQuat,blend);
+      let amount=blend,drive=car?.drive,fromDrive;
+      if(obj.poses){
+        const poses=obj.poses;
+        let j=poses.length-1;
+        const remote=obj!==focus&&Number.isFinite(remoteTime)&&!state.paused;
+        if(remote)while(j>1&&poses[j-1].t>remoteTime)j--;
+        const to=poses[j],from=poses[j-1]??to;
+        if(remote&&to.t>from.t)amount=T.MathUtils.clamp((remoteTime-from.t)/(to.t-from.t),0,1);
+        obj.position.lerpVectors(from.pos,to.pos,amount);
+        obj.quaternion.slerpQuaternions(from.quat,to.quat,amount);
+        drive=to.drive;fromDrive=from.drive;
       }else if(validPose(car)){
         // Direct draws without timestamped snapshots still accept partial frames.
         const q=car.q;
@@ -1265,10 +1283,9 @@ export class Arena{
         obj.position.lerp(pos,alpha);obj.quaternion.slerp(quat,alpha);
       }
       if(!obj.syncDrive)continue;
-      const drive=obj.currPos?obj.currDrive:car?.drive;
       const chassis=state.chassisByProfile?.[obj.profile]??state.chassis;
-      if(chassis?.hubs)obj.syncDrive(chassis.hubs,drive,blend,obj.prevDrive);
-      obj.syncLauncher?.(drive,dt,!!state.paused,blend,obj.prevDrive);
+      if(chassis?.hubs)obj.syncDrive(chassis.hubs,drive,amount,fromDrive);
+      obj.syncLauncher?.(drive,dt,!!state.paused,amount,fromDrive);
       const pool=this.shots?.[i];
       if(pool)for(let j=0;j<pool.length;j++){
         const mesh=pool[j];

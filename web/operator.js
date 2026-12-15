@@ -327,7 +327,14 @@ export function mountOperator({onExit,arena}){
     }
     set('feed',(s.referee?.hits||[]).slice(-3).reverse().map(hit=>hitLabel(s.cars,hit)).join('\n'));
   }
-  function update(s,car,{mine,admin,held,online,fps,latency,controller,navLabel}){
+  function network(rtt,jitter,age,congested,stale){
+    const delay=Number.isFinite(rtt)?Math.round(rtt)+' ± '+Math.round(jitter)+' ms':'已连接';
+    const warning=age>150?'状态 '+Math.round(age)+' ms':congested?'发送拥堵':stale?'探测超时':'';
+    set('link',warning||delay);
+    ref.link.title='往返延迟 ± 抖动 · '+delay;
+    ref.dot.classList.toggle('op-offline',!!warning||rtt>200||jitter>40);
+  }
+  function update(s,car,{mine,admin,held,online,fps,controller,navLabel}){
     if(hud.hidden||!s?.ready||!car)return;
     const now=performance.now(), replay=s.mode==='replay',rec=s.mode==='record';
     const spectator=mine!==car.i, end=s.ended;
@@ -357,8 +364,6 @@ export function mountOperator({onExit,arena}){
       }
     }
     set('field',label);set('size',w+' × '+h+' m');
-    set('link',!online?'断开':Number.isFinite(latency)?Math.round(latency)+' ms':'已连接');
-    ref.dot.classList.toggle('op-offline',!online);
     set('fps',fps>0?Math.round(fps)+' FPS':'');
     set('rate',s.hz>0&&!s.paused&&!replay?Math.round(s.hz)+' Hz':'');
     hide('record',!rec);
@@ -403,5 +408,5 @@ export function mountOperator({onExit,arena}){
     drawMap(s,car,now);
     old=s;
   }
-  return {show,update};
+  return {show,update,network};
 }

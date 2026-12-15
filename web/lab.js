@@ -105,7 +105,7 @@ function programs(api){
   function control(raw,force){
     if(!ready||force)return raw;
     // The turret fields are not part of the drive program, so they pass through.
-    const turret={yaw:raw.yaw||0,pitch:raw.pitch||0,
+    const turret={frame:raw.frame,yaw:raw.yaw||0,pitch:raw.pitch||0,
       yaw_step:raw.yaw_step,pitch_step:raw.pitch_step,posture:raw.posture??null};
     const car=api.getState()?.cars[api.getSeat()];if(!car)return {...halt,...turret};
     const profile=api.getState()?.vehicles?.[api.getSeat()];

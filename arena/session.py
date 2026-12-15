@@ -47,6 +47,9 @@ class Room:
         self.members = {}
         self.default_policy = engagement_policy is None
         self.navigation = NavigationSlot(engagement_policy)
+        # Offline stepping retains full sensor histories for deterministic analysis.
+        self.realtime = False
+        self.input_seq = {}
         self.controls = {}
         self.step_deltas = {}
         self.vision_seats = set()
@@ -109,8 +112,7 @@ class Room:
         else:
             self.finish_record()
             self.fault = None
-            self.controls.clear()
-            self.step_deltas.clear()
+            self.clear_inputs()
             self.vision_seats.clear()
             self.members = dict.fromkeys(self.members, -1)
             self.world = world
@@ -192,8 +194,7 @@ class Room:
             self.cursor = None
             self.paused = self.original_pause
         self.navigation.cancel()
-        self.controls.clear()
-        self.step_deltas.clear()
+        self.clear_inputs()
         self.vision_seats.clear()
 
     def rebuild_world(self, free, ball):
@@ -210,6 +211,13 @@ class Room:
                 candidate.set_heat_mode(self.world.referee.heat_mode)
         return candidate
 
+    def clear_inputs(self, uid=None):
+        for values in (self.controls, self.step_deltas, self.input_seq):
+            if uid is None:
+                values.clear()
+            else:
+                values.pop(uid, None)
+
     def command(self, uid, msg, when):
         op = msg.get("type")
         if op == "_join":
@@ -222,8 +230,7 @@ class Room:
             self.navigation.cancel(uid)
             self.members.pop(uid, None)
             self.vehicle_edits.pop(uid, None)
-            self.controls.pop(uid, None)
-            self.step_deltas.pop(uid, None)
+            self.clear_inputs(uid)
             if not self.members:
                 self.finish_record()
                 self.replay(False)
@@ -262,8 +269,7 @@ class Room:
                 self.vision_seats.discard(self.members[uid])
             self.members[uid] = i
             self.navigation.check(self, when)
-            self.controls.pop(uid, None)
-            self.step_deltas.pop(uid, None)
+            self.clear_inputs(uid)
             return
         if op == 'vehicle':
             i = self.members[uid]
@@ -278,8 +284,7 @@ class Room:
             if when - self.vehicle_edits.get(uid, -10.) < .6:
                 raise ValueError('请稍后再切换底盘')
             self.vehicle_edits[uid] = when
-            self.controls.pop(uid, None)
-            self.step_deltas.pop(uid, None)
+            self.clear_inputs(uid)
             self.world.set_vehicle(i, cfg)
             self.navigation.cancel(uid)
             self.serial += 1
@@ -288,6 +293,9 @@ class Room:
             return
         if op == 'input':
             if self.members[uid] >= 0 and self.cursor is None and not self.paused:
+                seq = msg.get('inSeq')
+                if seq is not None and (type(seq) is not int or not 0 <= seq < 2**53):
+                    raise ValueError('输入序号无效')
                 axes = tuple(scalar(msg.get(k,0)) for k in ('f','l','r'))
                 posture = msg.get('posture')
                 if posture not in (None, 'extend', 'retract'):
@@ -301,7 +309,7 @@ class Room:
                 self.controls[uid] = (when, (*axes, msg.get('boost') is True, msg.get('brake') is True,
                                             msg.get('feed') is True, msg.get('fire') is True,
                                             scalar(msg.get('yaw',0)), scalar(msg.get('pitch',0)),
-                                            posture), frame)
+                                            posture), frame, seq)
                 if self.members[uid] == NAV_SEAT:
                     self.navigation.input(uid, when, self.controls[uid][1])
                 if ys or ps:
@@ -357,8 +365,7 @@ class Room:
             self.round_id += 1
             self.paused = False
             self.fault = None
-            self.controls.clear()
-            self.step_deltas.clear()
+            self.clear_inputs()
         elif op == 'relief' and self.world.field == 'ul3' and type(msg.get('value')) is bool:
             self.pending_relief = value
             self.pending_seats = self.world.seat_profiles if self.profile == 'mixed' else None
@@ -394,8 +401,7 @@ class Room:
             if self.cursor is not None and not value and self.cursor >= self.timestamps[-1]:
                 self.cursor = 0.
             self.paused = value
-            self.controls.clear()
-            self.step_deltas.clear()
+            self.clear_inputs()
         elif op == 'record':
             self.start_record() if value else self.finish_record()
         elif op == 'replay':
@@ -427,8 +433,10 @@ class Room:
             ys, ps = self.step_deltas.pop(uid, (0., 0.))
             vis = seat in self.vision_seats
             if uid in self.controls:
-                when, values, frame = self.controls[uid]
+                when, values, frame, seq = self.controls[uid]
                 if now-when < .25:
+                    if steps > 0 and not self.world.ended and not (seat == NAV_SEAT and self.navigation.driver):
+                        self.input_seq[uid] = seq
                     if (ys or ps or frame != 'chassis' or vis) and steps > 0:
                         moves[seat] = (*values, ys / steps, ps / steps, frame, vis)
                     else:
@@ -439,7 +447,7 @@ class Room:
                 moves[seat] = (*STOP, False, False, 0., 0., None, 0., 0., 'chassis', True)
         for _ in range(steps):
             if not self.world.ended:
-                moves[NAV_SEAT] = self.navigation.step(self.world, moves[NAV_SEAT])
+                moves[NAV_SEAT] = self.navigation.step(self.world, moves[NAV_SEAT], realtime=self.realtime)
                 self.world.step(moves)
                 if self.recording and self.world.tick % 16 == 0:
                     self.frames.append(self.world.frame())
@@ -451,8 +459,7 @@ class Room:
                 self.navigation.cancel()
                 self.paused = True
                 self.finish_record()
-                self.controls.clear()
-                self.step_deltas.clear()
+                self.clear_inputs()
                 break
 
     def publish(self):
@@ -492,7 +499,8 @@ class Room:
                        mode='replay' if self.cursor is not None else ('record' if self.recording else 'drive'),
                        replayTime=round(self.cursor or 0.,3), hasReplay=self.archive is not None,
                        replayDuration=self.timestamps[-1] if self.cursor is not None else 0.,
-                       cars=[dict(c, profile=self.world.seat_profiles[c['i']], driver=drivers.get(c['i'])) for c in frame['cars']])
+                       cars=[dict(c, profile=self.world.seat_profiles[c['i']], driver=drivers.get(c['i']),
+                                  inputSeq=self.input_seq.get(drivers.get(c['i']))) for c in frame['cars']])
         if payload['ready'] and not self.loading:
             if self.world and getattr(self.world, 'rune', None) is not None and self.cursor is None:
                 payload['powerRune'] = self.world.rune.state()
@@ -506,8 +514,7 @@ class Room:
     def fail(self, message):
         LOG.exception("Room suspended")
         self.navigation.cancel()
-        self.controls.clear()
-        self.step_deltas.clear()
+        self.clear_inputs()
         self.fault = message
         self.paused = True
         self.loading = None
@@ -515,6 +522,7 @@ class Room:
         self.publish()
 
     def run(self):
+        self.realtime = True
         last = freq = broadcast = time.monotonic()
         ticks = 0
         try:

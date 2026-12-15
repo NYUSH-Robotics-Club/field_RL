@@ -517,7 +517,14 @@ class Navigator:
         if passing and abs(error) < .60:
             speed = min(cruise, clearance_limit)
         else:
-            speed = min(limit if grid.seen[cell] else .36, 1.55*gap, .24 + .28*gap, 1.7*length,
+            approach = min(1.55*gap, 1.7*length)
+            if (mission == 'supply' and not self.autonomous and point == goal
+                    and isinstance(self.calibration, MixedDriveCalibration)):
+                # The steered chassis can spend most of its approach yielding
+                # at the bay. On the final clear segment, brake over a shorter
+                # distance while retaining the same turn and clearance limits.
+                approach = 3.5*gap
+            speed = min(limit if grid.seen[cell] else .36, approach, .24 + .28*gap,
                         (1.16 if self.autonomous else .92)/grid.cost[cell], clearance_limit)
             if watch is not None and watch.monitor and not passing:
                 speed = min(speed, .18)
