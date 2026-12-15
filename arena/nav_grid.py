@@ -109,7 +109,11 @@ class GroundMap:
         self.clearance = float(np.hypot(local[:, 0], local[:, 1]).min(initial=np.inf))
         hits = pose.project(local[:, :2])
         nearby = (local[:, 0]**2 + local[:, 1]**2 < 2.5**2) & (local[:, 2] >= .07)
-        self.motion.observe(packet.t, hits[nearby])
+        # Identify the outer columns in the actual mounted scan. Keep this
+        # information even when a compact cluster shrinks to a few rays.
+        azimuth = np.arctan2(packet.xyz[:, 1], packet.xyz[:, 0])
+        self.motion.observe(packet.t, hits[nearby], azimuth[hazard][nearby],
+                            azimuth.min(), azimuth.max(), pose.yaw, pose.speed)
         cells = self.cells(hits)
         valid = ((cells >= 0) & (cells < self.size)).all(axis=1)
         index = tuple(cells[valid].T)

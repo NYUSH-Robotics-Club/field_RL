@@ -13,6 +13,7 @@ from arena.lidar import Scanner
 from arena.navigation import Navigator
 from arena.nav_adapter import NavigationSensors
 from arena.nav_packet import SensorPacket
+from arena.nav_motion import Motion
 from arena.cart import SAMPLE_CHASSIS, drive_target, load_profile
 from arena.world import World, STOP
 
@@ -232,6 +233,53 @@ class MappingAndControl(unittest.TestCase):
         for i in range(14, 26):
             nav.control(sample([[1., 0., -.39]], i/15))
         self.assertFalse(motion.tracks)
+
+    def test_edge_fragments_keep_measured_velocity_and_static_check_expires(self):
+        # Sweep either edge of a 120-degree view over the same compact
+        # rectangle. The sliver alone is too small to seed a new object.
+        for side in (-1, 1):
+            for speed in (0., .30):
+                with self.subTest(side=side, speed=speed):
+                    motion = Motion()
+                    turning = Motion()
+                    x, y = np.mgrid[0:1:19j, 0:1:25j]
+                    for i in range(32):
+                        t = i/15
+                        front = 1.10 - speed*t
+                        points = np.column_stack((front-.36*x.ravel(), side*(.76+.48*y.ravel())))
+                        # Move the field edge inward, then leave only 10 cm
+                        # of the front corner visible for more than 10 scans.
+                        edge = math.atan2(.76+max(.10, .66-.08*max(0, i-13)), front)
+                        yaw = side*(edge-math.pi/3)
+                        if i < 5:
+                            yaw = side*.40
+                        angles = np.arctan2(points[:, 1], points[:, 0])-yaw
+                        mask = np.abs(angles) <= math.pi/3 + 1e-9
+                        args = t, points[mask], angles[mask], -math.pi/3, math.pi/3, yaw, .64
+                        motion.observe(*args)
+                        if not speed:
+                            # The same loss during a turn with negligible
+                            # travel should not provoke an extra look.
+                            ego_speed = min(.64, .04+.2*max(0, i-16))
+                            turning.observe(*args[:-1], ego_speed)
+                            self.assertIsNone(turning.crossing(t, (0., 0.), 0., .68, .33, ego_speed))
+                        if i == 0:
+                            track, = motion.tracks
+                        self.assertEqual(motion.tracks, [track])
+                        self.assertEqual(track.samples[-1][0], t)
+                        target = motion.crossing(t, (0., 0.), 0., .68, .33, .64)
+                        if i == 21:
+                            self.assertTrue(track.clipped)
+                            self.assertIsNotNone(target)
+                            fresh = Motion()
+                            fresh.observe(*args)
+                            self.assertFalse(fresh.tracks)
+                    np.testing.assert_allclose(track.predict(t), [front-.18, side], atol=.02)
+                    np.testing.assert_allclose(track.velocity, [-speed, 0.], atol=.04)
+                    if not speed:
+                        self.assertEqual(track.moving, -math.inf)
+                        self.assertLess(track.look_until, t)
+                        self.assertIsNone(target)
 
     def test_inflation_is_not_permission_to_reverse_or_spin(self):
         nav = Navigator()

@@ -346,7 +346,7 @@ class AuditRegressions(unittest.TestCase):
         trace.report()
 
     def crossing(self, relief, rate, *, start=4000, stop=5700):
-        trace = Trace(self, relief, f'late-{rate}')
+        trace = Trace(self, relief, f'late-{start}-{rate}')
         nav, w = trace.nav, trace.w
         place(w, 4, -5.55, 0.)
         j, v = w.carts[4].qpos_adr, w.carts[4].qvel_adr
@@ -385,9 +385,14 @@ class AuditRegressions(unittest.TestCase):
         trace.report()
 
     def test_crossing_at_edge_of_forward_view(self):
-        # Only a clipped portion of the moving car is visible before it
-        # leaves the forward field. It crosses the route while out of view.
-        self.crossing(True, 1., start=4205, stop=5705)
+        # The moving car clips at the edge of the forward field. Following
+        # the old heading would lose sight of it as it crosses the route.
+        for rate in (1., .95, .90):
+            with self.subTest(rate=rate):
+                self.crossing(True, rate, start=4205, stop=5705)
+
+    def test_crossing_begins_as_cluster_leaves_view(self):
+        self.crossing(False, .90, start=4500, stop=6200)
 
     def test_later_crossing_flat(self):
         for rate in (.9, .6, .32):

@@ -260,7 +260,7 @@ class Navigator:
         error = wrap(heading-self.pose.yaw)
         turn = self._turn(heading)
         conflict = grid.motion.crossing(now, xy, heading, min(.68, self.calibration.max_linear_mps),
-                                        grid.radius)
+                                        grid.radius, self.pose.speed)
         if conflict is not None:
             self.state, self.fsm = 'blocked', 'evade'
             self.evade_until = now + .5
