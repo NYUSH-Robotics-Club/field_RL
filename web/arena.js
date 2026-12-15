@@ -199,7 +199,7 @@ function robot(c,number,shadowMap){
   shadow(base,-.142,shadowMap);
   return base;
 }
-function contactShadow(){
+function contactShadow(hubs){
   return texture(128,128,c=>{
     function patch(x,y,r,ink){
       const g=c.createRadialGradient(x,y,r*.18,x,y,r);
@@ -207,7 +207,10 @@ function contactShadow(){
       c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);
     }
     patch(64,64,64,'#000b');
-    for(const x of [28,100])for(const y of [28,100])patch(x,y,18,'#000e');
+    if(hubs){
+      // 128 px over a 0.8 m quad, with the texture origin in the upper left.
+      for(const [x,y] of hubs)patch(64+160*x,64-160*y,16,'#000b');
+    }else for(const x of [28,100])for(const y of [28,100])patch(x,y,18,'#000e');
   });
 }
 function shadow(base,z,map){
@@ -666,7 +669,125 @@ export function crossRobot(asset,car,number,chassis){
   };
   return base;
 }
-function dispose(group,cross){
+// The Sentry export is already in vehicle FLU metres, one indexed primitive
+// per node. Prepare shared buffers once, before building any seat instances.
+function prepareSentry(asset,chassis,software){
+  const {scene,parts}=asset;
+  scene.updateMatrixWorld();
+  for(const mesh of scene.children){
+    const {name,geometry}=mesh;
+    const {position,color}=geometry.attributes,index=geometry.index.array;
+    const spec=name==='Frame'?null:chassis.wheels[Number(name.at(-1))];
+    const axis=name.startsWith('Wheel')?new V().fromArray(spec.spin_axis).normalize():null;
+    const rim=axis?new Uint8Array(position.count):null;
+    const points=position.array,rgb=new Float32Array(points.length),v=new V();
+    for(let i=0;i<position.count;i++){
+      v.fromBufferAttribute(color,i).toArray(rgb,3*i);
+      if(axis){
+        v.fromBufferAttribute(position,i);
+        rim[i]=v.lengthSq()-v.dot(axis)**2>(spec.radius_m-.0015)**2;
+      }
+    }
+    function batch(part,indices){
+      const full=compactGeometry(points,rgb,indices,.0038,rim);
+      // The thin perimeter rails disappear if their opposite edges merge.
+      const keep=part==='Rails';
+      parts.push({part,full,mid:keep?full:compactGeometry(points,rgb,indices,.013,rim),
+        lite:keep?full:compactGeometry(points,rgb,indices,.029,rim)});
+    }
+    if(name==='Frame'){
+      // Tint the ivory side panels and collar, retaining CAD colours elsewhere.
+      const frame=[],paint=[],rails=[];
+      for(let j=0;j<index.length;j+=3){
+        const i=index[j];
+        const ivory=color.getX(i)>.7&&color.getZ(i)>.7;
+        const gold=color.getX(i)>.8&&color.getZ(i)<.1;
+        const cap=position.getZ(i)>=.206&&position.getZ(index[j+1])>=.206&&position.getZ(index[j+2])>=.206;
+        const group=gold?rails:ivory&&!cap?paint:frame;
+        group.push(i,index[j+1],index[j+2]);
+      }
+      batch(name,frame);batch('Team',paint);batch('Rails',rails);
+    }else if(name.startsWith('Carrier')&&spec.steering_pivot_xy_m){
+      // Classify whole connected solids in vehicle coordinates. The 42 mm
+      // drive plates, fork and adapters fit inside the bearing. The outboard
+      // axle assembly sits below the slides. The yoke, guides, bearing shell
+      // and steering motor housing must stay aligned with the frame.
+      const [x,y]=spec.steering_pivot_xy_m;
+      const groups=splitUpperMesh(mesh,{parts:{
+        fork:{rule:{type:'box',box:[[x-.043,y-.043,-.15],[x+.043,y+.043,.011]]}},
+        axle:{rule:{type:'z_range',z_min:-.15,z_max:-.055}},
+      }});
+      batch(name,groups.get('frame'));
+      batch('Fork'+name.at(-1),groups.get('fork').concat(groups.get('axle')));
+    }else batch(name,index);
+  }
+  dispose(scene);asset.scene=null;
+  for(const level of ['full','mid','lite']){
+    asset[level+'Cost']=parts.reduce((sum,p)=>sum+p[level].index.count/3,0);
+  }
+  const coat={flatShading:true,side:T.DoubleSide};
+  const material=options=>software?new T.MeshLambertMaterial({...coat,...options}):
+    new T.MeshStandardMaterial({...coat,roughness:.6,metalness:.16,...options});
+  asset.body=material({vertexColors:true});
+  // Software rendering has no environment map. Lift the shaded CAD surfaces.
+  if(software){
+    asset.body.color.multiplyScalar(1.55);
+    asset.body.emissive.setHex(0x15191d);
+  }
+  asset.paint=teams.map(color=>material({color,emissive:color,emissiveIntensity:.22}));
+  asset.numbers=new Map();
+  asset.shadowMap=contactShadow(chassis.hubs);
+}
+
+function sentryRobot(asset,car,number,chassis){
+  const base=new T.Group(),parents={Frame:base,Team:base,Rails:base};
+  const corners=chassis.wheels.map((spec,i)=>{
+    const hub=chassis.hubs[i],pivot=spec.steering_pivot_xy_m;
+    // Vertices are hub-local. Replace the GLB translation with exactly one
+    // slide, then rotate the offset from the steering pivot to the axle.
+    const slide=add(base,new T.Group(),...hub);
+    const steer=pivot?add(slide,new T.Group(),pivot[0]-hub[0],pivot[1]-hub[1]):null;
+    const axle=steer?add(steer,new T.Group(),hub[0]-pivot[0],hub[1]-pivot[1]):slide;
+    parents['Carrier'+i]=slide;
+    parents['Fork'+i]=parents['Wheel'+i]=axle;
+    return {slide,steer,axis:new V().fromArray(spec.spin_axis).normalize()};
+  });
+  const meshes=asset.parts.map(({part,lite})=>{
+    const mesh=make(parents[part],lite,part==='Team'?asset.paint[car.team]:asset.body);
+    mesh.name=part;
+    if(part.startsWith('Wheel'))corners[Number(part.at(-1))].wheel=mesh;
+    return mesh;
+  });
+  // Side panels slope back by 15 degrees. Share each seat number across teams.
+  if(!asset.numbers.has(number))asset.numbers.set(number,label(number,'white',192,128));
+  const badges=new T.InstancedMesh(new T.PlaneGeometry(.098,.073),asset.numbers.get(number),4);
+  for(let i=0;i<4;i++){
+    const m=new T.Matrix4().makeRotationX(PI*5/12).setPosition(0,-.246,.02);
+    badges.setMatrixAt(i,m.premultiply(new T.Matrix4().makeRotationZ(i*PI/2)));
+  }
+  base.add(badges);
+  base.setLevel=level=>{
+    if(base.level===level)return;
+    base.level=level;
+    for(let i=0;i<meshes.length;i++)meshes[i].geometry=asset.parts[i][level];
+  };
+  const shade=shadow(base,chassis.ground_z_m+.004,asset.shadowMap);
+  base.syncDrive=(hubs,drive,blend=1,prev=drive)=>{
+    let travel=0;
+    for(let i=0;i<4;i++){
+      const {slide,steer,axis,wheel}=corners[i];
+      const dz=T.MathUtils.lerp(prev.travel[i],drive.travel[i],blend);
+      slide.position.z=hubs[i][2]+dz;
+      travel+=dz;
+      if(steer)steer.rotation.z=T.MathUtils.lerp(prev.steer[i],drive.steer[i],blend);
+      wheel.quaternion.setFromAxisAngle(axis,T.MathUtils.lerp(prev.angle[i],drive.angle[i],blend));
+    }
+    shade.position.z=chassis.ground_z_m+.004+travel/4;
+  };
+  return base;
+}
+
+function dispose(group,asset){
   const resources=new Set();
   group.traverse(obj=>{
     if(obj.geometry)resources.add(obj.geometry);
@@ -677,7 +798,8 @@ function dispose(group,cross){
     }
   });
   // Inactive LOD buffers aren't attached to the scene graph.
-  if(cross)for(const part of cross.parts){
+  if(asset?.scene)dispose(asset.scene);
+  if(asset)for(const part of asset.parts){
     resources.add(part.full);resources.add(part.mid);resources.add(part.lite);
   }
   for(const resource of resources)resource?.dispose();
@@ -689,10 +811,19 @@ function validPose(car){
   return Array.isArray(p)&&Array.isArray(q)&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&
     Number.isFinite(p[2])&&Number.isFinite(q[0])&&Number.isFinite(q[1])&&Number.isFinite(q[2])&&Number.isFinite(q[3]);
 }
-function drivePose(){
+function drivePose(sentry){
+  if(sentry)return {angle:new Float64Array(4),travel:new Float64Array(4),steer:new Float64Array(4)};
   return {slides:new Float64Array(4),angles:new Float64Array(4),gimbal:{joints:{}}};
 }
 function copyDrive(out,drive){
+  if(out.steer){
+    for(let i=0;i<4;i++){
+      out.angle[i]=drive?.angle?.[i]??0;
+      out.travel[i]=drive?.travel?.[i]??0;
+      out.steer[i]=drive?.steer?.[i]??0;
+    }
+    return;
+  }
   for(let i=0;i<4;i++){
     out.slides[i]=drive?.slides?.[i]??0;
     out.angles[i]=drive?.angles?.[i]??0;
@@ -701,12 +832,12 @@ function copyDrive(out,drive){
   joints.yaw=src?.yaw??0;joints.big=src?.big??0;joints.small=src?.small??0;
   out.launcher=drive?.launcher;
 }
-function snapshot(obj,car,snap){
+function snapshot(obj,car,snap,sentry){
   const first=!obj.currPos;
   if(first){
     obj.prevPos=new V();obj.currPos=new V();
     obj.prevQuat=new T.Quaternion();obj.currQuat=new T.Quaternion();
-    if(obj.syncDrive){obj.prevDrive=drivePose();obj.currDrive=drivePose()}
+    if(obj.syncDrive){obj.prevDrive=drivePose(sentry);obj.currDrive=drivePose(sentry)}
   }
   obj.prevPos.copy(obj.currPos);obj.prevQuat.copy(obj.currQuat);
   if(obj.syncDrive){
@@ -786,7 +917,7 @@ export class Arena{
     c.projectionMatrix.makePerspective(-cx*n/fx,(w-cx)*n/fx,cy*n/fy,-(h-cy)*n/fy,n,c.far);
     c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
   }
-  resetEye(){this.orbit=this.pitch=0;this.dist=1.93}
+  resetEye(){this.orbit=this.pitch=0;this.dist=this.sentry?1.75:1.93}
   setView(view){this.view=view;this.resetEye()}
   async load(field,profile='sample'){
     this.updateRune=null;
@@ -799,8 +930,8 @@ export class Arena{
     this.scratch??=viewScratch();
     this.scratch.ranked.length=0;
     const ticket=this.ticket={};
-    dispose(this.world,this.cross);this.world=add(this.scene,new T.Group());
-    this.cross=null;
+    dispose(this.world,this.cross||this.sentry);this.world=add(this.scene,new T.Group());
+    this.cross=this.sentry=null;
     const loader=new GLTFLoader();
     let model;
     if(this.sourceMesh&&field==='uc')model=await loader.loadAsync('/fields/uc-source.glb');
@@ -819,7 +950,15 @@ export class Arena{
     if(!model)model=await loader.loadAsync('/fields/'+field+'.glb');
     dressField(model.scene);
     if(this.ticket!==ticket){dispose(model.scene);return false}
-    if(profile==='cross'){
+    if(profile==='sentry'){
+      const key=new URLSearchParams(location.hash.slice(1)).get('key');
+      let modelFile;
+      try{modelFile=await loader.loadAsync('/local-models/sentry.glb'+(key?'?key='+encodeURIComponent(key):''))}
+      catch(err){dispose(model.scene);if(this.ticket!==ticket)return false;throw err}
+      const {scene}=modelFile;
+      if(this.ticket!==ticket){dispose(model.scene);dispose(scene);return false}
+      this.sentry={scene,parts:[]};
+    }else if(profile==='cross'){
       let asset;
       try{asset=await loadCross(loader)}
       catch(err){dispose(model.scene);if(this.ticket!==ticket)return false;throw err}
@@ -852,6 +991,10 @@ export class Arena{
   }
   update(state){
     if(!this.ready||this.field!==state.field)return;
+    if(this.sentry){
+      if(state.chassis?.hubs?.length!==4||state.chassis.wheels?.length!==4)return;
+      if(this.sentry.scene)prepareSentry(this.sentry,state.chassis,this.software);
+    }
     if(this.cross&&state.chassis?.hubs?.length!==4)return;
     this.updateRune?.(state);
     this.updateZones(state.zones);
@@ -901,11 +1044,12 @@ export class Arena{
       }
       if(!this.cars[i]){
         const n=String(i%Math.ceil(state.cars.length/2)+1).padStart(2,'0');
-        const model=this.cross?crossRobot(this.cross,car,n,state.chassis):robot(car,n,this.shadowMap??=contactShadow());
+        const model=this.sentry?sentryRobot(this.sentry,car,n,state.chassis):
+          this.cross?crossRobot(this.cross,car,n,state.chassis):robot(car,n,this.shadowMap??=contactShadow());
         this.cars[i]=add(this.world,model);
       }
       const obj=this.cars[i];
-      if(!sameFrame||!obj.currPos||obj.missingPose)snapshot(obj,car,this.snap||obj.missingPose);
+      if(!sameFrame||!obj.currPos||obj.missingPose)snapshot(obj,car,this.snap||obj.missingPose,this.sentry);
       obj.missingPose=false;
       if(!this.cross)return;
       obj.setTeamPaint(car.referee?.dead,state.t<this.hitUntil[i]);
@@ -954,12 +1098,15 @@ export class Arena{
       frustum.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
     }
     // Reserve 21k for the hall, field, lighting details, ball and all pooled effects.
-    const {fullCost,midCost,liteCost}=this.cross;
+    const {fullCost,midCost,liteCost}=this.cross||this.sentry;
     let budget=129000,count=0;
     for(let i=0;i<this.cars.length;i++){
       const obj=this.cars[i];
       if(!obj)continue;
-      if(!obj.visible||low){obj.setLevel('lite');continue}
+      if(!obj.visible||low){
+        obj.setLevel(this.sentry&&this.view===0&&obj===focus?'mid':'lite');
+        continue;
+      }
       if(obj===focus){obj.setLevel('full');budget-=fullCost;continue}
       budget-=liteCost;
       if(operator){
@@ -1002,6 +1149,10 @@ export class Arena{
         pos.fromArray(car.p);quat.set(q[1],q[2],q[3],q[0]).normalize();
         const alpha=state.paused||obj.position.distanceToSquared(pos)>1?1:1-Math.exp(-Math.min(dt,.15)*55);
         obj.position.lerp(pos,alpha);obj.quaternion.slerp(quat,alpha);
+      }
+      if(this.sentry){
+        if(state.chassis?.hubs)obj.syncDrive(state.chassis.hubs,obj.currDrive,blend,obj.prevDrive);
+        continue;
       }
       if(!this.cross)continue;
       const drive=obj.currPos?obj.currDrive:car?.drive;
@@ -1046,11 +1197,14 @@ export class Arena{
       dir.set(1,0,0).applyQuaternion(focus.quaternion);dir.z=0;dir.normalize().applyAxisAngle(Z,this.orbit);
       const elev=.51+this.pitch;
       cam.position.copy(focus.position).addScaledVector(dir,-this.dist*Math.cos(elev));cam.position.z+=this.dist*Math.sin(elev)+.17;
-      cam.up.copy(Z);cam.lookAt(target.copy(focus.position).addScaledVector(dir,.74).addScaledVector(Z,.035));
+      // Reduce look-ahead when zooming in so the taller vehicle and both
+      // contact patches stay above the driving hints.
+      const ahead=this.sentry?T.MathUtils.clamp((this.dist-1)*.56,.06,.74):.74;
+      cam.up.copy(Z);cam.lookAt(target.copy(focus.position).addScaledVector(dir,ahead).addScaledVector(Z,this.sentry ? .07 : .035));
     }
     if(cam.fov!==fov||cam.far!==far){cam.fov=fov;cam.far=far;cam.updateProjectionMatrix()}
     if(this.view===1&&this.calibratedLens)this.operatorProjection();
-    if(this.cross)this.selectDetail(focus,cam);
+    if(this.cross||this.sentry)this.selectDetail(focus,cam);
     this.render.render(this.scene,cam);
   }
 }

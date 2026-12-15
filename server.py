@@ -21,8 +21,7 @@ import webbrowser
 
 from aiohttp import web, WSMsgType
 from arena.session import Room, VERSION
-from arena.world import FIELDS
-from arena.cross import ROOM_PROFILES as PROFILES
+from arena.world import FIELDS, PROFILES
 from arena.feeds import Feeds
 
 ROOT = Path(__file__).resolve().parent
@@ -140,7 +139,7 @@ def application(room, key="", open_url=None, peer=None):
 
     async def file(request):
         name = request.match_info.get('name') or 'index.html'
-        if name in ('local-models/cross.glb', 'local-models/cross-turret-assembly.json'):
+        if name in ('local-models/sentry.glb', 'local-models/cross.glb', 'local-models/cross-turret-assembly.json'):
             path = ROOT / name
         elif name in ('profiles/import-example.json','profiles/demo.rmcar.json',
                     'profiles/ethercat.rmcar.json','profiles/cboard.rmcar.json'):

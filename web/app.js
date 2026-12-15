@@ -3,6 +3,7 @@ import {Arena,fields,teams} from './arena.js';
 import {updateCross} from './cross.js';
 import {updateTeamUI} from './team-ui.js';
 import {mountLab,startControlLoop} from './lab.js';
+import {profileNames,vehicleName} from './vehicles.js';
 import {mountNavigation} from './navigation.js';
 import {mountOperator} from './operator.js';
 import {cameraProfiles} from './camera.js';
@@ -18,7 +19,8 @@ let newest=null,arena,socket,id,admin=false,state,mine=-1,focus=0,loaded=false,a
 let waitingSeat=-1,failed=false;
 let mouseYawStep=0,mousePitchStep=0,mouseLeft=false,mouseRight=false,mouseDrag=false;
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
-const held=new Set(), axes=['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight','Space','KeyG',
+const held=new Set(), motionKeys=['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight','Space'];
+const axes=[...motionKeys,'KeyG',
   'ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyZ','KeyX'];
 const coarse=matchMedia('(pointer: coarse)');
 const label=car=>(car.team?'蓝':'红')+'方 '+String(1+car.i%(state.cars.length/2)).padStart(2,'0');
@@ -38,12 +40,14 @@ function toast(text){
 function control(force=false){
   if(!active()&&!force)return;
   const k=code=>Number(held.has(code));
+  const motion={f:k('KeyW')-k('KeyS'),l:k('KeyA')-k('KeyD'),r:k('KeyQ')-k('KeyE'),
+    boost:held.has('ShiftLeft')||held.has('ShiftRight'),brake:held.has('Space')};
+  if(state?.profile==='sentry'){send('input',motion);return}
   const yaw=k('ArrowLeft')-k('ArrowRight');
   const pitch=k('ArrowUp')-k('ArrowDown');
   const yaw_step=mouseYawStep,pitch_step=mousePitchStep;
   const fireKey=k('KeyF')>0;
-  const inputs={f:k('KeyW')-k('KeyS'),l:k('KeyA')-k('KeyD'),r:k('KeyQ')-k('KeyE'),
-    boost:held.has('ShiftLeft')||held.has('ShiftRight'),brake:held.has('Space'),
+  const inputs={...motion,
     feed:k('KeyG')>0||fireKey||mouseLeft,fire:fireKey||mouseLeft||mouseRight,
     // Turret: yaw positive turns counter-clockwise, pitch positive raises the muzzle.
     // Z and X are the posture keys of the firmware (C and V are taken by the room).
@@ -99,7 +103,7 @@ for(const el of all('[data-field]'))el.onclick=()=>{
 };
 for(const el of all('[data-profile]'))el.onclick=()=>{
   const profile=el.dataset.profile;if((state?.profile??'sample')===profile)return menus();
-  confirmAction('切换到'+({heavy:'重载样车',sample:'标准样车',cross:'过洞步兵'})[profile]+'？','本局将重新开始。当前驾驶席会释放，其他选手需重新选车。',()=>send('profile',{profile}));
+  confirmAction('切换到'+profileNames[profile]+'？','本局将重新开始。当前驾驶席会释放，其他选手需重新选车。',()=>send('profile',{profile}));
 };
 function requestSeat(i){
   if(i===mine)return;
@@ -201,11 +205,11 @@ window.addEventListener('keydown',e=>{
   }
   if(e.code==='Escape'){if(operating)cockpit(false);menus();return}
   if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest?.('input,select,textarea')||document.querySelector('dialog[open]'))return;
-  if(axes.includes(e.code)&&!blocked()){
+  if((state?.profile==='sentry'?motionKeys:axes).includes(e.code)&&!blocked()){
     e.preventDefault();if(!e.repeat)press(e.code,true);return;
   }
   // Driving cross takes F for the launcher in every view; otherwise F stays fullscreen.
-  if(e.code==='KeyF'&&!blocked()&&(operating||(mine>=0&&state?.profile==='cross'&&!watching()))){
+  if(e.code==='KeyF'&&!blocked()&&state?.profile!=='sentry'&&(operating||(mine>=0&&state?.profile==='cross'&&!watching()))){
     e.preventDefault();if(!e.repeat)press(e.code,true);return;
   }
   if(e.repeat)return;
@@ -292,8 +296,10 @@ function icon(id,href,text){
 }
 function hud(s){
   const car=s.cars[focus]||s.cars[0], replay=watching(),rec=s.mode==='record',end=s.ended;
+  const navLabel=navigation.update(s,mine);
+  $('navHint').hidden=s.profile!=='sentry'||$('navigation').hidden;
   if(operating){
-    opHud.update(s,car,{mine,admin,held,online:online(),fps:rateFPS,latency,
+    opHud.update(s,car,{mine,admin,held,online:online(),fps:rateFPS,latency,navLabel,
       controller:lab?.controller?.()||'标准驾驶'});
     updateTeamUI(s,car,arena.view,mine);
     return;
@@ -307,14 +313,12 @@ function hud(s){
   set('host',admin?'房主':'成员');set('rate',Math.round(s.hz)+' Hz');
   set('count',s.cars.filter(c=>c.driver).length+' / '+s.cars.length+' 席');
   updateCross(s,car);
-  const vehicleName=s.vehicles?.[car.i]?.name||s.chassis?.name||(s.profile==='heavy'?'重载样车':'标准样车');
-  set('vehicleName',vehicleName);
-  $('controlsEntry').firstChild.textContent=s.chassis?'当前底盘 ':'导入运动定义 ';
-  set('seatLabel',(replay?'回放 · ':mine<0?'观战 · ':'')+label(car));set('carTag',label(car)+' · '+vehicleName);
+  const name=vehicleName(s,car.i);
+  set('vehicleName',name);
+  set('seatLabel',(replay?'回放 · ':mine<0?'观战 · ':'')+label(car));set('carTag',label(car)+' · '+name);
   $('carTag').style.setProperty('--team',teams[car.team]);
   set('speed',car.v.toFixed(2));set('yaw',car.w.toFixed(2));
   const power=Math.round(car.power*100);set('pct',power+'%');$('power').style.width=power+'%';
-  const navLabel=navigation.update(s,mine);
   set('carMode',navLabel||(replay?'录像':mine<0?'观战':s.paused?'待命':held.has('Space')?'制动':held.has('ShiftLeft')||held.has('ShiftRight')?'加速':'驾驶中'));
   $('stop').hidden=!s.paused;set('stop',replay&&s.replayTime>=s.replayDuration?'回放结束':end&&!replay?result(s)+' · 等待房主重置':'已暂停');
   $('pauseBtn').disabled=!admin||end&&!replay;$('resetBtn').disabled=!admin;
@@ -335,6 +339,15 @@ function hud(s){
 }
 function updateMenus(s){
   const canManage=admin&&!s.loading;
+  const sentry=s.profile==='sentry';
+  for(const el of all('.cross-only'))el.hidden=s.profile!=='cross';
+  for(const el of all('.sentry-only'))el.hidden=!sentry;
+  for(const el of all('.import-only'))el.hidden=sentry;
+  for(const el of all('.nav-only'))el.hidden=!s.navigation||watching();
+  $('programBtn').hidden=sentry;
+  if(sentry&&$('driveDialog').open)$('driveDialog').close();
+  $('controlsEntry').firstChild.textContent=sentry?'查看四轮遥测 ':s.chassis?'当前底盘 ':'导入运动定义 ';
+  $('controlsEntry').title=sentry?'按 M 查看四轮数据':'按 K 直接进入，保留当前控制程序';
   set('regulation',({ul3:5,ul1:2,uc:7})[s.field]+' 分钟');
   for(const b of all('[data-timing]')){
     b.disabled=!canManage;
@@ -358,7 +371,7 @@ function updateMenus(s){
   $('relief').classList.toggle('active',s.relief===true);
   $('sourceMesh').classList.toggle('active',arena.sourceMesh);
   for(const b of all('[data-field],[data-profile]')){
-    if(b.dataset.profile==='cross')b.hidden=!s.profiles?.includes('cross');
+    if(['cross','sentry'].includes(b.dataset.profile))b.hidden=!s.profiles?.includes(b.dataset.profile);
     const current=b.dataset.field?b.dataset.field===s.field:b.dataset.profile===(s.profile??'sample');
     if(b.disabled!==!canManage)b.disabled=!canManage;
     b.classList.toggle('active',current);
@@ -372,7 +385,7 @@ let menuState;
 async function accept(s){
   const old=state,changed=!state?.ready||state.field!==s.field||state.profile!==s.profile||state.relief!==s.relief;
   state=s;
-  const signature=[admin,loaded,s.ready,s.loading,s.field,s.profile,s.profiles,s.free,!!s.ball,
+  const signature=[admin,loaded,s.ready,s.loading,s.field,s.profile,s.profiles,s.free,!!s.ball,!!s.navigation,
     s.targetMode,s.heatMode??'standard',s.relief,arena.sourceMesh,watching()].join('|');
   if(signature!==menuState){
     menuState=signature;
@@ -392,7 +405,7 @@ async function accept(s){
     try{
       if((!arena.ready||arena.field!==s.field||arena.profile!==s.profile)&&!await arena.load(s.field,s.profile))return;
     }catch(error){
-      if(state?.field!==s.field)return;
+      if(state?.field!==s.field||state.profile!==s.profile)return;
       failed=true;console.error(error);banner('场地模型加载失败','请重选场地，或检查场地资源后刷新页面。');return;
     }
     if(!online()||state.loading||state.field!==s.field||state.profile!==s.profile)return;
@@ -415,7 +428,7 @@ async function accept(s){
     if(mine>=0&&!watching())focus=mine;
   }
   if(focus>=s.cars.length)focus=0;
-  arena.update(s);runeView.update(s);lab?.vehicleTick();hud(s);
+  arena.update(s);runeView.update(s.profile==='sentry'?null:s);lab?.vehicleTick();hud(s);
 }
 function lock(){
   runeView.update(null);

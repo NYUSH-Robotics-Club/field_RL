@@ -150,3 +150,34 @@ dialog dt{color:var(--accent)}
   #surface:has(#touch:not([hidden])) #radar{display:none}
   #surface:has(#touch:not([hidden])) #telemetry{bottom:auto;top:8px}
 }
+#navMode{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:7px}
+#navEnable{color:var(--accent)}
+#navigation .row{gap:4px;padding:0 8px}
+#navigation button{min-height:34px;padding:0 8px}
+#navigation #navEnable{background:#56c7e519}
+#navStatus{color:var(--accent)}
+#sentryDrive{position:absolute;bottom:calc(100% + 8px);left:-1px;display:grid;justify-items:start;gap:6px;font-size:12px}
+#sentryToggle,#sentryPanel{pointer-events:auto;background:#0c1523f2;border:1px solid var(--line);border-radius:6px;box-shadow:0 5px 20px #03091525}
+#sentryToggle{min-height:32px;padding:0 9px;gap:6px;font-weight:600}
+#sentryToggle:hover,#sentryToggle[aria-expanded=true]{background:#162e3c;border-color:#67e8f187}
+#sentryToggle svg{width:16px;color:var(--accent)}
+#sentryToggle .arrow{width:13px;color:var(--muted)}
+#sentryToggle[aria-expanded=false] .arrow{transform:rotate(180deg)}
+#sentryToggle kbd{min-width:16px;padding:0 3px;font-size:10px;line-height:14px;margin:0}
+#sentryPanel{width:min(312px,calc(100vw - 2 * var(--gap)));padding:11px 13px}
+#sentryPanel>div{display:flex;justify-content:space-between;align-items:center}
+#sentryPanel small{color:var(--muted);font-size:11px;font-weight:450}
+#sentryWheels{width:100%;border-collapse:collapse;margin:8px 0;text-align:right}
+#sentryWheels th,#sentryWheels td{padding:6px 0;border-block:1px solid var(--line);font-weight:500}
+#sentryWheels th:first-child{text-align:left}
+#sentryWheels thead{font-size:11px;color:var(--muted)}
+#sentryWheels td:first-of-type{color:var(--accent);font-weight:650}
+#telemetry:has(#sentryDrive:not([hidden])) .tele-head{gap:5px;flex-wrap:wrap}
+@media(max-height:560px),(pointer:coarse){
+  #telemetry:has(#sentryPanel:not([hidden])){z-index:3;backdrop-filter:none}
+  #sentryDrive:has(#sentryPanel:not([hidden])){position:fixed;inset:calc(var(--header) + 8px) auto auto var(--gap);display:flex;flex-direction:column-reverse;align-items:flex-start}
+  #sentryPanel{max-height:calc(100dvh - var(--header) - 56px);overflow:auto}
+}
+@media(pointer:coarse) and (max-height:480px){
+  #sentryDrive{top:calc(100% + 6px);bottom:auto}
+}

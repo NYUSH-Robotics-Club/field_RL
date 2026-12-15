@@ -21,6 +21,12 @@ _UC_BANK = tan(_UC_ANGLE)
 _UC_START = -.001 - 1.85 * _UC_BANK
 
 
+# UL3 ground navigation must exclude the full low passage, even though its
+# thin floor marker falls below the height threshold used for obstacles.
+UL3_GROUND_EXCLUSIONS = frozenset(f"{side}_{part}" for side in ("red", "blue")
+                                  for part in ("passage", "platform"))
+
+
 def spawns(field: str, *, relief=False) -> list[tuple[float, float, float, float]]:
     """Training grid: red then blue. The third coordinate is floor height."""
     if field == "ul3":

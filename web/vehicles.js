@@ -1,7 +1,55 @@
 // Only the validated mechanical parameters cross the network. The controller
 // stays on this desktop, in the same worker as a separately imported .wasm.
 const $=id=>document.getElementById(id);
+export const profileNames={sample:'标准样车',heavy:'重载样车',cross:'过洞步兵',sentry:'哨兵'};
+export function vehicleName(s,seat){
+  return s?.vehicles?.[seat]?.name||s?.chassis?.name||profileNames[s?.profile]||profileNames.sample;
+}
+
+// Keep the CAD order. Steering is displacement from each tire's own rest angle.
+const corners=['右前','左前','左后','右后'];
+export function wheelReadings(drive,i){
+  const read=(key,scale)=>{
+    const v=drive?.[key]?.[i];
+    if(!Number.isFinite(v))return '—';
+    const text=(v*scale).toFixed(1);
+    return text==='-0.0'?'0.0':text;
+  };
+  return [read('rpm',1),i%2?read('steer',180/Math.PI):'固定',read('travel',1000)];
+}
+function sentryTelemetry(api){
+  const root=$('sentryDrive'),panel=$('sentryPanel'),toggle=$('sentryToggle');
+  const rows=corners.map((corner,i)=>{
+    const row=$('sentryWheels').tBodies[0].insertRow();
+    row.innerHTML='<th scope="row">'+corner+' <small>'+(i%2?'舵轮':'全向')+'</small></th>';
+    return [row.insertCell(),row.insertCell(),row.insertCell()];
+  });
+  function update(s){
+    root.hidden=s?.profile!=='sentry';
+    if(root.hidden||panel.hidden)return;
+    const car=s.cars[api.getFocus()],mass=s.chassis?.mass_kg;
+    const text=Number.isFinite(mass)?'整车 '+mass.toFixed(2)+' kg':'';
+    if($('sentryMass').textContent!==text)$('sentryMass').textContent=text;
+    rows.forEach((cells,i)=>wheelReadings(car?.drive,i).forEach((value,j)=>{
+      if(cells[j].textContent!==value)cells[j].textContent=value;
+    }));
+  }
+  function expand(on){
+    panel.hidden=!on;
+    toggle.setAttribute('aria-expanded',String(on));
+    if(on)update(api.getState());
+  }
+  toggle.onclick=()=>expand(panel.hidden);
+  window.addEventListener('keydown',e=>{
+    if(e.code!=='KeyM'||e.repeat||e.altKey||e.ctrlKey||e.metaKey||root.hidden||
+       e.target.closest?.('input,textarea,select')||document.querySelector('dialog[open],body.operating,.menu:not([hidden])'))return;
+    e.preventDefault();toggle.click();
+  });
+  return {update,expand};
+}
+
 export function mountVehicles(api,program,panel){
+  const telemetry=sentryTelemetry(api);
   const ui=panel('vehicleDialog','本席车辆',`
     <p>保持当前位置，更换本席底盘。其他车辆和本局计时不变。</p>
     <div class="choices">
@@ -122,6 +170,7 @@ export function mountVehicles(api,program,panel){
   }
   function open(){
     api.menus();api.release(true);const s=api.getState();seat=api.getSeat();
+    if(s?.profile==='sentry'&&!s.loading){telemetry.expand(true);return}
     if(!s||seat<0||s.mode!=='drive'||s.loading){
       api.toast('请先选车，结束录制并退出回放后再导入');return;
     }
@@ -180,8 +229,10 @@ export function mountVehicles(api,program,panel){
     }catch(e){if(ticket===run)error(e.message)}
   };
   function tick(){
-    if(!pending)return;
     const s=api.getState();
+    telemetry.update(s);
+    if(s.profile==='sentry'&&ui.open)ui.close();
+    if(!pending)return;
     if(!s||s.loading||api.getSeat()!==seat||performance.now()>pending.deadline){error('未收到当前席位的确认，请重新检查。');return}
     if((s.vehicleRev?.[seat]||0)===pending.old)return;
     const {activate}=pending;pending=null;

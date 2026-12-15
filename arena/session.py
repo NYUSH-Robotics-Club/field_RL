@@ -8,13 +8,12 @@ import queue
 from pathlib import Path
 import threading
 import time
-from .world import World, PERIOD, FIELDS, STOP
+from .world import World, PERIOD, FIELDS, STOP, PROFILES
 from .league import duration
 from .rune import rune_display
 from .cart import parse_vehicle
 from .navigation import SEAT as NAV_SEAT, available as has_navigation
 from .nav_session import NavigationSlot
-from .cross import ROOM_PROFILES as PROFILES
 
 LOG = logging.getLogger('room')
 VERSION = "0.5.0"

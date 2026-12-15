@@ -177,6 +177,7 @@ function sensors(api,url){
     <select id="laser" aria-label="激光雷达"></select>
     <label id="fineChoice">完整网格 · 240 × 180 <input id="fullDepth" type="checkbox" checked></label>
     <canvas id="scan" width="480" height="248" aria-label="传感器俯视，前方朝上"></canvas>
+    <div class="fine" id="scanMount" hidden></div>
     <div id="cloudInfo" class="readout">等待场地点云</div>
     <div class="fine" id="inertial"></div>
     <button class="export" id="cloudFile" disabled>导出本帧 JSON</button>
@@ -215,7 +216,7 @@ function sensors(api,url){
   options(lens,cameraProfiles);
   function reset(){
     version++;last=nextScan=measure=total=0;rate='';cloud=null;
-    selectPack();$('cloudFile').disabled=true;
+    selectPack();$('cloudFile').disabled=true;$('scanMount').hidden=true;
     $('cloudInfo').textContent='等待场地点云';$('inertial').textContent='';
     $('scan').getContext('2d').clearRect(0,0,480,248);
     camera?.dispose();camera=null;
@@ -278,6 +279,10 @@ function sensors(api,url){
       const sample=native?await depthFrame(r):await r.json();
       if(ticket!==version||sample.field!==api.getState()?.field||seat!==api.getFocus())return;
       cloud=sample;cloudPlot($('scan'),sample);
+      const yaw=api.getState().chassis?.odin1?.rpy_deg?.[2];
+      $('scanMount').hidden=sample.profile!=='odin1'||!Number.isFinite(yaw);
+      if(!$('scanMount').hidden)$('scanMount').textContent=
+        '静态场地预览 · 雷达前方朝上，安装偏航 '+yaw.toFixed(1)+'°（相对车头）';
       const now=performance.now();
       if(!measure)measure=now;else total++;
       if(now-measure>=1000){rate=' · '+(total*1000/(now-measure)).toFixed(1)+' Hz';measure=now;total=0}

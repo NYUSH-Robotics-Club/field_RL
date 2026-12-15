@@ -2,12 +2,13 @@
 import math
 import mujoco as mj
 import numpy as np
-from . import cross
+from . import cross, sentry
 from .cross_referee import Referee
 from .league import League, duration
 from .rune import PowerRune
 from .cart import Cart, CartProfile, body, load_profile
 
+PROFILES = cross.ROOM_PROFILES + (('sentry',) if sentry.INSTALLED else ())
 FIELDS = ('ul3', 'ul1', 'uc')
 PERIOD = .002
 STOP = (0., 0., 0., False, True)
@@ -20,19 +21,26 @@ class World:
         self.field = field
         self.profile = profile
         self.chassis = None
-        custom = profile=='cross'
-        configuration = self.default = cross.definition() if custom else load_profile(profile)
-        self.shooter = cross.shooter_definition() if custom and cross.SHOOTER_INSTALLED else None
+        is_cross = profile == 'cross'
+        if profile == 'sentry':
+            configuration = sentry.definition()
+            self.chassis = sentry.info(configuration)
+        else:
+            configuration = cross.definition() if is_cross else load_profile(profile)
+        self.default = configuration
+        self.shooter = cross.shooter_definition() if is_cross and cross.SHOOTER_INSTALLED else None
         self.gimbal = (cross.gimbal_definition()
-                       if custom and self.shooter and cross.GIMBAL_INSTALLED else None)
+                       if is_cross and self.shooter and cross.GIMBAL_INSTALLED else None)
         self.relief = bool(relief and field == 'ul3')
         self.vehicles = {}
         self.free = free
         self.target_mode = 'static'
         self.spawns = terrain.spawns(field, relief=True) if self.relief else terrain.spawns(field)
         options = dict(relief=True) if self.relief else {}
-        if custom:
+        if is_cross:
             bodies,options['mechanisms'] = cross.build(self.spawns,configuration,self.shooter,self.gimbal)
+        elif profile == 'sentry':
+            bodies, options['mechanisms'] = sentry.build(self.spawns, configuration)
         else:
             bodies = ''.join(body(i, xyz, configuration) for i, xyz in enumerate(self.spawns))
         if ball and not self.free:
@@ -45,9 +53,11 @@ class World:
             raise ValueError("expected 2ms timestep")
         self.data = mj.MjData(self.model)
         self.ball = prop.Ball(self.model) if ball else None
-        if custom:
+        if is_cross:
             self.carts = [cross.CrossCart(self.model, i, configuration, self.shooter, self.gimbal)
                           for i in range(len(self.spawns))]
+        elif profile == 'sentry':
+            self.carts = [sentry.SentryCart(self.model, i, configuration) for i in range(len(self.spawns))]
         else:
             self.carts = [Cart(self.model, i, configuration) for i in range(len(self.spawns))]
         self.referee = None
@@ -63,7 +73,7 @@ class World:
                 cart.referee = self.referee
                 if self.rune is not None:
                     cart.rune = self.rune
-        if custom:
+        if is_cross:
             self.chassis = self.carts[0].info(configuration)
         self.teams = [int(i >= len(self.carts) // 2) for i in range(len(self.carts))]
         self.reset()
@@ -71,7 +81,7 @@ class World:
     def set_vehicle(self, seat, definition):
         """Reconfigure the existing chassis topology without moving any vehicle."""
         if self.chassis:
-            raise ValueError('过洞步兵使用独立的轮组模型。请先切换到标准样车或重载样车，再导入样车参数。')
+            raise ValueError(f"{self.chassis['name']}使用独立的轮组模型。请先切换到标准样车或重载样车，再导入样车参数。")
         if type(seat) is not int or not 0 <= seat < len(self.carts):
             raise ValueError("无效驾驶席")
         if definition is not None and not isinstance(definition, CartProfile):
@@ -218,21 +228,24 @@ class World:
         if self.ended:
             return
         data = self.data
-        if self.chassis:
+        if self.profile == 'cross':
             for i, car in enumerate(self.carts):
                 if self.alive(i):
                     car.enable()
                 else:
                     car.disable(data)
                 car.prepare(data)
+        if self.chassis:
             mj.mj_step1(self.model, data)
         shots = []
         for i, car in enumerate(self.carts):
-            if not self.chassis or not car.disabled:
+            if self.profile != 'cross' or not car.disabled:
                 control = controls[i]
                 if control is None:
                     control = self.target_control()
-                if car.drive(data, *self._fields(car, control)):
+                if self.profile == 'sentry':
+                    car.drive(data, *control[:5])
+                elif car.drive(data, *self._fields(car, control)):
                     shots.append(i)
             elif self.chassis:
                 car.observe_disabled(data)
@@ -306,6 +319,7 @@ class World:
                              w=round(float(v[5]), 4), power=round(self.output[i], 4)))
             if self.chassis:
                 cars[-1]['drive'] = car.telemetry(self.data)
+            if self.profile == 'cross':
                 cars[-1]['projectiles'] = car.projectiles(self.data)
                 if cars[-1]['projectiles']:
                     # Position arrays compact as objects disappear. Keep the

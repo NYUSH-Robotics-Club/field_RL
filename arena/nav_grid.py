@@ -5,6 +5,8 @@ import math
 import mujoco as mj
 import numpy as np
 
+from .terrain import UL3_GROUND_EXCLUSIONS
+
 
 STEP = .10
 GROUND = .025  # above all floor markings, below any platform
@@ -40,8 +42,7 @@ class GroundMap:
         fixed = [(m.geom(i).name, _bounds(m, world.data, i)) for i in range(m.ngeom)
                  if m.body_weldid[m.geom_bodyid[i]] == 0]
         landmarks = dict(fixed)
-        passages = {'red_passage', 'blue_passage'}
-        required = passages | {'track', 'red_platform', 'blue_platform', 'center_pad', 'red_pad'}
+        required = UL3_GROUND_EXCLUSIONS | {'track', 'center_pad', 'red_pad'}
         if not required <= landmarks.keys():
             raise ValueError('缺少 UL3 地面、通道或高台碰撞区域')
         lo, hi = landmarks['track']
@@ -53,14 +54,18 @@ class GroundMap:
         for name, (a, b) in fixed:
             # The low passage has a traversable-looking floor. Ban its full
             # footprint, including the approaches on both sides of the bridge.
-            if name not in passages and not name.endswith('_platform') and b[2] <= GROUND:
+            if name not in UL3_GROUND_EXCLUSIONS and b[2] <= GROUND:
                 continue
             dx = np.maximum(0, np.maximum(a[0] - x, x - b[0]))
             dy = np.maximum(0, np.maximum(a[1] - y, y - b[1]))
             np.minimum(dist, np.hypot(dx, dy), out=dist)
         self.center = tuple(np.mean(landmarks['center_pad'], axis=0)[:2])
         self.supply = tuple(world.spawns[0][:2])
-        self.static = _cost(dist, radius + HALF_CELL + .06)
+        # Allow more room for the steering tires to align on direction changes.
+        sentry = world.profile == 'sentry'
+        cushion = .10 if sentry else .06
+        self.static = _cost(dist, radius + HALF_CELL + cushion)
+        self.hit_height = world.default['envelope']['height_m'] + GROUND if sentry else .45
         # Prefer clear approaches past the other marked starting bays. This
         # soft cost uses the field layout only, even when a bay is empty.
         for sx, sy, *_ in world.spawns[1:]:
@@ -73,7 +78,15 @@ class GroundMap:
         hard = radius + 2 * HALF_CELL + .01
         self._reach = n = math.ceil((hard + .5) / STEP)
         i, j = np.ogrid[-n:n+1, -n:n+1]
-        self._kernel = _cost(np.hypot(i, j) * STEP, hard)
+        if sentry:
+            # Use the minimum distance between the two cell squares. Two
+            # circumscribed circles overinflate axis-aligned gaps and close
+            # the supply bay between the other two Sentries.
+            dx = np.maximum(np.abs(i) - 1, 0)
+            dy = np.maximum(np.abs(j) - 1, 0)
+            self._kernel = _cost(np.hypot(dx, dy) * STEP, radius + .03)
+        else:
+            self._kernel = _cost(np.hypot(i, j) * STEP, hard)
 
     def cell(self, point):
         return (round((point[0] - self.origin[0]) / STEP),
@@ -119,7 +132,7 @@ class GroundMap:
                 slab = beam[(beam[:, :, 2] >= GROUND) & (beam[:, :, 2] <= .25)]
                 clear = self._cells(slab)
                 self.expires[tuple(clear.T)] = 0.
-            hits.append(p[(p[:, 2] >= GROUND) & (p[:, 2] <= .45)])
+            hits.append(p[(p[:, 2] >= GROUND) & (p[:, 2] <= self.hit_height)])
         if hits:
             self.expires[tuple(self._cells(np.concatenate(hits)).T)] = now + .6
         self.expires[self.expires <= now] = 0.

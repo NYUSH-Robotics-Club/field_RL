@@ -14,7 +14,7 @@ class NavigationSlot:
     def command(self, room, uid, msg, when):
         if (type(msg.get('seat')) is not int or msg['seat'] != SEAT
                 or room.members.get(uid) != SEAT or not available(room.world)):
-            raise ValueError('仅标准样车红方 01 的当前驾驶员可操作地面导航')
+            raise ValueError('仅 UL3 标准样车或哨兵红方 01 的当前驾驶员可操作地面导航')
         if type(msg.get('enabled')) is not bool:
             raise ValueError('请指定地面导航开关')
         if msg['enabled']:

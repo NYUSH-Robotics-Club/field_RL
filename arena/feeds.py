@@ -29,13 +29,13 @@ class Feeds:
         self.sampler = lru_cache(6)(self._make)
 
     @staticmethod
-    def _make(field, profile, native):
+    def _make(field, profile, native, vehicle):
         from .lidar import Scanner
-        return Scanner(field, profile, native=native, accelerated=native)
+        return Scanner(field, profile, native=native, accelerated=native, vehicle=vehicle)
 
     async def profiles(self, request):
         from .lidar import profiles
-        return web.json_response(profiles())
+        return web.json_response(profiles(json.loads(self.room.packet)['profile']))
 
     async def scan(self, request):
         from .lidar import profiles
@@ -61,7 +61,7 @@ class Feeds:
                     raise web.HTTPBadRequest(text='驾驶席无效') from None
 
                 def sample():
-                    sensor = self.sampler(s['field'], name, native)
+                    sensor = self.sampler(s['field'], name, native, s['profile'])
                     sample = sensor.scan_pose(i, s['t'], car['p'], car['q'], binary=native)
                     cloud, raster = sample if native else (sample, None)
                     cloud.update(schema='rm.depth.v1' if native else 'rm.cloud.v1',

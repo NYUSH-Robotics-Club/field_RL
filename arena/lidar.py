@@ -1,4 +1,4 @@
-"""Read-only, CPU-based terrain and optional sample-world scans. No device I/O.
+"""Read-only, CPU-based terrain and optional live scans. No device I/O.
 
 +X forward, +Y left, +Z up. Quaternions are wxyz. See docs/lidar.md.
 """
@@ -45,18 +45,22 @@ def _validate(p):
             raise ValueError('Invalid grid')
 
 
-@lru_cache(maxsize=len(_IDS))
-def _profile(key):
+@lru_cache(maxsize=2*len(_IDS))
+def _profile(key, vehicle):
     if key not in _IDS:
         raise ValueError('Unknown lidar profile')
     p = json.loads((_DIR / f'{key}.json').read_text(encoding='utf8'))
+    if key == 'odin1' and vehicle == 'sentry':
+        from .sentry import definition
+        mount = definition()['odin1']
+        p.update(mount_m=mount['mount_m'], rpy_deg=mount['rpy_deg'])
     _validate(p)
     return dict(p, id=key, rays=p['width']*p['height'])
 
 
-def profiles():
+def profiles(vehicle='sample'):
     """Return independent copies of the bundled preview parameters."""
-    return [deepcopy(_profile(key)) for key in _IDS]
+    return [deepcopy(_profile(key, vehicle)) for key in _IDS]
 
 
 @lru_cache(maxsize=len(FIELDS))
@@ -105,15 +109,17 @@ class Scanner:
     def __init__(self, world, profile_id='odin1', *, native=False, noise=True,
                  mount_m=None, rpy_deg=None, ray_table=None, accelerated=False,
                  live=False, hfov=None, vfov=None, bottom_deg=None,
-                 min_m=None, max_m=None, width=None, height=None):
+                 min_m=None, max_m=None, width=None, height=None, vehicle='sample'):
         self.world = None if isinstance(world, str) else world
         self.field = world if self.world is None else world.field
         self.live = live
+        if self.world is not None:
+            vehicle = world.profile
         if live and (accelerated or self.world is None or self.field != 'ul3'
-                     or world.profile != 'sample'):
-            raise ValueError('Live scans require a local UL3 sample world and MuJoCo')
+                     or vehicle not in ('sample', 'sentry')):
+            raise ValueError('Live scans require a local UL3 sample or sentry world and MuJoCo')
         self.seats = len(world.carts) if live else len(terrain.spawns(self.field))
-        self.profile = p = deepcopy(_profile(profile_id))
+        self.profile = p = deepcopy(_profile(profile_id, vehicle))
         if native and not p['native_grid']:
             raise ValueError('No native rectangular grid for this profile')
         if native and (width is not None or height is not None):

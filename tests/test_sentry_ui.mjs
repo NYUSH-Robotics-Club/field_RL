@@ -1,0 +1,286 @@
+// node --test tests/test_sentry_ui.mjs
+// SENTRY_URL optionally exercises a disposable local UL3 sentry room (resets it).
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire,registerHooks} from 'node:module';
+import test from 'node:test';
+import {mountNavigation} from '../web/navigation.js';
+import {vehicleName,wheelReadings} from '../web/vehicles.js';
+
+const hooks=registerHooks({
+  resolve(name,context,next){
+    if(name==='three')name='/vendor/three.module.js';
+    if(name.startsWith('/vendor/'))name=new URL('../web'+name,import.meta.url).href;
+    return next(name,context);
+  }
+});
+const {Arena,teams}=await import('../web/arena.js');
+const {GLTFLoader}=await import('../web/vendor/GLTFLoader.js');
+const T=await import('three');
+hooks.deregister();
+
+const read=path=>readFileSync(new URL('..'+path,import.meta.url));
+const cad=JSON.parse(read('/local-models/sentry-model.json'));
+const chassis={...cad.chassis,wheels:cad.wheels,odin1:cad.odin1};
+const V=T.Vector3,Z=new V(0,0,1);
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' vs '+b);
+const vec=(a,b)=>near(a.distanceTo(b),0);
+const rotation=(obj,q)=>near(obj.getWorldQuaternion(new T.Quaternion()).angleTo(q),0);
+
+async function scene(t,software=false){
+  const context={fillRect(){},fillText(){},createRadialGradient:()=>({addColorStop(){}})};
+  globalThis.document={createElement:()=>({getContext:()=>context})};
+  globalThis.location={hash:'#key=test%2Broom'};
+  t.after(()=>{delete globalThis.document;delete globalThis.location});
+  const loads=[];
+  t.mock.method(GLTFLoader.prototype,'loadAsync',function(url){
+    loads.push(url);
+    const bytes=read(url.split('?')[0]);
+    return this.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
+  });
+  const arena=Object.assign(Object.create(Arena.prototype),{
+    scene:new T.Scene(),world:new T.Group(),camera:new T.PerspectiveCamera(57,1.6,.026,150),
+    view:0,software,render:{render(){}}
+  });
+  const cars=Array.from({length:6},(_,i)=>({
+    i,team:i<3?0:1,p:[i,0,.1415],q:[1,0,0,0],
+    drive:{angle:[0,0,0,0],travel:[0,0,0,0],steer:[0,0,0,0]}
+  }));
+  const state={field:'ul3',profile:'sentry',t:0,cars,chassis,zones:[]};
+  await arena.load(state.field,state.profile);
+  arena.update(state);
+  const draw=()=>arena.draw(state,0,.016);
+  draw();
+  return {arena,state,loads,draw,base:arena.cars[0]};
+}
+
+test('CAD order, signed wheel units and HUD names',()=>{
+  assert.equal(vehicleName({profile:'sentry',chassis},0),'哨兵');
+  assert.equal(vehicleName({profile:'heavy'},1),'重载样车');
+  const d={rpm:[-101,55.6,20,0],steer:[0,-Math.PI/2,0,Math.PI/3],travel:[-.001,.004,0,.007]};
+  assert.deepEqual(wheelReadings(d,0),['-101.0','固定','-1.0']);
+  assert.deepEqual(wheelReadings(d,1),['55.6','-90.0','4.0']);
+  assert.deepEqual(wheelReadings(d,3),['0.0','60.0','7.0']);
+  assert.deepEqual(wheelReadings(null,1),['—','—','—']);
+});
+
+test('one GLB, shared detail levels and release on profile change',async t=>{
+  const {arena,state,loads,draw,base}=await scene(t,true);
+  const {parts}=arena.sentry;
+  const cost=level=>parts.reduce((n,p)=>n+p[level].index.count/3,0);
+  t.diagnostic('full, mid, lite triangles per car '+['full','mid','lite'].map(cost).join(', '));
+  assert.ok(cost('full')>cost('mid')&&cost('mid')>cost('lite'));
+  assert.ok(cost('full')+2*cost('mid')+3*cost('lite')<=129000);
+  assert.equal(base.level,'mid');
+  assert.equal(base.getObjectByName('Frame').material.isMeshLambertMaterial,true);
+  assert.equal(base.getObjectByName('Team').material.color.getHexString(),teams[0].slice(1));
+  assert.equal(arena.cars[3].getObjectByName('Team').material.color.getHexString(),teams[1].slice(1));
+  arena.setView(2);draw();
+  assert.ok(arena.cars.every(o=>o.level==='lite'));
+  for(const part of parts){
+    assert.ok(part.lite.index.count>0);
+    for(const o of arena.cars)assert.equal(o.getObjectByName(part.part).geometry,part.lite);
+    if(!part.part.startsWith('Wheel'))continue;
+    const w=chassis.wheels[Number(part.part.at(-1))];
+    const [x,y]=w.roll_direction;
+    for(const level of ['full','mid','lite']){
+      const p=part[level].attributes.position;
+      // A rotation must not lift a simplified tire or roller row off the mat.
+      for(let degrees=0;degrees<360;degrees+=3){
+        const a=degrees*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+        let radius=0;
+        for(let k=0;k<p.count;k++){
+          radius=Math.max(radius,c*p.getZ(k)+s*(x*p.getX(k)+y*p.getY(k)));
+        }
+        assert.ok(Math.abs(radius-w.radius_m)<.0015,part.part+' '+level);
+      }
+    }
+  }
+  arena.update({...state,t:.08});draw();
+  assert.deepEqual(loads,['/fields/ul3.glb','/local-models/sentry.glb?key=test%2Broom']);
+  const resources=new Set(parts.flatMap(p=>[p.lite,p.mid,p.full]));
+  resources.add(arena.sentry.shadowMap);
+  const disposed=new Set();
+  for(const r of resources)r.addEventListener('dispose',()=>{
+    assert.ok(!disposed.has(r));disposed.add(r);
+  });
+  await arena.load('ul3','heavy');
+  assert.equal(arena.sentry,null);
+  assert.equal(disposed.size,resources.size);
+  assert.equal(arena.scene.getObjectByName('Wheel0'),undefined);
+});
+
+test('a late GLB cannot replace a newer field or leak resources',async t=>{
+  const {arena}=await scene(t);
+  const waiting=Promise.withResolvers(),arrived=Promise.withResolvers();
+  const load=GLTFLoader.prototype.loadAsync;
+  t.mock.method(GLTFLoader.prototype,'loadAsync',async function(url){
+    const file=await load.call(this,url);
+    if(url.includes('sentry.glb')){
+      arrived.resolve(file.scene);await waiting.promise;
+    }
+    return file;
+  });
+  const pending=arena.load('ul1','sentry');
+  const stale=await arrived.promise;
+  const dispose=t.mock.method(stale.getObjectByName('Frame').geometry,'dispose');
+  await arena.load('ul3','sample');
+  waiting.resolve();
+  assert.equal(await pending,false);
+  assert.equal(dispose.mock.callCount(),1);
+  assert.equal(arena.profile,'sample');
+  assert.equal(arena.sentry,null);
+});
+
+test('measured travel, offset steering and spin interpolate on the chassis clock',async t=>{
+  let now=1000;
+  t.mock.method(performance,'now',()=>now);
+  const {arena,state,draw,base}=await scene(t);
+  const car=state.cars[0],drive=car.drive;
+  const mesh=name=>base.getObjectByName(name);
+  assert.equal(base.level,'full');
+  assert.equal(arena.cars.filter(c=>c.level==='mid').length,2);
+  assert.equal(mesh('Frame').material.isMeshStandardMaterial,true);
+  assert.equal(base.turret,undefined);
+  for(const [i,hub] of chassis.hubs.entries()){
+    vec(mesh('Wheel'+i).getWorldPosition(new V()),new V(...hub).add(base.position));
+    const fork=mesh('Fork'+i);
+    if(i%2){
+      const box=new T.Box3().setFromObject(fork);
+      // The fork includes the axle and central drive plates, not the top
+      // mounting plate, slider blocks or vertical guides.
+      assert.ok(box.min.z<.03&&box.max.z>.15&&box.max.z<.154);
+      assert.ok(box.getSize(new V()).x<.11&&box.getSize(new V()).y<.11);
+      const fixed=new T.Box3().setFromObject(mesh('Carrier'+i));
+      assert.ok(fixed.min.z>.1&&fixed.max.z>.19);
+    }else assert.equal(fork,undefined);
+  }
+  now+=40;state.t=.04;car.p[0]=.4;
+  drive.angle=[8,-7,2,1];drive.steer=[0,1.4,0,-.7];drive.travel=[.004,-.006,.01,.008];
+  arena.update(state);
+  now+=20;arena.update(state);draw();
+  near(base.position.x,.2);
+  const shade=base.children.find(o=>o.material?.map===arena.sentry.shadowMap);
+  near(shade.position.z,chassis.ground_z_m+.004+drive.travel.reduce((sum,z)=>sum+z)/8);
+  rotation(mesh('Frame'),new T.Quaternion());
+  for(const [i,w] of chassis.wheels.entries()){
+    const hub=new V(...chassis.hubs[i]);
+    const pivot=w.steering_pivot_xy_m?new V(...w.steering_pivot_xy_m,hub.z):hub.clone();
+    const turn=new T.Quaternion().setFromAxisAngle(Z,drive.steer[i]/2);
+    const spin=new T.Quaternion().setFromAxisAngle(new V(...w.spin_axis).normalize(),drive.angle[i]/2);
+    const shift=base.position.clone().addScaledVector(Z,drive.travel[i]/2);
+    const centre=hub.clone().sub(pivot).applyQuaternion(turn).add(pivot).add(shift);
+    vec(mesh('Wheel'+i).getWorldPosition(new V()),centre);
+    vec(mesh('Carrier'+i).getWorldPosition(new V()),hub.add(shift));
+    rotation(mesh('Carrier'+i),new T.Quaternion());
+    if(w.steering_pivot_xy_m){
+      vec(mesh('Fork'+i).getWorldPosition(new V()),centre);
+      rotation(mesh('Fork'+i),turn);
+    }
+    rotation(mesh('Wheel'+i),turn.multiply(spin));
+  }
+  // A replay seek snaps all joints. The driver looks along +X, independent
+  // of the off-axis Odin1 and the fixed upper geometry.
+  state.t=0;state.mode='replay';car.q=[Math.SQRT1_2,0,0,Math.SQRT1_2];
+  arena.update(state);arena.setView(1);draw();
+  near(base.position.x,.4);near(mesh('Wheel0').quaternion.w,Math.cos(4));
+  assert.equal(base.visible,false);
+  vec(arena.camera.position,new V(.4,.16,.3515));
+  vec(arena.camera.getWorldDirection(new V()),new V(0,1,0).applyAxisAngle(new V(1,0,0),-8*Math.PI/180));
+  arena.setView(0);draw();assert.equal(base.visible,true);
+});
+
+test('Odin1 requires the advertised UL3 red 01 driver and a live session',t=>{
+  const elements={};
+  const panel={querySelector:id=>elements[id]??={}};
+  globalThis.document={createElement:()=>panel,getElementById:()=>({append(){}})};
+  t.after(()=>{delete globalThis.document});
+  const messages=[];
+  const menu=mountNavigation((type,msg)=>messages.push({type,...msg}),()=>{});
+  const s={profile:'sentry',field:'ul3',navigation:{seat:0,enabled:false,mode:null}};
+  const on=elements['#navEnable'];
+  for(const [state,seat] of [[s,1],[s,-1],[{...s,mode:'replay'},0],[{...s,field:'ul1'},0],
+    [{...s,profile:'heavy'},0],[{...s,navigation:null},0],[{...s,navigation:{seat:1}},1]]){
+    menu.update(state,seat);assert.ok(panel.hidden&&on.disabled);on.onclick();menu.stop();
+  }
+  for(const key of ['paused','loading','ended']){
+    menu.update({...s,[key]:true},0);assert.ok(on.disabled);on.onclick();
+  }
+  assert.deepEqual(messages,[]);
+  menu.update(s,0);assert.ok(!panel.hidden&&!on.disabled);
+  for(const mode of ['center','patrol','supply']){
+    elements['#navMode'].value=mode;on.onclick();
+    assert.deepEqual(messages.pop(),{type:'navigation',seat:0,enabled:true,mode});
+  }
+});
+
+test('desktop manual takeover, operator HUD and switching profiles',{skip:!process.env.SENTRY_URL},async t=>{
+  const url=new URL(process.env.SENTRY_URL);
+  assert.equal(url.hostname,'127.0.0.1');
+  const {chromium}=createRequire(import.meta.url)('playwright');
+  const args=['--enable-webgl','--no-proxy-server'];
+  if(process.env.SENTRY_SOFTWARE)args.push('--enable-unsafe-swiftshader','--use-angle=swiftshader');
+  const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||undefined,args});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1200,height:760}});
+  page.setDefaultTimeout(20000);
+  const room=await (await page.request.get(new URL('/api/status',url).href)).json();
+  assert.deepEqual([room.field,room.profile,room.clients,room.mode],['ul3','sentry',0,'drive']);
+  const errors=[],inputs=[],requests=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+  page.on('request',r=>{if(r.url().includes('/sentry.glb'))requests.push(r.url())});
+  page.on('websocket',socket=>socket.on('framesent',({payload})=>{
+    const msg=JSON.parse(payload);
+    if(msg.type==='input')inputs.push(msg);
+  }));
+  const q=s=>page.locator(s),click=s=>q(s).click();
+  const waitText=(id,text)=>page.waitForFunction(([id,text])=>
+    document.getElementById(id)?.textContent.includes(text),[id,text]);
+  const ready=async name=>{
+    await waitText('carTag','红方 01 · '+name);
+    await page.waitForFunction(()=>document.getElementById('seatLabel').textContent==='红方 01');
+  };
+  await page.goto(url.href);await ready('哨兵');
+  assert.equal(await q('.cross-only:visible,#programBtn:visible,#visionBtn:visible').count(),0);
+  await page.keyboard.press('m');await q('#sentryPanel').waitFor();
+  assert.equal(await q('#sentryWheels tbody tr').count(),4);
+  await click('#seatBtn');
+  for(const [mode,label] of [['center','中央驻留'],['patrol','巡航'],['supply','返回补给']]){
+    await q('#navMode').selectOption(mode);
+    await click('#navEnable');await waitText('navStatus',label);
+    await click('#seatBtn');
+  }
+  await page.waitForFunction(()=>/回波 [1-9]/.test(document.getElementById('navStatus').textContent));
+  await click('#navOff');await waitText('navStatus','已关闭');
+  await click('#seatBtn');await q('#navMode').selectOption('center');
+  await click('#navEnable');await waitText('navStatus','中央驻留');
+  await page.keyboard.down('w');
+  await waitText('navStatus','已关闭');
+  await page.waitForFunction(()=>Number(document.getElementById('speed').textContent)>.1&&
+    Math.abs(Number(document.querySelector('#sentryWheels tbody td').textContent))>5);
+  await page.keyboard.up('w');await page.keyboard.press('Space');
+  await click('#seatBtn');await q('#navMode').selectOption('center');
+  await click('#navEnable');await waitText('navStatus','中央驻留');
+  await page.keyboard.press('o');await q('#operatorHud').waitFor();
+  assert.equal(await q('[data-ref=model]').innerText(),'哨兵');
+  await q('[data-ref=ctrl]').filter({hasText:'Odin1'}).waitFor();
+  await page.keyboard.press('Space');await waitText('navStatus','已关闭');
+  assert.equal(await q('[data-ref=crossHelp]:visible,.op-reticle:visible,.op-vitals:visible').count(),0);
+  await page.keyboard.press('Escape');
+  await click('#seatBtn');await click('#cars .row:nth-child(2) button:first-child');
+  await waitText('seatLabel','红方 02');await click('#seatBtn');
+  assert.ok(await q('#navigation').isHidden());
+  await page.keyboard.press('Escape');
+  assert.ok(inputs.some(msg=>msg.f===1)&&inputs.some(msg=>msg.brake));
+  assert.ok(inputs.every(msg=>Object.keys(msg).sort().join(',')==='boost,brake,f,l,r,type'));
+  assert.equal(requests.length,1);
+  await click('#field');
+  assert.equal(await q('[data-profile]:visible').count(),4);
+  await click('[data-profile=heavy]');await click('#apply');await ready('重载样车');
+  assert.ok(await q('#sentryDrive').isHidden());
+  await click('#field');await click('[data-profile=sentry]');
+  await waitText('confirmTitle','哨兵');await click('#apply');await ready('哨兵');
+  assert.equal(requests.length,2);
+  assert.deepEqual(errors,[]);
+});

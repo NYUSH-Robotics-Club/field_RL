@@ -1,17 +1,17 @@
-"""Unarmed UL3 sample only. All motion goes through the existing wheel drive."""
+"""UL3 ground navigation. All motion goes through the existing wheel drive."""
 import math
 
 import mujoco as mj
 import numpy as np
 
-from .cart import Cart
+from . import cart, sentry
 from .lidar import Scanner
 from .nav_grid import GroundMap
 from .world import PERIOD, STOP
 
 
 SEAT = 0
-MODES = ('patrol', 'hold', 'supply')
+MODES = ('patrol', 'center', 'hold', 'supply')
 FOLLOW_TICKS = 10
 ARRIVAL = .05
 LOOKAHEAD = .32
@@ -19,12 +19,17 @@ WINDOW = 6
 
 
 def available(world):
-    return (world is not None and world.field == 'ul3' and world.profile == 'sample'
-            and isinstance(world.carts[SEAT], Cart) and str(SEAT) not in world.vehicles)
+    if world is None or world.field != 'ul3' or str(SEAT) in world.vehicles:
+        return False
+    return ((world.profile == 'sample' and isinstance(world.carts[SEAT], cart.Cart))
+            or (world.profile == 'sentry' and isinstance(world.carts[SEAT], sentry.SentryCart)))
 
 
 def footprint(world, car):
     """Circumscribe all chassis collision proxies, including the wheel bodies."""
+    if isinstance(car, sentry.SentryCart):
+        # The CAD sweep covers all steering angles, even between scans.
+        return world.default['envelope']['conservative']['radius_m']
     m, d = world.model, world.data
     radius = .33
     for i in np.flatnonzero(m.body_rootid[m.geom_bodyid] == car.body_id):
@@ -47,16 +52,22 @@ class Navigator:
     """One instance per owner activation. Call control before every physics step."""
 
     def __init__(self, world, mode):
+        if isinstance(mode, str):
+            mode = mode.lower()
         if not available(world) or mode not in MODES or world.ended:
-            raise ValueError('仅 UL3 标准样车红方 01 支持地面导航，请检查模式和本局状态')
+            raise ValueError('仅 UL3 标准样车或哨兵红方 01 支持地面导航，请检查模式和本局状态')
         self.world = world
         self.car = world.carts[SEAT]
         self.mode = mode
+        # Both drives use half speed without boost. Match the sample's m/s.
+        self.translation = cart.MAX_LINEAR / sentry.MAX_LINEAR if world.profile == 'sentry' else 1.
+        self.arrival = .022 if world.profile == 'sentry' else ARRIVAL
         self.grid = GroundMap(world, footprint(world, self.car))
         self.clearances = [(c.qpos_adr, self.grid.radius + footprint(world, c) + .04)
                            for c in world.carts[1:]]
         self.routes = {'patrol': ((-4.75, .65), (-4.75, -2.2), (-2., -2.2)),
-                       'hold': (self.grid.center,), 'supply': (self.grid.supply,)}
+                       'center': (self.grid.center,), 'hold': (self.grid.center,),
+                       'supply': (self.grid.supply,)}
         self.index = self.arrivals = 0
         self.path = []
         self.state = 'planning'
@@ -129,7 +140,8 @@ class Navigator:
         # after a displacement with little residual velocity.
         if self.move != STOP:
             r = world.data.xmat[car.body_id]
-            f, l = self.move[:2]
+            # Keep the same physical preview distance across drive tiers.
+            f, l = self.move[0] / self.translation, self.move[1] / self.translation
             ahead = xy[0] + .12 * (r[0]*f + r[1]*l), xy[1] + .12 * (r[3]*f + r[4]*l)
             if not self.grid.free(ahead, static=True):
                 return self._stop('unsafe')
@@ -140,7 +152,7 @@ class Navigator:
         if not grid.free(xy):
             return self._stop('blocked')
         distance = math.dist(xy, self.goal)
-        if distance <= ARRIVAL or (self.state == 'holding' and distance < .14):
+        if distance <= self.arrival or (self.state == 'holding' and distance < .14):
             if self.state != 'holding':
                 self.arrivals += 1
             if self.mode != 'patrol':
@@ -175,7 +187,7 @@ class Navigator:
             return self._stop('blocked')
         rotation = self.world.data.xmat[self.car.body_id].reshape(3, 3)
         dx, dy = (waypoint[0] - xy[0]) / gap, (waypoint[1] - xy[1]) / gap
-        scale = min(.92, distance * 3., gap * 4.)
+        scale = self.translation * min(.92, distance * 3., gap * 4.)
         self.state = 'driving'
         return (float(scale * (dx * rotation[0, 0] + dy * rotation[1, 0])),
                 float(scale * (dx * rotation[0, 1] + dy * rotation[1, 1])),

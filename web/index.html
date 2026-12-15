@@ -43,6 +43,20 @@
     <div class="score blue"><strong id="blue">—</strong><span>蓝方</span></div>
   </div>
   <div id="telemetry" class="slab">
+    <div id="sentryDrive" hidden>
+      <section id="sentryPanel" hidden>
+        <div><strong>轮端遥测</strong><small id="sentryMass"></small></div>
+        <table id="sentryWheels" aria-label="哨兵轮速、转向与悬挂行程">
+          <thead><tr><th>轮位</th><th>轮速 <small>rpm</small></th><th>转向 <small>°</small></th><th>行程 <small>mm</small></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <small>相对装配零位 · 逆时针转向、悬挂上移为正</small>
+      </section>
+      <button id="sentryToggle" aria-expanded="false" aria-controls="sentryPanel" aria-keyshortcuts="M">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M4 16l5-3m11 3-5-3"/></svg>
+        四轮 <kbd>M</kbd><svg class="arrow"><use href="#down"/></svg>
+      </button>
+    </div>
     <div class="tele-head"><span id="carTag">观战</span><span id="carMode">待命</span></div>
     <div class="reading"><div><b id="speed">0.00</b><small>m/s</small></div><div class="yaw"><span>角速度</span><div><strong id="yaw">0.00</strong> rad/s</div></div></div>
     <div class="output"><svg><use href="#bolt"/></svg><span>驱动输出</span><div class="meter"><div id="power"></div></div><span id="pct">0%</span></div>
@@ -66,8 +80,9 @@
     <span><kbd data-code="ShiftLeft">Shift</kbd>加速</span>
     <span><kbd data-code="Space">空格</kbd>刹车</span>
     <span><kbd>V</kbd>视角</span>
-    <span><kbd data-code="KeyG">G</kbd>供弹</span>
-    <span><kbd data-code="KeyF">F</kbd>发射</span>
+    <span id="navHint" hidden><kbd>C</kbd>导航</span>
+    <span class="cross-only"><kbd data-code="KeyG">G</kbd>供弹</span>
+    <span class="cross-only"><kbd data-code="KeyF">F</kbd>发射</span>
   </div>
   <div id="timeline" hidden>
     <button id="resume" aria-label="播放或暂停"><svg><use href="#play"/></svg></button>
@@ -128,6 +143,7 @@
   <button id="controlsEntry">导入运动定义 <small id="vehicleName">标准样车</small></button>
   <h2 class="rule">全场车型</h2>
   <button data-profile="cross" hidden>过洞步兵 <small>四轮独立驱动</small></button>
+  <button data-profile="sentry" hidden>哨兵 <small>双舵轮 + 双全向轮</small></button>
   <button data-profile="sample">标准样车 <small>STANDARD</small></button>
   <button data-profile="heavy">重载样车 <small>HEAVY</small></button>
   <p id="fieldNote">切换场地或车型将重置本局进度和驾驶席。</p>
@@ -141,17 +157,19 @@
 <dialog id="guide">
   <div><h2>操作指南</h2><button aria-label="关闭" data-close><svg><use href="#close"/></svg></button></div>
   <dl>
-   <dt>导入车辆</dt><dd>K 打开本席车辆，选择运动定义或 C/C++ 组合包。组合包可以先离线自检，再应用到本席。</dd>
+   <dt class="import-only">导入车辆</dt><dd class="import-only">K 打开本席车辆，选择运动定义或 C/C++ 组合包。组合包可以先离线自检，再应用到本席。</dd>
+   <dt class="sentry-only" hidden>哨兵</dt><dd class="sentry-only" hidden>M 查看四轮实测数据。左前、右后为舵轮，右前、左后为全向轮。上部结构固定。</dd>
+   <dt class="nav-only" hidden>地面导航</dt><dd class="nav-only" hidden>UL 3V3 红方 01 驾驶员按 C 选择 Odin1 导航模式。手动驾驶或空格制动会退出导航。</dd>
    <dt>操作手</dt><dd>O 进入或离开固定车载视角，Esc 返回。U 叠加队内状态，F 切换全屏。</dd>
    <dt>驾驶</dt><dd>W / S 前进后退　A / D 左右平移</dd>
    <dt>转向</dt><dd>Q / E 车体向左或向右旋转</dd>
    <dt>速度</dt><dd>按住 Shift 加速，空格刹车</dd>
-   <dt>发射</dt><dd>驾驶时按 G 供弹，按 F 发射。拨弹电机把弹丸送上弹链，摩擦轮转动即击发。判伤按 2027 赛季规则手册执行。</dd>
-   <dt>云台</dt><dd>过洞步兵带云台时，← → 转动 yaw，↑ ↓ 抬低头部，Z 缩头，X 伸头。缩头前 yaw 会先回到折叠窗口，双俯仰沿同一条轨迹运动，头部保持水平。伸头到位且无故障时才允许供弹和发射。</dd>
+   <dt class="cross-only">发射</dt><dd class="cross-only">驾驶时按 G 供弹，按 F 发射。拨弹电机把弹丸送上弹链，摩擦轮转动即击发。判伤按 2027 赛季规则手册执行。</dd>
+   <dt class="cross-only">云台</dt><dd class="cross-only">过洞步兵带云台时，← → 转动 yaw，↑ ↓ 抬低头部，Z 缩头，X 伸头。缩头前 yaw 会先回到折叠窗口，双俯仰沿同一条轨迹运动，头部保持水平。伸头到位且无故障时才允许供弹和发射。</dd>
    <dt>镜头</dt><dd>V 切换视角，按住鼠标左键拖动观察<br>跟随视角支持滚轮缩放，双击恢复默认</dd>
    <dt>切换</dt><dd>C 选择驾驶席或观战，F 切换全屏</dd>
    <dt>传感器</dt><dd>查看场地点云、惯性读数或相机标定预览。控区页可查看进度、核对录像。</dd>
-   <dt>控制程序</dt><dd>选择本席车辆，导入底盘 JSON、组合包或本地 .wasm。切换席位或窗口失焦后恢复标准驾驶。</dd>
+   <dt class="import-only">控制程序</dt><dd class="import-only">选择本席车辆，导入底盘 JSON、组合包或本地 .wasm。切换席位或窗口失焦后恢复标准驾驶。</dd>
    <dt>主控</dt><dd>P 暂停或继续，R 开始或结束录制</dd>
   </dl>
   <p>车载视角默认显示队内状态图层。在任一视角按 U 可切换。点击场地名称可查看或切换样车配置。</p>

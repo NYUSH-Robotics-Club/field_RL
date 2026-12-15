@@ -6,9 +6,9 @@
 
 ## 快速开始
 
-使用 `sh start.sh --field ul3 --profile sample` 可直接进入标准样车训练室。
+使用 `sh start.sh --field ul3 --profile sentry` 进入哨兵训练室。按 **M** 查看四轮转速、舵角和悬挂行程。场地菜单可切换到标准样车、重载样车和过洞步兵。
 
-- **[UL3 地面导航](docs/odin1-sentry-nav.md)**　选择标准样车的红方 01，打开驾驶席菜单，选择循环巡航、中央驻留或返回补给。空格制动并退出导航。
+- **[UL3 地面导航](docs/odin1-sentry-nav.md)**　选择哨兵或标准样车的红方 01，按 **C** 打开驾驶席菜单，选择循环巡航、中央驻留或返回补给。空格制动并退出导航。
 - **[UC 能量机关观察窗](docs/uc-rune.md)**　切换到 RMUC 2027，使用标准或重载样车，点击「风车」或按 **B** 查看旋转与灯光，再按 **B** 恢复原视角。观察窗只显示画面和状态。
 
 安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 后，在仓库根目录运行 `sh start.sh`。Windows 可双击 `start.cmd`。首次运行需要下载 Python 3.12 和锁定的依赖。浏览器进入 [本地训练室](http://127.0.0.1:8765/)。默认进入 UL 3V3，房主自动驾驶红方 01。

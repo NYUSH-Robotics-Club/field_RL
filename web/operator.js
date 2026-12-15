@@ -1,5 +1,6 @@
 import {sideOf,teamOf,displayTime,numberText,phase,result,metric,progress,padName} from './match.js';
 import {fields} from './arena.js';
+import {vehicleName} from './vehicles.js';
 import {carLabel,hitLabel,matchStatus,powerReadings,postureLabel} from './cross.js';
 
 const pad = n => String(n).padStart(2,'0');
@@ -172,7 +173,7 @@ export function mountOperator({onExit,arena}){
     </div>
     <div class="op-map">
       <div class="op-map-title"><span>场地定位</span><span data-ref="size"></span></div>
-      <canvas data-ref="map" aria-label="底盘朝向、云台视野与控制区归属"></canvas>
+      <canvas data-ref="map" aria-label="底盘朝向与控制区归属"></canvas>
       <div class="op-zones" data-ref="zones"></div>
     </div>
     <div class="op-summary" data-ref="summary" hidden>
@@ -246,7 +247,8 @@ export function mountOperator({onExit,arena}){
     <div class="op-controls">
       <div class="op-keyset" data-ref="keys">${drivingKeys.map(([code,key,desc])=>`<kbd data-key="${code}">${key}${desc?'<small>'+desc+'</small>':''}</kbd>`).join('')}</div>
       <div class="op-readonly" data-ref="readonly" hidden></div>
-      <span class="op-help"><span><b>WASD</b> 视角移动</span> · <span><b>Q/E</b> 底盘/小陀螺</span> · <span><b>鼠标</b> 控云台/左键连发</span> · <span><b>Z/X</b> 缩伸头</span> · <span><b>O</b> 退出</span></span>
+      <span class="op-help" data-ref="crossHelp"><span><b>WASD</b> 视角移动</span> · <span><b>Q/E</b> 底盘/小陀螺</span> · <span><b>鼠标</b> 控云台/左键连发</span> · <span><b>Z/X</b> 缩伸头</span> · <span><b>O</b> 退出</span></span>
+      <span class="op-help" data-ref="driveHelp" hidden><span><b>WASD</b> 移动</span> · <span><b>Q/E</b> 转向</span> · <span><b>空格</b> 制动</span> · <span><b>O</b> 退出</span></span>
     </div>`;
   document.body.append(hud);
   const ref=Object.fromEntries([...hud.querySelectorAll('[data-ref]')].map(e=>[e.dataset.ref,e]));
@@ -323,7 +325,7 @@ export function mountOperator({onExit,arena}){
     }
     set('feed',(s.referee?.hits||[]).slice(-3).reverse().map(hit=>hitLabel(s.cars,hit)).join('\n'));
   }
-  function update(s,car,{mine,admin,held,online,fps,latency,controller}){
+  function update(s,car,{mine,admin,held,online,fps,latency,controller,navLabel}){
     if(hud.hidden||!s?.ready||!car)return;
     const now=performance.now(), replay=s.mode==='replay',rec=s.mode==='record';
     const spectator=mine!==car.i, end=s.ended;
@@ -360,13 +362,15 @@ export function mountOperator({onExit,arena}){
     hide('record',!rec);
     set('number',pad(car.i%(s.cars.length/2)+1));
     set('seat',teamNames[car.team]+' · '+(replay?'回放':spectator?'观战':'操作手'));
-    set('model',s.profile==='cross'?(s.chassis?.name||'过洞步兵'):def?.name||(s.profile==='heavy'?'重载样车':'标准样车'));
+    set('model',vehicleName(s,car.i));
+    hide('crossHelp',s.profile!=='cross');
+    hide('driveHelp',s.profile==='cross');
     updateCrossHud(s,car,mine);
-    set('ctrl',replay?'回放':spectator?'观战':controller||'标准驾驶');
+    set('ctrl',replay?'回放':spectator?'观战':navLabel?'Odin1 地面导航':controller||'标准驾驶');
     const brake=held?.has('Space'),fast=held?.has('ShiftLeft')||held?.has('ShiftRight');
     const chassis=replay?'回放':s.paused?'待命':spectator?'观战':brake?'制动':fast?'加速':'常规';
     const limits=def?' · 上限 '+Number(def.max_linear_mps.toFixed(2))+' m/s　'+Number(def.max_angular_radps.toFixed(2))+' rad/s':'';
-    set('chassis',chassis+limits);
+    set('chassis',navLabel||chassis+limits);
     set('speed',car.v.toFixed(2));set('turn',Math.abs(car.w)<.005?'0.00':car.w.toFixed(2));
     const power=Math.max(0,Math.min(100,Math.round(100*car.power)));
     set('percent',power+'%');
