@@ -107,10 +107,17 @@ class NavigationSlot:
             self.sensors = NavigationSensors(world)
             self.tracker = Navigator()
 
-    def step(self, world, manual):
+    def step(self, world, manual, *, realtime=False):
         if self.tracker is None:
             return manual
-        if isinstance(self.driver, SentryDriver):
+        if realtime and self.driver is None:
+            # Predict from every encoder/gyro sample, including tick zero.
+            # Leave the scan clock untouched for the first active read.
+            packet = self.sensors.read(world, scan=False)
+            nav = self.tracker
+            nav.observe(packet)
+            command = manual
+        elif isinstance(self.driver, SentryDriver):
             command = self.driver.control()
         else:
             command = self.tracker.control(self.sensors.read(world))

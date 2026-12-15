@@ -22,7 +22,7 @@ class NavigationSensors:
         self.calibration = world.carts[SEAT].calibration
         self.frame = -1
 
-    def read(self, world) -> SensorPacket:
+    def read(self, world, *, scan=True) -> SensorPacket:
         t = world.tick * PERIOD
         car = world.carts[SEAT]
         zone = next(z for z in world.league.zones if z['id'] == 'center')
@@ -31,7 +31,7 @@ class NavigationSensors:
         placement = world.sample_placement if world.tick == 0 and self.frame < 0 else None
         frame = int(t * self.scanner.profile['hz'] + 1e-9)
         xyz = None
-        if frame > self.frame:
+        if scan and frame > self.frame:
             xyz = self.scanner.scan_local(SEAT)
             self.frame = frame
         return SensorPacket(t, tuple(map(float, car.wheel_rates)), car.gyro_z,

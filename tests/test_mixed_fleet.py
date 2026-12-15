@@ -40,17 +40,65 @@ class MixedFleet(unittest.TestCase):
             w.step([STOP]*6)
         self.assertTrue(np.isfinite(w.data.qpos).all() and np.isfinite(w.data.qvel).all())
         self.assertFalse(any(warning.number for warning in w.data.warning))
-        self.assertEqual(w.power_limit_w, [100, 45, 80]*2)
+        self.assertEqual(w.power_limit_w, [100, 75, 50]*2)
         self.assertEqual(w.power_buffer_max_j, [60]*6)
         cars = w.frame()['cars']
         self.assertEqual([c['profile'] for c in cars], list(TEAM)*2)
         self.assertEqual([c['power_limit_w'] for c in cars], w.power_limit_w)
-        for key, expected in [('max', [400, 200, 300]), ('ammo_max', [750, 200, 0]),
-                              ('heat_max', [240, 40, 0]), ('heat_cooling_per_s', [40, 12, 0])]:
+        for key, expected in [('role', ['sentry', 'infantry', 'heavy']), ('number', [7, 3, 1]),
+                              ('max', [400, 350, 100]), ('ammo_max', [750, 0, 0]),
+                              ('heat_max', [260, 88, 0]), ('heat_cooling_per_s', [30, 24, 0])]:
             self.assertEqual([c['referee'][key] for c in cars], expected*2)
         w.referee.heat.update({0: 10., 1: 10.})
         w.referee.tick(300)
+        self.assertEqual((w.referee.heat[0], w.referee.heat[1]), (7., 7.6))
+
+    def test_practice_vehicle_defaults(self):
+        w = World('ul3', profile='mixed', free=True)
+        self.assertIsNone(w.match)
+        self.assertEqual(w.power_limit_w, [100, 45, 80]*2)
+        cars = w.frame()['cars']
+        for key, expected in [('max', [400, 200, 300]), ('ammo_max', [750, 500, 0]),
+                              ('heat_max', [240, 40, 0]), ('heat_cooling_per_s', [40, 12, 0])]:
+            self.assertEqual([c['referee'][key] for c in cars], expected*2)
+        w.referee.heat.update({0: 10., 1: 10.})
+        w.referee.tick(100)
         self.assertEqual((w.referee.heat[0], w.referee.heat[1]), (6., 8.8))
+        w.referee.hp[0] = 100
+        for _ in range(500):
+            w.step([STOP]*6)
+        self.assertEqual(w.referee.hp[0], 140)
+
+    def test_mixed_recovery_and_economy(self):
+        w = World('ul3', profile='mixed')
+        for deaths, gain, coins in [(0, 100, 200), (20, 132, 400), (20, 200, 600)]:
+            w.league.deaths([0]*deaths)
+            w.referee.hp[0] = 100
+            w.referee.last_damage_ms[0] = w.tick * 2
+            for _ in range(500):
+                w.step([STOP]*6)
+            self.assertEqual(w.referee.hp[0], 100 + gain)
+            self.assertEqual(w.league.coins, {'red': coins, 'blue': 200})
+        with self.assertRaises(ValueError):
+            w.match.exchange(0, 1)
+        self.assertEqual(w.match.exchange(1, 2), 20)
+        self.assertEqual(w.match.exchange(2, 1), 1)
+        self.assertEqual(w.frame()['cars'][1]['drive']['launcher']['ammo_max'], 20)
+        self.assertEqual(w.league.coins, {'red': 570, 'blue': 200})
+
+    def test_performance_and_power_cut_follow_seat(self):
+        r = self.room(seat_profiles=('sample', 'cross', 'sentry')*2)
+        r.command('host', dict(type='seat', i=1), 0)
+        r.command('host', dict(type='performance', seat=1, chassis='power', launcher='burst'), 0)
+        r.command('host', dict(type='reset'), 0)
+        w = r.world
+        self.assertEqual(w.power_limit_w, [75, 90, 100, 75, 75, 100])
+        self.assertEqual(w.frame()['cars'][1]['referee']['max'], 300)
+        w.match.seats[0].power_until = 100
+        w.step([(1, 0, 0, True, False)]*6)
+        np.testing.assert_array_equal(w.data.qfrc_applied[w.carts[0]._wheel_vels], 0.)
+        self.assertTrue(w.power_limited[0])
+        self.assertFalse(w.power_limited[3])
 
     def test_custom_and_reconfigure(self):
         r = self.room(seat_profiles=list(CUSTOM))
@@ -70,10 +118,13 @@ class MixedFleet(unittest.TestCase):
             self.assertEqual(w.carts[seat].config, load_profile(CUSTOM[seat]))
             self.assertEqual(len(w.carts[seat].armor_world(w.data)), 4)
         w.step([STOP]*6)
-        self.assertEqual(w.referee.team_hp(w.teams), [800, 900])
+        self.assertEqual(w.referee.team_hp(w.teams), [1100, 850])
+        self.assertEqual([s.stats.role for s in w.match.seats],
+                         ['sentry', 'infantry', 'infantry', 'heavy', 'sentry', 'infantry'])
         r.command('host', dict(type='timing', timing='free'), 0)
         r.command('host', dict(type='practiceBall', value=True), 0)
         self.assertEqual(r.world.seat_profiles, CUSTOM)
+        self.assertEqual(r.world.referee.team_hp(r.world.teams), [800, 900])
         self.assertEqual(r.world.referee.ammo, dict(enumerate([750, 500, 0, 0, 750, 500])))
 
     def test_game_impacts_and_revive(self):
@@ -92,11 +143,12 @@ class MixedFleet(unittest.TestCase):
 
     def test_independent_game_controls(self):
         w = World('ul1', seat_profiles=('sentry', 'cross'))
+        self.assertEqual(w.referee.ammo, {0: 200, 1: 200})
         for _ in range(500):
             w.step([SPIN, SPIN])
         for _ in range(150):
             w.step([FIRE, FIRE])
-        self.assertLess(w.referee.ammo[0], 750)
+        self.assertLess(w.referee.ammo[0], 200)
         self.assertLess(w.referee.ammo[1], 200)
         for posture, wanted in [('retract', cross_gimbal.RETRACTED), ('extend', cross_gimbal.EXTENDED)]:
             for _ in range(4000):

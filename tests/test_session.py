@@ -109,14 +109,20 @@ class RoomTest(unittest.TestCase):
         r.start_record()
         r.advance(.1, 10)
         r.finish_record()
-        previous = dict(r.archive, version="0.5.0")
-        r.file().write_text(json.dumps(previous))
-        r.restore_archive()
-        r.replay(True)
-        r.publish()
-        state = json.loads(r.packet)
-        self.assertFalse(state["legacy"])
-        self.assertEqual(state["scores"], previous["frames"][0]["scores"])
+        self.assertEqual(r.archive["version"], "1.2.0")
+        current = r.archive
+        for version in ("0.4.0", "0.5.0", "1.1.0", "1.2.0"):
+            with self.subTest(version=version):
+                previous = dict(current, version=version)
+                r.file().write_text(json.dumps(previous))
+                r.restore_archive()
+                self.assertEqual(r.archive, previous)
+                r.replay(True)
+                r.publish()
+                state = json.loads(r.packet)
+                self.assertFalse(state["legacy"])
+                self.assertEqual(state["scores"], previous["frames"][0]["scores"])
+                r.replay(False)
 
     def test_replay_returns_live(self):
         r = self.r

@@ -1,134 +1,111 @@
-"""Simulated camera-FOV + raycast-occluded engagement policy for Sentry.
+"""End-to-end zero-truth camera vision + Kalman engagement policy for Sentry.
 
-Strictly obeys line-of-sight and camera field-of-view limits:
-* targets must be alive enemies within range, facing the sensor, inside the
-  turret camera FOV, and unobstructed by field geometry (`mj_ray`).
-* computes 17 mm gravity + drag ballistic lead and drives the Sentry 2-axis
-  gimbal, pre-spinning friction wheels on contact and feeding within heat limits.
-* performs smooth horizontal turret scanning when no target is visible.
+Replaces geometric ground-truth target lookup with ``ArmorVisionSystem``:
+* renders real offscreen RGB frames from the onboard turret camera using the
+  external Hikvision calibration (``profiles/camera-hikvision.json``);
+* runs the externally trained legacy-armor neural classifier and 6-state
+  Kalman filter (``profiles/armor-detector.json`` + weights ``.npz``);
+* uses ONLY Kalman-predicted target position/velocity and ego kinematics to
+  compute 17 mm ballistic lead, gimbal setpoints, and heat-safe firing.
 """
-from math import atan2, cos, hypot, pi, remainder, sin
+from math import atan2, hypot, pi, remainder
 
-import mujoco as mj
 import numpy as np
 
+from .armor_vision import ArmorVisionSystem
 from .cross import point_velocity
-from .cross_referee import SOLIDS
 
-MAX_RANGE_M = 7.5
-MIN_RANGE_M = 0.40
-FOV_HALF_YAW_RAD = 0.92     # ~52.7 deg half-angle (~105 deg horizontal FOV)
-FOV_HALF_PITCH_RAD = 0.62   # ~35.5 deg vertical half-angle
 NOMINAL_MUZZLE_SPEED = 23.2
 GRAVITY = 9.81
 PITCH_MIN_RAD = -0.35
 PITCH_MAX_RAD = 0.42
-SCAN_YAW_RATE = 0.55        # normalized gimbal yaw input during search
-SCAN_PITCH_TARGET = -0.05   # slightly downward horizon scan for chassis armor
+SCAN_YAW_RATE = 0.55
+SCAN_PITCH_TARGET = -0.08
 FIRE_ERR_YAW_RAD = 0.075
 FIRE_ERR_PITCH_RAD = 0.075
-HEAT_MARGIN = 20.0          # keep 2 shots below overheat lock
+HEAT_MARGIN = 20.0
 
 
 def _clamp(value, low, high):
     return max(low, min(high, value))
 
 
-def _line_of_sight_clear(model, data, self_root, target_root, origin, target_point):
-    """Return True if no non-self, non-target solid geom blocks the ray."""
-    delta = target_point - origin
-    dist = float(np.linalg.norm(delta))
-    if dist < 1e-6:
-        return True
-    direction = delta / dist
-    gid = np.empty(1, dtype=np.int32)
-    offset = 0.05
-    limit = dist - 0.06
-    while offset < limit:
-        t = mj.mj_ray(model, data, origin + direction * offset, direction, SOLIDS, True, self_root, gid)
-        if t < 0.0 or offset + t >= limit:
-            return True
-        hit_root = int(model.body_rootid[model.geom_bodyid[gid[0]]])
-        if hit_root == target_root:
-            return True
-        if hit_root != self_root:
-            return False
-        offset += t + 0.01
-    return True
-
-
 class VisionEngagementPolicy:
-    """Line-of-sight visual acquisition, ballistic lead and heat-safe firing."""
+    """Zero-truth camera perception + Kalman lead + heat-safe turret control."""
 
-    def __init__(self, *, scan_when_idle=True):
+    def __init__(self, *, scan_when_idle=True, camera_config=None,
+                 detector_config=None, weights_path=None):
         self.scan_when_idle = scan_when_idle
-        self._locked_target = None
-        self._last_seen_s = -10.0
+        self.camera_config = camera_config
+        self.detector_config = detector_config
+        self.weights_path = weights_path
+        self._vision = None
+        self._bound_key = None
+        self._last_now_s = -1e9
+        self._renderer_failed = False
 
-    def _visible_armor(self, world, seat, cam_pos, cam_rot):
-        model, data = world.model, world.data
-        self_cart = world.carts[seat]
-        self_root = int(model.body_rootid[self_cart.body_id])
-        self_team = world.teams[seat]
-        best = None
+    def _ensure_vision(self, world, seat):
+        team = int(world.teams[seat])
+        key = (id(world.model), int(seat), team)
+        if self._bound_key == key:
+            if self._vision is not None and world.tick == 0:
+                self._vision.reset()
+            return self._vision
+        self.close()
+        self._bound_key = key
+        self._renderer_failed = False
+        try:
+            profiles = getattr(world, 'seat_profiles', None)
+            profile = profiles[seat] if profiles else getattr(world, 'profile', 'sentry')
+            self._vision = ArmorVisionSystem(
+                world.model,
+                seat,
+                team,
+                profile='sentry' if profile == 'mixed' else profile,
+                camera_config=self.camera_config,
+                detector_config=self.detector_config,
+                weights_path=self.weights_path,
+            )
+        except Exception:
+            self._vision = None
+            self._renderer_failed = True
+        return self._vision
 
-        for idx, other in enumerate(world.carts):
-            if idx == seat or world.teams[idx] == self_team or not world.alive(idx):
-                continue
-            target_root = int(model.body_rootid[other.body_id])
-            plates = other.armor_world(data) if hasattr(other, 'armor_world') else []
-            if not plates:
-                continue
-            for plate in plates:
-                face = plate['face']
-                delta = face - cam_pos
-                dist = float(np.linalg.norm(delta))
-                if dist < MIN_RANGE_M or dist > MAX_RANGE_M:
-                    continue
-                # Armor face must point toward our camera (front-side visible).
-                if float((-delta) @ plate['normal']) <= 0.15 * dist:
-                    continue
-                local = cam_rot.T @ delta
-                if local[0] <= 0.0:
-                    continue
-                ang_yaw = abs(atan2(local[1], local[0]))
-                ang_pitch = abs(atan2(local[2], hypot(local[0], local[1])))
-                if ang_yaw > FOV_HALF_YAW_RAD or ang_pitch > FOV_HALF_PITCH_RAD:
-                    continue
-                if not _line_of_sight_clear(model, data, self_root, target_root, cam_pos, face):
-                    continue
-                # Prefer currently locked target (hysteresis) and closer/centered plates.
-                bonus = -0.8 if idx == self._locked_target else 0.0
-                score = dist + 1.5 * (ang_yaw + ang_pitch) + bonus
-                if best is None or score < best[0]:
-                    best = (score, idx, other, face, dist)
-        return best
+    def close(self):
+        if self._vision is not None:
+            self._vision.close()
+            self._vision = None
+        self._bound_key = None
+
+    def status(self):
+        if self._vision is None:
+            return {'ready': False, 'renderer_failed': self._renderer_failed}
+        return dict(self._vision.status(), ready=True)
 
     def evaluate(self, world, seat, blackboard, now_s):
         if not blackboard.match_active or blackboard.hp <= 0 or world.referee is None:
-            self._locked_target = None
             return {'active': False}
         car = world.carts[seat]
         if getattr(car, 'gimbal', None) is None or getattr(car, 'shooter', None) is None:
             return {'active': False}
 
-        data = world.data
-        pitch_body = int(world.model.body(f'cart_{seat}_pitch').id)
-        cam_rot = data.xmat[pitch_body].reshape(3, 3)
-        cam_pos = data.xpos[pitch_body] + cam_rot @ np.array([0.05, 0.0, 0.045])
+        vision = self._ensure_vision(world, seat)
+        if vision is None:
+            return {'active': False}
+        if now_s < self._last_now_s - 1e-6:
+            vision.reset()
+        self._last_now_s = now_s
 
-        hit = self._visible_armor(world, seat, cam_pos, cam_rot)
+        data = world.data
+        track = vision.update(data, now_s)
         _, _, yaw_q = car.gimbal_actuators['yaw']
         _, _, pitch_q = car.gimbal_actuators['pitch']
         cur_yaw = float(data.qpos[yaw_q])
         cur_pitch = float(data.qpos[pitch_q])
 
-        if hit is None:
-            if now_s - self._last_seen_s > 0.6:
-                self._locked_target = None
+        if not track.valid:
             if not self.scan_when_idle:
                 return {'active': False}
-            # Smooth horizontal scan while keeping pitch setpoint near armor elevation.
             pitch_err = _clamp(SCAN_PITCH_TARGET - float(car.gimbal.target['pitch']), -0.02, 0.02)
             return {
                 'active': True,
@@ -142,24 +119,24 @@ class VisionEngagementPolicy:
                 'spin_evade': False,
             }
 
-        _, target_idx, target_cart, armor_face, dist = hit
-        self._locked_target = target_idx
-        self._last_seen_s = now_s
-
-        # Ballistic lead with gravity drop and light quadratic air drag.
+        # Ballistic lead strictly from Kalman-predicted target pos/vel + ego kinematics.
         muzzle_world = car._station(data, car.geometry['muzzle_x'])
         v_self = point_velocity(world.model, data, car.launcher_body_id, muzzle_world)
-        v_target = data.qvel[target_cart.qvel_adr:target_cart.qvel_adr + 3]
-        v_rel = v_target - v_self
-
-        aim_world = armor_face.copy()
+        est_pos = np.array(track.pos_world, dtype=float)
+        aim_world = est_pos.copy()
         for _ in range(2):
             d_est = float(np.linalg.norm(aim_world - muzzle_world))
             tof = (d_est / NOMINAL_MUZZLE_SPEED) * (1.0 + 0.015 * d_est)
-            aim_world = armor_face + v_rel * tof
+            pred = vision.predict(now_s, dt_ahead=tof)
+            if pred is not None:
+                pred_pos, _ = pred
+                aim_world = pred_pos - v_self * tof
+            else:
+                aim_world = est_pos - v_self * tof
             aim_world[2] += 0.5 * GRAVITY * tof * tof
 
-        # Solve desired turret yaw & pitch in chassis frame.
+        # Solve desired turret yaw & pitch in ego chassis frame.
+        pitch_body = int(world.model.body(f'cart_{seat}_pitch').id)
         chassis_rot = data.xmat[car.body_id].reshape(3, 3)
         pivot_world = data.xpos[pitch_body]
         rel_chassis = chassis_rot.T @ (aim_world - pivot_world)
@@ -170,13 +147,11 @@ class VisionEngagementPolicy:
             PITCH_MAX_RAD,
         )
 
-        # Step the gimbal setpoint smoothly toward desired angles (avoid integrating lag).
         tgt_yaw = float(car.gimbal.target['yaw'])
         tgt_pitch = float(car.gimbal.target['pitch'])
         yaw_step = _clamp(remainder(desired_yaw - tgt_yaw, 2.0 * pi), -0.05, 0.05)
         pitch_step = _clamp(desired_pitch - tgt_pitch, -0.04, 0.04)
 
-        # Gate firing on actual measured turret alignment and heat headroom.
         meas_yaw_err = remainder(desired_yaw - cur_yaw, 2.0 * pi)
         meas_pitch_err = desired_pitch - cur_pitch
         snap = world.referee.snapshot(seat)
@@ -184,7 +159,7 @@ class VisionEngagementPolicy:
         aligned = abs(meas_yaw_err) <= FIRE_ERR_YAW_RAD and abs(meas_pitch_err) <= FIRE_ERR_PITCH_RAD
         want_feed = bool(heat_ok and aligned)
         want_fire = bool(snap['ammo'] > 0 and not snap['locked'])
-        want_spin = bool((dist < 4.5 or blackboard.under_fire) and not blackboard.in_supply_zone)
+        want_spin = bool((track.distance_m < 4.5 or blackboard.under_fire) and not blackboard.in_supply_zone)
 
         return {
             'active': True,
@@ -194,6 +169,92 @@ class VisionEngagementPolicy:
             'pitch_step': pitch_step,
             'feed': want_feed,
             'fire': want_fire,
-            'target_id': target_idx,
+            'target_id': 'vision_track',
             'spin_evade': want_spin,
         }
+
+
+def _pad_control(control):
+    """Normalize any 5..14-tuple room control into a 14-tuple."""
+    base = (0., 0., 0., False, True, False, False, 0., 0., None, 0., 0., 'chassis', False)
+    if control is None:
+        return base
+    seq = tuple(control)
+    if len(seq) >= 14:
+        return seq[:14]
+    return seq + base[len(seq):]
+
+
+def universal_armor_assist(world, seat, vision_system, control_tuple, now_s):
+    """Zero-truth armor aim assist for ANY gimbal-equipped seat (Sentry or Cross).
+
+    Consumes only ``vision_system``'s live RGB + Kalman track (ignoring unlit
+    defeated armor naturally) and adjusts ``yaw_step`` / ``pitch_step`` while
+    preserving the operator's chassis motion and manual fire/feed triggers.
+    """
+    if vision_system is None or not world.alive(seat):
+        return control_tuple
+    car = world.carts[seat]
+    if getattr(car, 'gimbal', None) is None or getattr(car, 'shooter', None) is None:
+        return control_tuple
+    if not car.gimbal.shooter_allowed():
+        return control_tuple
+
+    ctrl = _pad_control(control_tuple)
+    # Yield turret control when UC PowerRune vision mode is explicitly active.
+    if ctrl[13]:
+        return control_tuple
+
+    track = getattr(vision_system, 'last_track', None)
+    if track is None or not track.valid or track.pos_world is None:
+        return control_tuple
+
+    data = world.data
+    muzzle_world = car._station(data, car.geometry['muzzle_x'])
+    v_self = point_velocity(world.model, data, car.launcher_body_id, muzzle_world)
+    est_pos = np.array(track.pos_world, dtype=float)
+    aim_world = est_pos.copy()
+    for _ in range(2):
+        d_est = float(np.linalg.norm(aim_world - muzzle_world))
+        tof = (d_est / NOMINAL_MUZZLE_SPEED) * (1.0 + 0.015 * d_est)
+        pred = vision_system.predict(now_s, dt_ahead=tof)
+        if pred is not None:
+            pred_pos, _ = pred
+            aim_world = pred_pos - v_self * tof
+        else:
+            aim_world = est_pos - v_self * tof
+        aim_world[2] += 0.5 * GRAVITY * tof * tof
+
+    if 'pitch' in getattr(car, 'gimbal_actuators', {}):
+        # 2-axis Sentry gimbal (chassis-relative setpoint stepping).
+        pitch_body = int(world.model.body(f'cart_{seat}_pitch').id)
+        chassis_rot = data.xmat[car.body_id].reshape(3, 3)
+        pivot_world = data.xpos[pitch_body]
+        rel_chassis = chassis_rot.T @ (aim_world - pivot_world)
+        desired_yaw = atan2(rel_chassis[1], rel_chassis[0])
+        desired_pitch = _clamp(
+            atan2(rel_chassis[2], hypot(rel_chassis[0], rel_chassis[1])),
+            PITCH_MIN_RAD,
+            PITCH_MAX_RAD,
+        )
+        tgt_yaw = float(car.gimbal.target['yaw'])
+        tgt_pitch = float(car.gimbal.target['pitch'])
+        yaw_step = _clamp(remainder(desired_yaw - tgt_yaw, 2.0 * pi), -0.05, 0.05)
+        pitch_step = _clamp(desired_pitch - tgt_pitch, -0.04, 0.04)
+    else:
+        # 3-axis CrossTunnel gimbal (head-frame angular error -> yaw/small step).
+        head_rot = data.xmat[car.launcher_body_id].reshape(3, 3)
+        rel_head = head_rot.T @ (aim_world - muzzle_world)
+        rx, ry, rz = float(rel_head[0]), float(rel_head[1]), float(rel_head[2])
+        delta_yaw = atan2(ry, rx)
+        delta_elev = atan2(rz, max(1e-6, hypot(rx, ry)))
+        yaw_step = _clamp(delta_yaw * 0.45, -0.05, 0.05)
+        pitch_step = _clamp(delta_elev * 0.45, -0.04, 0.04)
+
+    return (
+        ctrl[0], ctrl[1], ctrl[2], ctrl[3], ctrl[4],
+        ctrl[5], ctrl[6],
+        0.0, 0.0, ctrl[9],
+        yaw_step, pitch_step,
+        ctrl[12], ctrl[13],
+    )

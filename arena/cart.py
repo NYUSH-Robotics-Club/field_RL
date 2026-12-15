@@ -13,6 +13,7 @@ import re
 
 import numpy as np
 
+from .fiducials import cart_markers, led_geom_ids, set_fiducial_lit
 from .nav_packet import ChassisCalibration
 
 
@@ -27,6 +28,7 @@ def load_calibration() -> ChassisCalibration:
 SAMPLE_CHASSIS = load_calibration()
 RADIUS = SAMPLE_CHASSIS.wheel_radius_m
 DX, DY = .195, .165
+SHELL_SIZE = '.27 .155 .055'
 CAMERA_POS = (.16, 0., .21)
 CAMERA_PITCH = radians(-8)
 CAMERA_FOV = 65
@@ -115,8 +117,9 @@ def _configured(profile: str | CartProfile) -> CartProfile:
     return profile
 
 
-def body(i: int, spawn: tuple[float, float, float, float], profile: str | CartProfile = 'sample') -> str:
-    """Return a worldbody fragment. The source model must use radians."""
+def body(i: int, spawn: tuple[float, float, float, float], profile: str | CartProfile = 'sample',
+         *, team=None) -> str:
+    """Standalone physics fixtures omit team. Team decals require MARKER_ASSET."""
     x, y, floor, yaw = map(float, spawn)
     if not all(isfinite(v) for v in (x, y, floor, yaw)):
         raise ValueError('Expected finite spawn coordinates')
@@ -125,7 +128,7 @@ def body(i: int, spawn: tuple[float, float, float, float], profile: str | CartPr
     parts = [f"""
     <body name="{name}" pos="{x} {y} {floor + .17}" euler="0 0 {yaw}">
       <freejoint name="{name}_root"/>
-      <geom name="{name}_shell" type="box" size=".27 .155 .055" mass="{profile.chassis_mass_kg}"
+      <geom name="{name}_shell" type="box" size="{SHELL_SIZE}" mass="{profile.chassis_mass_kg}"
             rgba=".14 .19 .26 1" friction=".55 .005 .001"/>
       <geom type="box" size=".16 .125 .024" pos="0 0 .079" mass="0"
             contype="0" conaffinity="0" rgba=".45 .53 .60 1"/>
@@ -143,6 +146,8 @@ def body(i: int, spawn: tuple[float, float, float, float], profile: str | CartPr
         <geom type="sphere" size="{RADIUS}" mass=".55" priority="1"
               friction="1.15 .002 .0001" solref=".006 1" rgba=".07 .08 .09 1"/>
       </body>""")
+    if team is not None:
+        parts.append(cart_markers(name, team, np.fromstring(SHELL_SIZE, sep=' ')))
     return ''.join(parts) + '</body>'
 
 
@@ -162,7 +167,14 @@ def _slew(previous, target, step):
 class Cart:
     """Wheel drive only. One instance per cart per MjData; call before mj_step."""
 
-    def __init__(self, model, i: int, profile: str | CartProfile = 'sample'):
+    def armor_vision(self, team, **options):
+        from .armor_vision import ArmorVisionSystem
+        return ArmorVisionSystem(self.model, self.index, team, profile=self.profile, **options)
+
+    def __init__(self, model, i: int, profile: str | CartProfile = 'sample', *, team=0):
+        self.model = model
+        self.team = team
+        self.led_geom_ids = led_geom_ids(model, i)
         self.config = self.profile = _configured(profile)
         # The normalized drive may have lower limits than the packaged defaults.
         self.calibration = replace(SAMPLE_CHASSIS, max_linear_mps=self.profile.max_linear_mps,
@@ -175,6 +187,7 @@ class Cart:
         self.half_size = shell.size.copy()
         self.armor_radius = float(np.linalg.norm(self.half_size))
         self.disabled = False
+        self.limping = False
         self.referee = None
         self.camera_name = f'{name}_camera'
         root = model.joint(f'{name}_root')
@@ -184,6 +197,8 @@ class Cart:
         start = model.body(f'{name}_wheel0').id
         self._wheel_bodies = slice(start, start + 4)
         self._wheel_vels = slice(self.qvel_adr + 6, self.qvel_adr + 22)
+        self.wheel_dofs = [self.qvel_adr + 6 + j for j in range(16) if j % 4]
+        self.running_damping = model.dof_damping[self.wheel_dofs]
         self._linear_step = self.profile.linear_accel_mps2 * model.opt.timestep
         self._angular_step = self.profile.angular_accel_radps2 * model.opt.timestep
         # Map the local slope's gravity component to the four motor axes.
@@ -194,6 +209,7 @@ class Cart:
         self._time = -1.
         self.wheel_rates = np.zeros(4)
         self.gyro_z = 0.
+        self.profile = profile if isinstance(profile, str) else 'sample'
 
     projectile_type = None
     ball_stage = ()
@@ -217,13 +233,22 @@ class Cart:
         self._target.fill(0.)
         self._time = -1.
 
-    def disable(self, data):
-        self.disabled = True
-        self._target.fill(0.)
+    def disable(self, data, *, limp=False):
+        if not self.disabled:
+            set_fiducial_lit(self.model, self.led_geom_ids, False, self.team)
+        if not self.disabled or limp != self.limping:
+            self._target.fill(0.)
+            if self.referee and self.referee.match and not self.referee.match.duel:
+                damping = self.referee.robot['parking_brake']['wheel_damping_nm_s_rad']
+                self.model.dof_damping[self.wheel_dofs] = self.running_damping if limp else damping
+            self.disabled, self.limping = True, limp
         data.qfrc_applied[self._wheel_vels] = 0.
 
     def enable(self):
-        self.disabled = False
+        if self.disabled:
+            set_fiducial_lit(self.model, self.led_geom_ids, True, self.team)
+            self.model.dof_damping[self.wheel_dofs] = self.running_damping
+            self.disabled = self.limping = False
 
     def observe_disabled(self, data):
         self.wheel_rates.fill(0.)

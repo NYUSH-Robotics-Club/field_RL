@@ -517,7 +517,13 @@ class Navigator:
         if passing and abs(error) < .60:
             speed = min(cruise, clearance_limit)
         else:
-            speed = min(limit if grid.seen[cell] else .36, 1.55*gap, .24 + .28*gap, 1.7*length,
+            # A short final leg into the known home pose can use the mixed
+            # chassis' faster settling time. Keep all clearance and crossing
+            # constraints, including the waypoint cap on intermediate legs.
+            docking = (mission == 'supply' and isinstance(self.calibration, MixedDriveCalibration)
+                       and point == goal and gap < .20)
+            approach = 3.2 * gap if docking else min(1.55*gap, 1.7*length)
+            speed = min(limit if grid.seen[cell] else .36, approach, .24 + .28*gap,
                         (1.16 if self.autonomous else .92)/grid.cost[cell], clearance_limit)
             if watch is not None and watch.monitor and not passing:
                 speed = min(speed, .18)

@@ -109,6 +109,20 @@ test('world meshes, team paint and reload remain independent of the renderer', a
   assert.equal(arena.shots.length, 0);
   assert.equal(arena.hitUntil.length, 0);
   assert.equal(arena.scene.getObjectById(mesh.id), undefined);
+
+  cars[0].profile = 'sample';
+  cars[1].profile = 'heavy';
+  frame(.4);
+  const bars = arena.cars.map(c => c.children.find(obj =>
+    obj.isInstancedMesh && obj.count === 8 && obj.material.isMeshBasicMaterial).material);
+  const colors = () => bars.map(m => '#' + m.color.getHexString());
+  assert.deepEqual(colors(), teams);
+  cars[0].referee.dead = cars[1].referee.offline = true;
+  frame(.42);
+  assert.deepEqual(colors(), ['#1f2126', '#1f2126']);
+  cars[0].referee.dead = cars[1].referee.offline = false;
+  frame(.44);
+  assert.deepEqual(colors(), teams);
 });
 
 test('articulated turret hierarchy, launcher head mount, and head-mounted FPV camera', async t => {

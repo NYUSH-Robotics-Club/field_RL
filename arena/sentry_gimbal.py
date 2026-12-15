@@ -9,7 +9,9 @@ from math import isfinite, pi, remainder
 
 YAW_PIVOT_M = (0.0, 0.0, 0.165)
 PITCH_PIVOT_M = (0.0, 0.0, 0.255)
-PITCH_RANGE_RAD = (-0.35, 0.42)  # [-20 deg down, +24 deg up]
+PITCH_RANGE_RAD = (-0.35, 0.42)  # [-20 deg down, +24 deg up] manual range
+PITCH_VISION_MAX_RAD = 0.72      # [+41 deg up] elevated Power Rune vision range
+PITCH_MECH_RANGE_RAD = (-0.35, 0.78)
 # Positions the shared 17 mm launcher frame so ball_z (0.09 m) aligns with the
 # pitch pivot (z = 0.255 m) and muzzle_x (0.39 m) clears the upper front face.
 LAUNCHER_MOUNT_M = (-0.19, 0.0, -0.09)
@@ -92,6 +94,7 @@ class SentryGimbalController:
         self.yaw_cfg = axes['yaw']
         self.pitch_cfg = axes['pitch']
         self.pitch_min, self.pitch_max = map(float, self.pitch_cfg['joint_range_rad'])
+        self.pitch_vision_max = PITCH_VISION_MAX_RAD
         self.feedback = {'yaw': AxisFeedback(), 'pitch': AxisFeedback()}
         self.reset()
 
@@ -118,7 +121,8 @@ class SentryGimbalController:
         fb.effort = float(effort)
         fb.seen = True
 
-    def step(self, dt, yaw_delta=0.0, pitch_delta=0.0):
+    def step(self, dt, yaw_delta=0.0, pitch_delta=0.0, *, absolute_aim=False,
+             aim_yaw=0.0, aim_pitch=0.0):
         if not isfinite(dt) or dt <= 0.0:
             dt = 0.002
         if not (self.feedback['yaw'].seen and self.feedback['pitch'].seen):
@@ -128,13 +132,20 @@ class SentryGimbalController:
             return self.output
 
         self.enabled = True
-        self.manual = bool(yaw_delta or pitch_delta)
-        if isfinite(yaw_delta):
-            self.target['yaw'] = _wrap(self.target['yaw'] + float(yaw_delta))
-        if isfinite(pitch_delta):
-            self.target['pitch'] = _clamp(
-                self.target['pitch'] + float(pitch_delta), self.pitch_min, self.pitch_max
-            )
+        if absolute_aim:
+            self.manual = False
+            if isfinite(aim_yaw):
+                self.target['yaw'] = _wrap(float(aim_yaw))
+            if isfinite(aim_pitch):
+                self.target['pitch'] = _clamp(float(aim_pitch), self.pitch_min, self.pitch_vision_max)
+        else:
+            self.manual = bool(yaw_delta or pitch_delta)
+            if isfinite(yaw_delta):
+                self.target['yaw'] = _wrap(self.target['yaw'] + float(yaw_delta))
+            if isfinite(pitch_delta):
+                self.target['pitch'] = _clamp(
+                    self.target['pitch'] + float(pitch_delta), self.pitch_min, self.pitch_max
+                )
 
         yaw_fb = self.feedback['yaw']
         yaw_err = _wrap(self.target['yaw'] - yaw_fb.position)

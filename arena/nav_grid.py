@@ -100,11 +100,13 @@ class GroundMap:
         length = np.hypot(delta[:, 0], delta[:, 1])
         steps = 1 + math.ceil(length.max(initial=0)/(.65*STEP))
         fraction = np.linspace(0., 1., steps)[:, None]
-        rays = start + fraction[:, :, None] * delta
-        slab = rays[(rays[:, :, 2] >= .12) & (rays[:, :, 2] <= .20)
-                    & ((1.-fraction)*length > .14)]
+        # Most samples are outside the slab. Expand XY only for retained
+        # points, in the original row-major order and with the same fractions.
+        z = start[2] + fraction * delta[:, 2]
+        row, col = np.nonzero((z >= .12) & (z <= .20) & ((1.-fraction)*length > .14))
+        slab = start[:2] + fraction[row] * delta[col, :2]
         through = np.zeros_like(self.seen)
-        through[self._index(pose.project(slab[:, :2]))] = True
+        through[self._index(pose.project(slab))] = True
         return through
 
     def update(self, packet: SensorPacket, pose):

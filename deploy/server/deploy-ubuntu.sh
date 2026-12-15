@@ -64,7 +64,7 @@ systemctl --user restart rm-sim.service
 for attempt in {1..60}; do
     pid=$(systemctl --user show rm-sim.service -p MainPID --value)
     if [[ "$pid" != 0 && "$(readlink "/proc/$pid/cwd")" == "$release" ]] &&
-       curl --noproxy '*' -fs --max-time 2 http://127.0.0.1:8765/api/status |
+       python3 deploy/room_access.py probe |
        python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(not (s["ok"] and s["field"]=="ul3" and s["profile"]=="mixed"))' 2>/dev/null; then
         trap - EXIT
         echo "Active release: ${release##*/}  |  Previous settings: $backup"
