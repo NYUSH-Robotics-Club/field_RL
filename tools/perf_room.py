@@ -3,6 +3,7 @@ import argparse
 import asyncio
 from collections import defaultdict
 from contextlib import ExitStack
+from hashlib import sha256
 import json
 from pathlib import Path
 import tempfile
@@ -142,14 +143,53 @@ async def run(args, profile, mode):
             await runner.cleanup()
 
 
+def digest(profile):
+    """Fixed input timeline for byte-level A/B checks, independent of host speed."""
+    with tempfile.TemporaryDirectory() as folder:
+        room = Room('ul3', folder, profile=profile)
+        room.load()
+        try:
+            room.command('driver', dict(type='_join'), 0.)
+            room.command('driver', dict(type='seat', i=0), 0.)
+            h = sha256()
+            for tick in range(1500):
+                now = tick / 500
+                if tick % 20 == 0:
+                    moving = 100 <= tick < 400
+                    room.command('driver', dict(type='input', f=int(moving), feed=moving, fire=moving), now)
+                if tick == 500:
+                    mode = 'auto' if profile == 'sample' else 'autonomous'
+                    room.command('driver', dict(type='navigation', seat=0, enabled=True, mode=mode), now)
+                room.advance(now, 1)
+                h.update(room.world.data.qpos.tobytes())
+                h.update(room.world.data.qvel.tobytes())
+                room.publish()
+                h.update(room.packet.encode())
+            if room.world.tick != 1500 or not room.navigation.driver:
+                raise RuntimeError('incomplete reference run')
+            print(profile, h.hexdigest(), flush=True)
+        finally:
+            room.close_vision()
+
+
 async def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('--profiles', nargs='+', default=['mixed', 'sentry', 'sample'])
+    cli.add_argument('--profiles', nargs='+', choices=['mixed', 'sentry', 'sample'])
     cli.add_argument('--seconds', type=float, default=6)
-    cli.add_argument('--browser', choices=['headed', 'headless'])
+    mode_group = cli.add_mutually_exclusive_group()
+    mode_group.add_argument('--modes', nargs='+', choices=['idle', 'manual', 'auto'])
+    mode_group.add_argument('--browser', choices=['headed', 'headless'])
+    mode_group.add_argument('--digest', action='store_true', help=digest.__doc__)
     args = cli.parse_args()
-    for profile in args.profiles:
-        for mode in (['chrome'] if args.browser else ['idle', 'manual', 'auto']):
+    profiles = args.profiles or (['mixed'] if args.browser else ['mixed', 'sentry', 'sample'])
+    if args.browser and 'sample' in profiles:
+        cli.error('the browser sequence requires a Sentry in seat 0')
+    for profile in profiles:
+        if args.digest:
+            digest(profile)
+            continue
+        modes = args.modes or ['idle', 'manual', 'auto']
+        for mode in (['chrome'] if args.browser else modes):
             await run(args, profile, mode)
 
 

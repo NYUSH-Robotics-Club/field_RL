@@ -11,7 +11,7 @@ assert.notEqual(new URL(url).port,'8765');
 // Inject into the app module only for this page. No server or shipped JS hooks.
 function install(arena,wrap){
   const now=()=>performance.now();
-  let s,last,origin,pressed;
+  let s,last,origin,pressed,stoppedAt;
   const reset=()=>{
     last=pressed=null;
     s={start:now(),times:{},frames:[],long:0,bytes:0,packets:[],stats:[],motion:[]};
@@ -30,6 +30,10 @@ function install(arena,wrap){
     (s.times[name]??=[]).push(end-t);
     if(name==='draw'){
       const car=arena.cars[0];
+      const state=args[0];
+      if(state.cars[0].v<.005)stoppedAt??=state.t;
+      else stoppedAt=null;
+      s.still=stoppedAt!=null&&state.t-stoppedAt>.2;
       if(pressed&&Math.hypot(car.position.x-origin.x,car.position.y-origin.y)>.003){
         s.motion.push(end-pressed);pressed=null;
       }
@@ -58,7 +62,7 @@ function install(arena,wrap){
   arena.draw=timed('draw',arena.draw);
   arena.update=timed('update',arena.update);
   const gl=arena.render.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info');
-  window.probe={reset,read:()=>({...s,ms:now()-s.start,view:arena.view,
+  window.probe={reset,still:()=>s.still,moved:n=>s.motion.length>n,read:()=>({...s,ms:now()-s.start,view:arena.view,
     renderer:ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL),
     vendor:ext&&gl.getParameter(ext.UNMASKED_VENDOR_WEBGL),
     dpr:devicePixelRatio,buffer:[gl.drawingBufferWidth,gl.drawingBufferHeight]})};
@@ -121,29 +125,50 @@ try{
       times:Object.fromEntries(Object.entries(times).map(([k,v])=>[k,mean(v)])),
       counts,gpu:mean(gpu),chromeCpu:((await cpu())-before)*100000/ms,errors}));
   }
-  await measure('idle');
-  await press('m');
-  await page.locator('#sentryPanel').waitFor();
-  await measure('manual',async()=>{
-    await page.keyboard.down('w');await page.keyboard.down('f');
-    await pause(700);
-    await page.mouse.move(700,435);await page.mouse.down();
-    await page.mouse.move(830,460,{steps:12});await page.mouse.up();
-    await page.keyboard.up('w');await page.keyboard.up('f');
-    for(const k of ['a','s','d']){
-      await page.keyboard.down(k);await pause(400);await page.keyboard.up(k);
-    }
-  });
-  await press('m');await press('o');
-  await page.locator('#operatorHud').waitFor();
-  await pause(500);await measure('operator');
-  await press('Escape');await press('v');await press('v');
-  await pause(500);await measure('bird');
-  await press('v');await page.click('#seatBtn');
-  await page.selectOption('#navMode','autonomous');await page.click('#navEnable');
-  await page.waitForFunction(()=>probe.read().nav);
-  await pause(1400);await measure('auto');
-  await page.click('#seatBtn');await page.click('#navOff');
-  await page.waitForFunction(()=>!probe.read().nav);
+  const pulses=Number(process.env.PERF_PULSES||0);
+  if(pulses){
+    // Optional repeated key-to-visible-motion test. Wait for a full stop in
+    // simulation time between trials, independent of the real-time factor.
+    await measure('pulses',async()=>{
+      for(let i=0;i<pulses;i++){
+        await page.waitForFunction(()=>probe.still());
+        await page.keyboard.down('w');
+        await page.waitForFunction(n=>probe.moved(n),i);
+        await page.keyboard.up('w');
+        await page.keyboard.down('Space');
+        await page.waitForFunction(()=>probe.still());
+        await page.keyboard.up('Space');
+        await pause(100+i*13);
+      }
+    });
+  }else{
+    await play();
+  }
+  async function play(){
+    await measure('idle');
+    await press('m');
+    await page.locator('#sentryPanel').waitFor();
+    await measure('manual',async()=>{
+      await page.keyboard.down('w');await page.keyboard.down('f');
+      await pause(700);
+      await page.mouse.move(700,435);await page.mouse.down();
+      await page.mouse.move(830,460,{steps:12});await page.mouse.up();
+      await page.keyboard.up('w');await page.keyboard.up('f');
+      for(const k of ['a','s','d']){
+        await page.keyboard.down(k);await pause(400);await page.keyboard.up(k);
+      }
+    });
+    await press('m');await press('o');
+    await page.locator('#operatorHud').waitFor();
+    await pause(500);await measure('operator');
+    await press('Escape');await press('v');await press('v');
+    await pause(500);await measure('bird');
+    await press('v');await page.click('#seatBtn');
+    await page.selectOption('#navMode','autonomous');await page.click('#navEnable');
+    await page.waitForFunction(()=>probe.read().nav);
+    await pause(1400);await measure('auto');
+    await page.click('#seatBtn');await page.click('#navOff');
+    await page.waitForFunction(()=>!probe.read().nav);
+  }
   assert.deepEqual(errors,[]);
 }finally{await browser.close()}
