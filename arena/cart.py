@@ -171,6 +171,8 @@ class Cart:
         self._slope = _MIX[:, :2] * (.5 * RADIUS ** 2 * mass * -model.opt.gravity[2])
         self._target = np.zeros(3)
         self._time = -1.
+        self.wheel_rates = np.zeros(4)
+        self.gyro_z = 0.
 
     def drive(self, data, forward: float, left: float, turn: float, boost: bool, brake: bool,
               feed: bool = False, fire: bool = False):
@@ -204,7 +206,11 @@ class Cart:
         wheels = data.xmat[self._wheel_bodies].reshape(4, 3, 3)
         axes = np.einsum('ij,ijk->ik', _AXES @ base.T, wheels)
         rates = data.qvel[self._wheel_vels].reshape(4, 4)[:, 1:]
-        error = _MIX @ target - np.einsum('ij,ij->i', rates, axes)
+        # Encoder readings before torque control, and the same body-local
+        # FLU gyro channel as the sample IMU. No chassis linear velocity.
+        self.wheel_rates = np.einsum('ij,ij->i', rates, axes)
+        self.gyro_z = float(data.qvel[self.qvel_adr + 5])
+        error = _MIX @ target - self.wheel_rates
         gravity = self._slope @ base[2, :2]
         limit = self.profile.wheel_torque_nm
         torque = np.clip((.38 if brake else .26) * error + gravity, -limit, limit)

@@ -150,3 +150,6 @@ dialog dt{color:var(--accent)}
   #surface:has(#touch:not([hidden])) #radar{display:none}
   #surface:has(#touch:not([hidden])) #telemetry{bottom:auto;top:8px}
 }
+#navMode{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:7px}
+#navEnable{color:var(--accent)}
+#navEstimate{white-space:pre-line;font-variant-numeric:tabular-nums}

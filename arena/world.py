@@ -29,6 +29,10 @@ class World:
         self.free = free
         self.target_mode = 'static'
         self.spawns = terrain.spawns(field, relief=True) if self.relief else terrain.spawns(field)
+        if field == 'ul3' and profile == 'sample':
+            # Known Red-01 placement instruction, independent of physics.
+            x, y, _, yaw = self.spawns[0]
+            self.sample_placement = (x, y, yaw)
         options = dict(relief=True) if self.relief else {}
         if custom:
             bodies,options['mechanisms'] = cross.build(self.spawns,configuration,self.shooter,self.gimbal)
