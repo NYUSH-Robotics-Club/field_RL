@@ -2,10 +2,12 @@
 
 +X forward, +Y left, +Z up. Quaternions are wxyz. See docs/lidar.md.
 """
+from concurrent.futures import ThreadPoolExecutor, wait
 from copy import copy, deepcopy
 from functools import lru_cache
 import json
 import math
+import os
 from pathlib import Path
 from threading import Lock
 from xml.etree import ElementTree as ET
@@ -19,6 +21,10 @@ from .world import FIELDS, PERIOD
 
 _DIR = Path(__file__).resolve().parents[1] / 'profiles' / 'lidar'
 _IDS = ('odin1', 'odin1-lite', 'mid360')
+
+# Share a bounded pool across rooms. The calling thread casts one slice too.
+_LANES = min(6, os.cpu_count() or 1)
+_POOL = ThreadPoolExecutor(max_workers=max(1, _LANES - 1), thread_name_prefix='lidar')
 
 
 def _vector(value, length):
@@ -152,11 +158,40 @@ class Scanner:
             self._roots = self.model.body_rootid[self.model.geom_bodyid]
             self._groups = np.zeros(mj.mjNGROUP, dtype=np.uint8)
             self._groups[0] = 1
+            self._scratch = []
         elif not accelerated:
             self.model = _static_model(self.field)
             self.data = mj.MjData(self.model)
             mj.mj_forward(self.model, self.data)
         self._lock = Lock()
+
+    def _cast_live(self, origin, vec, ids, dist, far):
+        # mj_multiRay uses the mjData stack. Each lane needs private scratch,
+        # while the scanner lock keeps the masked model and pose immutable.
+        n = len(ids)
+        lanes = max(1, min(_LANES, n // 7200))
+        if not self._scratch:
+            self._scratch = [self.data] + [mj.MjData(self.model) for _ in range(lanes - 1)]
+        for data in self._scratch[1:]:
+            data.qpos[:] = self.data.qpos
+
+        def cast(i):
+            data = self._scratch[i]
+            mj.mj_fwdPosition(self.model, data)
+            a, b = i*n//lanes, (i+1)*n//lanes
+            mj.mj_multiRay(self.model, data, origin, vec[3*a:3*b], self._groups, True, -1,
+                           ids[a:b], dist[a:b], None, b-a, far)
+
+        pending = []
+        try:
+            for i in range(1, lanes):
+                pending.append(_POOL.submit(cast, i))
+            cast(0)
+        finally:
+            # Even on failure no worker may outlive the scanner lock.
+            wait(pending)
+        for task in pending:
+            task.result()
 
     def _check(self, seat):
         if type(seat) is not int or not 0 <= seat < self.seats:
@@ -212,14 +247,13 @@ class Scanner:
         else:
             ids, dist = np.empty(n, np.int32), np.empty(n)
             with self._lock:
-                groups = None
                 if self.live:
-                    groups = self._groups
                     self.model.geom_group[:] = self._roots == self.world.carts[seat].body_id
                     self.data.qpos[:] = self.world.data.qpos
-                    mj.mj_fwdPosition(self.model, self.data)
-                mj.mj_multiRay(self.model, self.data, origin, vec, groups, True, -1,
-                               ids, dist, None, n, far)
+                    self._cast_live(origin, vec, ids, dist, far)
+                else:
+                    mj.mj_multiRay(self.model, self.data, origin, vec, None, True, -1,
+                                   ids, dist, None, n, far)
             valid = (ids >= 0) & (dist >= near) & (dist <= far)
         frame = math.floor(t * spec['hz'] + 1e-9)
         if self.sigma:
