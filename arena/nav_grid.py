@@ -62,10 +62,16 @@ class GroundMap:
         c = self.cell(point)
         return self.inside(c) and math.isfinite(self.cost[c])
 
-    def segment(self, start, end):
+    def segment(self, start, end, *, observed=False):
         n = max(1, math.ceil(math.dist(start, end)/(.4*STEP)))
         dx, dy = (end[0]-start[0])/n, (end[1]-start[1])/n
-        return all(self.free((start[0]+i*dx, start[1]+i*dy)) for i in range(n+1))
+        for i in range(n+1):
+            cell = self.cell((start[0]+i*dx, start[1]+i*dy))
+            if not self.inside(cell) or not math.isfinite(self.cost[cell]):
+                return False
+            if observed and (not self.seen[cell] or self.cost[cell] >= 2.):
+                return False
+        return True
 
     def _index(self, points):
         cells = self.cells(points)

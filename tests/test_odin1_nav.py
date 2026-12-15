@@ -234,6 +234,34 @@ class MappingAndControl(unittest.TestCase):
             nav.control(sample([[1., 0., -.39]], i/15))
         self.assertFalse(motion.tracks)
 
+    def test_braking_endpoint_can_be_unsafe_while_current_position_is_clear(self):
+        cloud = np.array([(x, y, -.24) for x in np.linspace(.67, .97, 8)
+                          for y in np.linspace(-.95, -.75, 6)])
+        for vy in (.4, 0., -.4):
+            with self.subTest(vy=vy):
+                nav = Navigator()
+                for i in range(7):
+                    nav.control(sample(cloud + [0., vy*i/15, 0.], i/15))
+                motion = nav.grid.motion
+                self.assertEqual(len(motion.tracks), 1)
+                self.assertFalse(motion.unsafe_stop(.4, (0., 0.), 0., 0., .33))
+                self.assertEqual(motion.unsafe_stop(.4, (0., 0.), 0., .62, .33), vy > 0.)
+                self.assertEqual(motion.unsafe_stop(.4, (.3, 0.), 0., 0., .33), vy > 0.)
+                self.assertFalse(motion.unsafe_stop(.9, (.3, 0.), 0., 0., .33))
+
+    def test_passing_segment_requires_observed_clear_interior(self):
+        grid = Navigator().grid
+        start, end = (0., 0.), (1.2, 0.)
+        grid.seen[:] = True
+        self.assertTrue(grid.segment(start, end, observed=True))
+        middle = grid.cell((.6, 0.))
+        grid.seen[middle] = False
+        self.assertTrue(grid.segment(start, end))
+        self.assertFalse(grid.segment(start, end, observed=True))
+        grid.seen[middle] = True
+        grid.cost[middle] = 2.2
+        self.assertFalse(grid.segment(start, end, observed=True))
+
     def test_edge_fragments_keep_measured_velocity_and_static_check_expires(self):
         # Sweep either edge of a 120-degree view over the same compact
         # rectangle. The sliver alone is too small to seed a new object.

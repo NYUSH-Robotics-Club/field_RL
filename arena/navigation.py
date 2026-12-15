@@ -46,6 +46,7 @@ class Navigator:
         self.goal = self.home if mode == 'supply' else CENTER
         self.next_plan = self.next_follow = 0.
         self.sweep = None
+        self.exit_view = None
         self.blocked_since = self.secured = self.backoff = None
         self.returning = False
         self.reached = False
@@ -158,7 +159,17 @@ class Navigator:
             return 'patrol', self._contest_goal()
         return 'patrol', self._patrol_goal()
 
-    def _recover(self, now):
+    def _exit_heading(self, xy):
+        """Look for an observed forward exit if the reverse trail expired."""
+        if len(self.grid.nearby) and self.grid.can_turn(xy):
+            nearest = min(self.grid.nearby, key=lambda p: math.dist(xy, p))
+            away = bearing(nearest, xy)
+            end = xy[0]+.32*math.cos(away), xy[1]+.32*math.sin(away)
+            if self.grid.retreat_clear(xy, end) and self.grid.seen[self.grid.cell(end)]:
+                return away
+        return None
+
+    def _recover(self, now, *, retreat=False):
         """Turn to observe an escape, backing only along fresh travel history."""
         self.path.clear()
         self.state = 'blocked'
@@ -167,10 +178,14 @@ class Navigator:
             self.block_heading = self.pose.yaw
         elapsed = now - self.blocked_since
         self.fsm = 'evade' if elapsed < .7 else 'recovery'
-        if elapsed > 6. and self.mode == 'auto' and math.dist(self.pose.xy, self.home) > .7:
-            self.returning = True
         xy = self.pose.xy
-        if (not self.grid.free(xy) or self.grid.clearance < self.grid.radius + .18
+        free = self.grid.free(xy)
+        # Finish a viable exit before changing missions. A prolonged
+        # blockage with no exit still requests an automatic return.
+        away = self._exit_heading(xy) if elapsed > 2. and not free else None
+        if away is None and elapsed > 6. and self.mode == 'auto' and math.dist(xy, self.home) > .7:
+            self.returning = True
+        if (retreat or not free or self.grid.clearance < self.grid.radius + .18
                 or self.backoff is not None or elapsed > 1.):
             if self.backoff is None:
                 for stamp, point in reversed(self.trail):
@@ -190,10 +205,42 @@ class Navigator:
                     self.backoff = None
                     return STOP
                 return -min(.22, .18/self.calibration.max_linear_mps), 0., 0., False, False
-        if not self.grid.can_turn(xy):
+        if retreat or not self.grid.can_turn(xy):
+            return STOP
+        if away is not None:
+            # Face the exit and recheck it with the forward scan.
+            error = wrap(away-self.pose.yaw)
+            turn = self._turn(away)
+            if abs(error) > .15:
+                return 0., 0., turn, True, False
+            if (self.grid.clearance > self.grid.radius + .32 and
+                    self.grid.motion.crossing(now, xy, away, .15, self.grid.radius) is None):
+                # On reaching a free cell, count measured forward progress
+                # just as on a planned leg. Yaw alone cannot clear the timer.
+                self.state = 'driving'
+                self.exit_view = wrap(away + math.pi)
+                scale = min(.22, .15/self.calibration.max_linear_mps)
+                return scale*math.cos(error), scale*math.sin(error), turn, True, False
             return STOP
         target = self.block_heading + 1.45*math.sin(elapsed*1.1)
         return 0., 0., self._turn(target), True, False
+
+    def _pass_clear(self, track, now, xy, heading, gap):
+        """Select a short outward tangent only after a slow, observed approach."""
+        if track.lane is None:
+            if math.dist(xy, track.inspect_xy) < .16 or now-track.moving <= .2:
+                return False
+            side = wrap(bearing(xy, track.predict(now))-heading)
+            tangent = heading - math.copysign(.16, side)
+            track.lane = xy[0]+1.25*math.cos(tangent), xy[1]+1.25*math.sin(tangent)
+        # Revalidate the full leg on every control update. A blocked pass
+        # falls back to the regular planner and cannot restart on this track.
+        if (gap > 1. and math.dist(xy, track.lane) > .20
+                and abs(wrap(bearing(xy, track.lane)-heading)) < 1.2
+                and self.grid.segment(xy, track.lane, observed=True)):
+            return True
+        track.monitor = False
+        return False
 
     def _follow(self, packet: SensorPacket):
         xy, grid, now = self.pose.xy, self.grid, packet.t
@@ -241,7 +288,14 @@ class Navigator:
             self.path = grid.plan(xy, goal)
             self.next_plan = now + (.65 if self.path else .25)
         if not self.path:
+            # A forward exit leaves the former blockage behind the LiDAR.
+            # Reobserve it before sweeping around the new travel direction.
+            if self.exit_view is not None and abs(wrap(self.exit_view-self.pose.yaw)) > .10:
+                self.fsm, self.state = 'recovery', 'scanning'
+                return 0., 0., self._turn(self.exit_view), True, False
+            self.exit_view = None
             return self._recover(now)
+        self.exit_view = None
         if now < self.evade_until:
             self.fsm = 'evade'
         # Consume shortcuts, then choose the furthest visible safe prefix.
@@ -257,11 +311,19 @@ class Navigator:
             self.next_plan = now
             return self._recover(now)
         heading = bearing(xy, point)
+        watch = grid.motion.watch(now, xy, heading)
+        passing = watch is not None and self._pass_clear(watch, now, xy, heading, gap)
+        if passing:
+            heading = bearing(xy, watch.lane)
         error = wrap(heading-self.pose.yaw)
         turn = self._turn(heading)
-        conflict = grid.motion.crossing(now, xy, heading, min(.68, self.calibration.max_linear_mps),
-                                        grid.radius, self.pose.speed)
+        cruise = min(.80 if passing else .68, self.calibration.max_linear_mps)
+        conflict = grid.motion.crossing(now, xy, heading, cruise, grid.radius, self.pose.speed)
         if conflict is not None:
+            if passing:
+                watch.monitor = False
+            if grid.motion.unsafe_stop(now, xy, heading, self.pose.speed, grid.radius):
+                return self._recover(now, retreat=True)
             self.state, self.fsm = 'blocked', 'evade'
             self.evade_until = now + .5
             # Keep the crossing in view while yielding; do not chase a gap
@@ -274,11 +336,19 @@ class Navigator:
         # Keep the travel vector inside the forward field of view, reserving
         # room for the swept footprint. Slow down at corners and frontiers.
         cell = grid.cell(point)
-        speed = min(.68 if grid.seen[cell] else .36, 1.55*gap, .24 + .28*gap, 1.7*length,
-                    .92/grid.cost[cell], max(0., (grid.clearance-grid.radius-.07)*2.6))
-        if speed <= .001:
-            return self._recover(now)
-        speed *= max(0., 1.-(error/.65)**2)
+        clearance_limit = max(0., (grid.clearance-grid.radius-.07)*2.6)
+        if passing and abs(error) < .60:
+            speed = min(cruise, clearance_limit)
+        else:
+            speed = min(.68 if grid.seen[cell] else .36, 1.55*gap, .24 + .28*gap, 1.7*length,
+                        .92/grid.cost[cell], clearance_limit)
+            if watch is not None and watch.monitor and not passing:
+                speed = min(speed, .18)
+                side = wrap(bearing(xy, watch.predict(now))-heading)
+                turn = self._turn(heading + max(-.32, min(.32, side)))
+            if speed <= .001:
+                return self._recover(now)
+            speed *= max(0., 1.-(error/.65)**2)
         if self.pose.speed > speed + .2:
             speed *= .5
         scale = min(1., speed / self.calibration.max_linear_mps)

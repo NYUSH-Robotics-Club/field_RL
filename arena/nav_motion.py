@@ -41,9 +41,13 @@ class Track:
         self.edge_travel = 0.
         self.clipped = False
         self.checked = False
+        self.monitor = False
+        self.inspect_xy = None
+        self.lane = None
         self.look_until = -math.inf
         self.velocity = np.zeros(2)
         self.moving = -math.inf
+        self.moved = False
 
     def predict(self, now):
         stamp, _ = self.samples[-1]
@@ -98,6 +102,7 @@ class Track:
         if .085 < speed < 1.6:
             self.velocity = .7*velocity + .3*self.velocity
             self.moving = now
+            self.moved = self.moved or bool(np.linalg.norm(self.velocity) > .18)
         elif speed <= .085 and consistent.all():
             self.velocity *= .3
 
@@ -135,6 +140,43 @@ class Motion:
             self.tracks.append(track)
         self.tracks.extend(unmatched)
 
+    def watch(self, now, xy, heading):
+        """Stay with a reobserved flank until it moves or we pass it."""
+        forward = np.array((math.cos(heading), math.sin(heading)))
+        for track in self.tracks:
+            if not track.monitor or now < track.look_until:
+                continue
+            # Keep checking a pass against relative motion on its actual
+            # heading. Dropping back to the original heading can cut in.
+            if track.lane is not None:
+                return track
+            if track.moved or now-track.samples[-1][0] >= .35:
+                continue
+            offset = track.predict(now) - xy
+            if offset @ forward > 0. and np.linalg.norm(offset) < 1.65:
+                if track.inspect_xy is None:
+                    track.inspect_xy = xy
+                return track
+        return None
+
+    def unsafe_stop(self, now, xy, heading, speed, radius):
+        """Will a moving cluster sweep through the braking endpoint?"""
+        # Include a scan of reaction time and conservative coast-down.
+        travel = speed/15 + speed**2/2
+        stop = xy + travel*np.array((math.cos(heading), math.sin(heading)))
+        for track in self.tracks:
+            v = track.velocity
+            if now-track.moving > .35 or v @ v < .18**2:
+                continue
+            offset = track.predict(now) - stop
+            t = -(offset @ v)/(v @ v)
+            if t <= 0.:
+                continue
+            closest = offset + min(t, 3.5)*v
+            if np.linalg.norm(closest) < radius + .5*np.linalg.norm(track.extent) + .10:
+                return True
+        return False
+
     def crossing(self, now, xy, heading, speed, radius, measured_speed=0.):
         """Closest approach on the intended leg, including response time."""
         velocity = speed*np.array((math.cos(heading), math.sin(heading)))
@@ -149,11 +191,20 @@ class Motion:
                     and now-track.samples[-1][0] < .15 and np.linalg.norm(offset) < 1.55
                     and offset @ velocity > 0.):
                 track.checked = True
+                # Allow the slow approach only with another swept radius
+                # in reserve. Otherwise stay with the inflated detour.
+                margin = np.linalg.norm(offset) - radius - .5*np.linalg.norm(track.extent)
+                track.monitor = margin > radius + .16
                 track.look_until = now + .60
             if now < track.look_until:
                 return center
             if now-track.moving > 1.2:
                 continue
+            # Yield on incipient closing motion before a steady velocity
+            # estimate is available. A stationary recheck cannot renew this.
+            if (track.monitor and track.lane is None and now-track.moving < .35
+                    and track.velocity @ offset < -.06):
+                return center
             relative = track.velocity - velocity
             t = np.clip(-(offset @ relative)/max(1e-6, relative @ relative), 0., 1.5)
             width = np.linalg.norm(track.extent)*.5

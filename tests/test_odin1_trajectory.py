@@ -347,8 +347,8 @@ class AuditRegressions(unittest.TestCase):
         self.assertLess(math.dist(trace.positions[-1], trace.home), .10)
         trace.report()
 
-    def crossing(self, relief, rate, *, start=4000, stop=5700):
-        trace = Trace(self, relief, f'late-{start}-{rate}')
+    def crossing(self, relief, rate, *, start=4000, stop=5700, extended_hold=False):
+        trace = Trace(self, relief, f'late-{start}-{stop}-{rate}')
         nav, w = trace.nav, trace.w
         place(w, 4, -5.55, 0.)
         j, v = w.carts[4].qpos_adr, w.carts[4].qvel_adr
@@ -383,7 +383,52 @@ class AuditRegressions(unittest.TestCase):
         for _ in range(500):
             self.assertLess(trace.step(), .10)
             self.assertTrue(trace.inside())
+        if extended_hold:
+            # Include the transition from holding the point to patrolling.
+            # Check the whole footprint every tick, independent of referee grace.
+            for _ in range(4500):
+                trace.step()
+                self.assertTrue(trace.inside())
+            zone = next(z for z in w.league.zones if z['id'] == 'center')
+            self.assertEqual(zone['owner'], 'red')
+            self.assertIn('red', zone['active'])
+            self.assertGreater(trace.closest, .68)
+            print(f'  10s continuous footprint hold, reverse ticks {trace.backing}')
         print(f'  closest crossing {trace.closest:.3f}m')
+        trace.report()
+
+    def test_crossing_after_inspection(self):
+        # The obstacle starts moving after the initial edge inspection.
+        for rate, stop in ((1., 6250), (1., 6450), (.95, 6450)):
+            with self.subTest(rate=rate, stop=stop):
+                self.crossing(True, rate, start=4750, stop=stop, extended_hold=True)
+
+    def test_crossing_leaves_start_inside_inflation(self):
+        # The crossing ends close enough that waiting can exhaust the
+        # measured reverse trail. A safe outward exit is still available.
+        for relief, start, rate in ((True, 4850, .95), (True, 5200, 1.), (False, 5500, 1.)):
+            with self.subTest(relief=relief, start=start):
+                self.crossing(relief, rate, start=start, stop=start+1700)
+
+    def test_inspected_flank_stays_parked(self):
+        trace = Trace(self, True, 'stationary-flank')
+        nav, w = trace.nav, trace.w
+        place(w, 4, -5.55, 0.)
+        j = w.carts[4].qpos_adr
+        nav.enable()
+        inspected = passed = False
+        for _ in range(16000):
+            distance = trace.step()
+            for track in nav.grid.motion.tracks:
+                if math.dist(track.predict(w.tick/500), w.data.qpos[j:j+2]) < .25:
+                    inspected |= track.checked
+                    passed |= track.monitor and track.lane is not None and nav.move[0] > .5
+            if distance < .08:
+                break
+        self.assertTrue(inspected and passed)
+        self.assertLess(distance, .08)
+        self.assertGreater(trace.closest, .70)
+        np.testing.assert_allclose(w.data.qpos[j:j+2], (-5.55, 0.), atol=.01)
         trace.report()
 
     def test_crossing_at_edge_of_forward_view(self):
