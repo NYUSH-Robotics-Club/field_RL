@@ -345,7 +345,7 @@ class AuditRegressions(unittest.TestCase):
         self.assertLess(math.dist(trace.positions[-1], trace.home), .10)
         trace.report()
 
-    def crossing(self, relief, rate):
+    def crossing(self, relief, rate, *, start=4000, stop=5700):
         trace = Trace(self, relief, f'late-{rate}')
         nav, w = trace.nav, trace.w
         place(w, 4, -5.55, 0.)
@@ -353,11 +353,11 @@ class AuditRegressions(unittest.TestCase):
         nav.enable()
         tracked = yielded = False
         for tick in range(21000):
-            if tick == 4000:
+            if tick == start:
                 self.assertTrue(nav.path)
                 path = tuple(nav.path)
                 plans = nav.plans
-            moving = 4000 <= tick < 5700
+            moving = start <= tick < stop
             distance = trace.step((0., -rate, 0., False, False) if moving else STOP)
             if moving:
                 for track in nav.grid.motion.tracks:
@@ -365,7 +365,7 @@ class AuditRegressions(unittest.TestCase):
                             track.velocity[0] > .05):
                         tracked = True
                 yielded |= nav.fsm == 'evade' and nav.state == 'blocked'
-            if tick == 5500:
+            if tick == min(start + 1500, stop - 25):
                 self.assertAlmostEqual(w.data.qvel[v], rate*.45, delta=.012)
                 self.assertGreater(w.data.qpos[j]+5.55, rate*1.15)
                 self.assertLess(min(math.dist(point, w.data.qpos[j:j+2]) for point in path),
@@ -383,6 +383,11 @@ class AuditRegressions(unittest.TestCase):
             self.assertTrue(trace.inside())
         print(f'  closest crossing {trace.closest:.3f}m')
         trace.report()
+
+    def test_crossing_at_edge_of_forward_view(self):
+        # Only a clipped portion of the moving car is visible before it
+        # leaves the forward field. It crosses the route while out of view.
+        self.crossing(True, 1., start=4205, stop=5705)
 
     def test_later_crossing_flat(self):
         for rate in (.9, .6, .32):

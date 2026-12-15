@@ -41,15 +41,21 @@ class Track:
 
     def observe(self, now, box):
         self.samples = self.samples[-6:] + [(now, box)]
-        stamp, old = self.samples[0]
-        dt = now-stamp
-        if dt < .25:
+        if now - self.samples[0][0] < .25:
             return
-        # Translation should displace both extremities together. Ignore
-        # apparent centre shifts from clipping, shadows or changing aspect.
-        shift = box-old
-        consistent = np.abs(shift[0]-shift[1]) < .045
-        velocity = np.where(consistent, shift.mean(axis=0)/dt, 0.)
+        # At the edge of the field of view, clipping can shift just one
+        # extremity. For each axis use the longest recent interval for
+        # which both extremities of the cluster moved together.
+        velocity = np.zeros(2)
+        consistent = np.zeros(2, dtype=bool)
+        for stamp, old in self.samples:
+            dt = now - stamp
+            if dt < .25 or consistent.all():
+                break
+            shift = box - old
+            stable = ~consistent & (np.abs(shift[0] - shift[1]) < .045)
+            velocity[stable] = shift.mean(axis=0)[stable]/dt
+            consistent |= stable
         speed = np.linalg.norm(velocity)
         if .085 < speed < 1.6:
             self.velocity = .7*velocity + .3*self.velocity
