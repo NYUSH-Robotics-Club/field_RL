@@ -1,0 +1,49 @@
+# vision · 相机、UC 大能量机关与哨兵感知
+
+本分支保留 [V1.1](README.md) 的服务端、Web 客户端和模型。[BRANCH_FILES.txt](BRANCH_FILES.txt) 列出了本专题的源码、资源、文档和回归测试，路径均相对仓库根目录。
+
+## 先看哪条路径
+
+| 场景 | 从仓库根目录启动 | 观察内容 |
+|---|---|---|
+| UC 标准样车 | `sh start.sh --field uc --profile sample --open` | 按 **B** 查看观察窗、灯光和仿真时钟 |
+| UC 过洞步兵 | `sh start.sh --field uc --profile cross --open` | 对照车载模拟相机、机关状态与客户端显示 |
+| UL3 哨兵 | `sh start.sh --field ul3 --profile sentry --open` | 检查可见性、遮挡与决策遥测 |
+
+首次运行需 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和网络。默认地址为 <http://127.0.0.1:8765/>，换场景前用 Ctrl+C 关闭上一间房。UC 测试依赖本地参考几何，推荐先按下方命令预取。
+
+## 代码与数据流
+
+| 层次 | 入口与职责 |
+|---|---|
+| 相机参数与画面 | [catalog.json](profiles/camera/catalog.json) 与 [camera.js](web/camera.js) 保存相机配置，[arena.js](web/arena.js) 绘制场景，[operator.js](web/operator.js) 负责操作手视图。[相机说明](docs/camera.md) 记录内参与标定板范围 |
+| UC 机关状态 | [rune.py](arena/rune.py) 维护机关时间与显示状态，[world.py](arena/world.py) 更新仿真帧。[terrain.py](arena/terrain.py) 和 [scene.py](tools/scene.py) 加载已校验的 UC 几何 |
+| 上层模拟感知 | [cross_vision.py](arena/cross_vision.py) 表达车载虚拟相机观测和视觉状态，使用仿真场景信息。与浏览器标定板的图像检测分开测试 |
+| 下层接口 | [cross_gimbal.py](arena/cross_gimbal.py) 定义姿态控制和绝对目标接口。[cross.py](arena/cross.py) 负责仿真车辆集成。接口对应关系见 [UC 说明](docs/uc-rune.md) |
+| 客户端同步 | [session.py](arena/session.py) 处理席位状态，[server.py](server.py) 提供 `/ws` 和 `/api/status`。[app.js](web/app.js) 接收帧，[rune.js](web/rune.js) 更新三维旋转与灯光，[rune-view.js](web/rune-view.js) 和 [rune.css](web/rune.css) 管理观察窗 |
+| 哨兵视线 | [sentry_engage.py](arena/sentry_engage.py) 用仿真视场与遮挡做可见性判断，[nav_session.py](arena/nav_session.py) 和 [sentry_bt.py](arena/sentry_bt.py) 负责决策接入。视线判定不属于 Odin1 定位输入，详见[自主决策](docs/sentry-autonomous-decision.md) |
+
+## 复测
+
+从仓库根目录执行。缺少 UC 缓存时，部分用例会跳过。下面的预取命令会下载并校验固定版本的参考资源。
+
+```sh
+export UV_PROJECT_ENVIRONMENT=".venv-$(uname -s)"
+uv sync --locked --python 3.12
+. "$UV_PROJECT_ENVIRONMENT/bin/activate"
+python -B -c 'from tools.scene import reference; reference()'
+python -B -m unittest -v tests.test_cross_rune_vision tests.test_rune tests.test_sentry_autonomous_combat
+python -B -m unittest -v tests.test_camera tests.test_depth tests.test_cross_gimbal
+```
+
+- [交互机关](tests/test_cross_rune_vision.py) 检查动态状态、房间消息与帧数据。[观察窗](tests/test_rune.py) 检查灯序、暂停、重开、录像以及 HTTP 和 WebSocket 的一致性。
+- [哨兵感知](tests/test_sentry_autonomous_combat.py) 检查遮挡和补给驻留时的行为。[相机参数](tests/test_camera.py) 检查前端与配置文件的一致性。
+- [机关浏览器回归](tests/test_rune_browser.py) 与 [标定板浏览器回归](tests/test_camera_browser.py) 是独立入口。前者自建临时房间，后者离线加载页面。可用下列命令运行，Playwright 仅用于测试。
+
+```sh
+uv run --locked --with playwright python -m playwright install chromium
+uv run --locked --with playwright python -B -m tests.test_rune_browser
+uv run --locked --with playwright python -B -m tests.test_camera_browser
+```
+
+已有 Google Chrome 时可直接执行 `uv run --locked --with playwright python -B -m tests.test_rune_browser --channel chrome`。
