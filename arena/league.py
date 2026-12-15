@@ -104,6 +104,10 @@ class League:
             seats = [side for side, _, _ in points]
             eligible = _TEAMS
         else:
+            # Reuse one snapshot for every zone and validate before changing holds.
+            seats = tuple(seats)
+            if len(seats) != len(points):
+                raise ValueError("Expected one seat per position")
             eligible = set(seats)
             for key in [k for k in self._until if k[2] not in eligible]:
                 self._until.pop(key, None)

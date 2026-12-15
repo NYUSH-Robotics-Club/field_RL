@@ -129,6 +129,19 @@ class LeagueTests(unittest.TestCase):
         self.assertEqual(self.center['red'],0)
         self.assertEqual(self.game.scores, {'red':600,'blue':600})
 
+    def test_seat_iterator_matches_positions_across_zones(self):
+        self.game.step(ALL_RED, seats=iter([0, 1, 2]))
+        self.assertEqual([z['red'] for z in self.game.zones], [1, 1, 1])
+
+    def test_mismatched_seats_preserve_existing_hold(self):
+        outside = ('red', 0., -2.4)
+        self.game.observe([RED], .1, seats=[2])
+        with self.assertRaises(ValueError):
+            self.game.observe([outside], .2, seats=[])
+        # The rejected sample must not cancel seat 2's two-second hold.
+        self.game.step([outside], seats=[2])
+        self.assertEqual(self.center['red'], 1)
+
     def test_brief_entry_at_50_hz_and_exact_expiry(self):
         before = self.center
         # Cross the zone for just one 20 ms sample between score ticks.
