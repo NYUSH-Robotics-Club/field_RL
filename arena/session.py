@@ -59,6 +59,9 @@ class Room:
         self.controls = {}
         self.step_deltas = {}
         self.vision_seats = set()
+        if assist_hook is None:
+            from .sentry_engage import universal_armor_assist
+            assist_hook = universal_armor_assist
         self.assist_hook = assist_hook
         self.armor_assist_seats = set()
         self.armor_subscribers = {}  # seat -> set of connections, including spectators

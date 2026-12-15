@@ -20,6 +20,7 @@ from . import cross, sentry_gimbal
 from .fiducials import MARKER_ASSET, PROXY_ASSET, led_geom_ids, sentry_markers, set_fiducial_lit
 from .nav_packet import MixedDriveCalibration, Wheel
 from .cart import CAMERA_FOV, CAMERA_PITCH, CAMERA_POS
+from .cross_vision import RuneVisionTracker
 
 LOCAL = Path(__file__).resolve().parents[1] / 'local-models'
 INSTALLED = all((LOCAL / name).is_file() for name in ('sentry-model.json', 'sentry.glb'))
@@ -236,7 +237,7 @@ def _turret(name, gimbal, launcher_xml):
     pitch_rel = [pitch_pivot[k] - yaw_pivot[k] for k in range(3)]
     rotor = float(masses['rotor_inertia_kg_m2'])
     yaw_m, pitch_m = masses['yaw'], masses['pitch']
-    pitch_rng = axes['pitch']['joint_range_rad']
+    pitch_rng = sentry_gimbal.PITCH_MECH_RANGE_RAD
 
     body = f"""
     <body name="{name}_yaw" pos="{_vec(yaw_pivot)}">
@@ -464,6 +465,7 @@ class SentryCart:
         self.limping = False
         self.referee = None
         self.rune = None
+        self.vision = None
 
         self.shooter_spec = shooter
         self.gimbal_spec = gimbal
@@ -489,6 +491,7 @@ class SentryCart:
 
         if gimbal:
             self.gimbal = sentry_gimbal.SentryGimbalController(gimbal)
+            self.vision = RuneVisionTracker()
             self.gimbal_rates = (float(gimbal['input']['room_yaw_rate_rad_s']),
                                  float(gimbal['input']['room_pitch_rate_rad_s']))
             for code in ('yaw', 'pitch'):
@@ -574,6 +577,8 @@ class SentryCart:
         self.brake_time = [0.] * 4
         if self.gimbal is not None:
             self.gimbal.reset()
+        if self.vision is not None:
+            self.vision.reset()
         if self.shooter is not None:
             self.shooter.reset()
             self.ball_stage = [cross.MAGAZINE] * len(self.projectile_bodies)
@@ -706,22 +711,53 @@ class SentryCart:
         if self.disabled:
             return False
         if self.gimbal is not None:
-            self._aim(data, yaw, pitch, yaw_step, pitch_step, stabilize=turret_drive)
+            self._aim(data, yaw, pitch, yaw_step, pitch_step, stabilize=turret_drive, vision=bool(vision))
         if self.shooter is not None:
-            self._shoot(data, bool(feed), bool(fire))
+            v_fire = bool(fire)
+            v_feed = bool(feed)
+            if self.vision is not None and self.vision.enabled and self.vision.target.valid:
+                if self.vision.target.reachable:
+                    v_fire = True
+                if self.vision.target.auto_fire:
+                    v_feed = True
+                    v_fire = True
+            self._shoot(data, v_feed, v_fire)
             return self._release(data)
         return False
 
-    def _aim(self, data, yaw, pitch, yaw_step=0., pitch_step=0., stabilize=False):
+    def _aim(self, data, yaw, pitch, yaw_step=0., pitch_step=0., stabilize=False, vision=False):
+        now_ms = int(round(data.time * 1000))
         for code, (actuator, dof, qpos_adr) in self.gimbal_actuators.items():
             self.gimbal.update_feedback(
                 code, data.qpos[qpos_adr], data.qvel[dof], data.actuator_force[actuator]
             )
+        use_vision = False
+        aim_yaw = 0.0
+        aim_pitch = 0.0
+        if self.vision is not None:
+            want = bool(vision and self.rune is not None)
+            self.vision.enabled = want
+            if want:
+                vt = self.vision.update(data, self, self.rune, now_ms, self.rune.t)
+                if vt.valid:
+                    use_vision = True
+                    aim_yaw = vt.aim_yaw
+                    aim_pitch = vt.aim_pitch
+            else:
+                self.vision.target.auto_fire = False
+                self.vision.target.valid = False
         yaw_delta = float(yaw) * self.gimbal_rates[0] * self.dt + float(yaw_step)
-        if stabilize and abs(self.gyro_z) > .01:
+        if not use_vision and stabilize and abs(self.gyro_z) > .01:
             yaw_delta -= self.gyro_z * self.dt
         pitch_delta = float(pitch) * self.gimbal_rates[1] * self.dt + float(pitch_step)
-        output = self.gimbal.step(self.dt, yaw_delta, pitch_delta)
+        output = self.gimbal.step(
+            self.dt,
+            0.0 if use_vision else yaw_delta,
+            0.0 if use_vision else pitch_delta,
+            absolute_aim=use_vision,
+            aim_yaw=aim_yaw,
+            aim_pitch=aim_pitch,
+        )
         for code, (actuator, _, _) in self.gimbal_actuators.items():
             data.ctrl[actuator] = output[code]
 
@@ -891,4 +927,6 @@ class SentryCart:
                 code: round(float(data.qpos[q]), 5)
                 for code, (_, _, q) in self.gimbal_actuators.items()
             }
+        if self.vision is not None:
+            state['vision'] = self.vision.snapshot()
         return state

@@ -209,19 +209,15 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
       await press('u');
       await q('#visionBtn[aria-pressed=true]').waitFor();
       assert.equal(state.cars[i].runeVision,true);
-      if(state.cars[i].profile==='sentry'){
-        assert.equal(await q('#visionLabel').innerText(),'视觉打符 ON');
-        if(state.profile==='mixed'){
-          const initial=page.viewportSize();
-          for(const width of [320,1024]){
-            await page.setViewportSize({width,height:768});
-            const bar=await q('#views').boundingBox(),score=await q('.scoreboard').boundingBox();
-            assert.ok(bar.x>=0&&bar.x+bar.width<=width&&bar.y>=score.y+score.height);
-          }
-          await page.setViewportSize(initial);
+      await q('#visionLabel').filter({hasText:/^视觉:(搜寻|跟踪|锁定)$/}).waitFor();
+      if(state.cars[i].profile==='sentry'&&state.profile==='mixed'){
+        const initial=page.viewportSize();
+        for(const width of [320,1024]){
+          await page.setViewportSize({width,height:768});
+          const bar=await q('#views').boundingBox(),score=await q('.scoreboard').boundingBox();
+          assert.ok(bar.x>=0&&bar.x+bar.width<=width&&bar.y>=score.y+score.height);
         }
-      }else{
-        await q('#visionLabel').filter({hasText:/搜寻|跟踪|锁定/}).waitFor();
+        await page.setViewportSize(initial);
       }
       await click('#visionBtn');
       await q('#visionBtn[aria-pressed=false]').waitFor();

@@ -298,7 +298,8 @@ class OperatorRoom(HudAssertions, unittest.TestCase):
             self.assertEqual(r.armor_assist_seats, {seat})
             r.advance(0., 1)
             self.assertTrue(self.cars()[seat]['armorVision']['assist'])
-        self.assertIsNone(r.assist_hook)
+        from arena.sentry_engage import universal_armor_assist
+        self.assertIs(r.assist_hook, universal_armor_assist)
         calls = []
 
         def observe(world, seat, vision_system, control_tuple, now_s):

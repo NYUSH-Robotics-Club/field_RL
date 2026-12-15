@@ -172,3 +172,89 @@ class VisionEngagementPolicy:
             'target_id': 'vision_track',
             'spin_evade': want_spin,
         }
+
+
+def _pad_control(control):
+    """Normalize any 5..14-tuple room control into a 14-tuple."""
+    base = (0., 0., 0., False, True, False, False, 0., 0., None, 0., 0., 'chassis', False)
+    if control is None:
+        return base
+    seq = tuple(control)
+    if len(seq) >= 14:
+        return seq[:14]
+    return seq + base[len(seq):]
+
+
+def universal_armor_assist(world, seat, vision_system, control_tuple, now_s):
+    """Zero-truth armor aim assist for ANY gimbal-equipped seat (Sentry or Cross).
+
+    Consumes only ``vision_system``'s live RGB + Kalman track (ignoring unlit
+    defeated armor naturally) and adjusts ``yaw_step`` / ``pitch_step`` while
+    preserving the operator's chassis motion and manual fire/feed triggers.
+    """
+    if vision_system is None or not world.alive(seat):
+        return control_tuple
+    car = world.carts[seat]
+    if getattr(car, 'gimbal', None) is None or getattr(car, 'shooter', None) is None:
+        return control_tuple
+    if not car.gimbal.shooter_allowed():
+        return control_tuple
+
+    ctrl = _pad_control(control_tuple)
+    # Yield turret control when UC PowerRune vision mode is explicitly active.
+    if ctrl[13]:
+        return control_tuple
+
+    track = getattr(vision_system, 'last_track', None)
+    if track is None or not track.valid or track.pos_world is None:
+        return control_tuple
+
+    data = world.data
+    muzzle_world = car._station(data, car.geometry['muzzle_x'])
+    v_self = point_velocity(world.model, data, car.launcher_body_id, muzzle_world)
+    est_pos = np.array(track.pos_world, dtype=float)
+    aim_world = est_pos.copy()
+    for _ in range(2):
+        d_est = float(np.linalg.norm(aim_world - muzzle_world))
+        tof = (d_est / NOMINAL_MUZZLE_SPEED) * (1.0 + 0.015 * d_est)
+        pred = vision_system.predict(now_s, dt_ahead=tof)
+        if pred is not None:
+            pred_pos, _ = pred
+            aim_world = pred_pos - v_self * tof
+        else:
+            aim_world = est_pos - v_self * tof
+        aim_world[2] += 0.5 * GRAVITY * tof * tof
+
+    if 'pitch' in getattr(car, 'gimbal_actuators', {}):
+        # 2-axis Sentry gimbal (chassis-relative setpoint stepping).
+        pitch_body = int(world.model.body(f'cart_{seat}_pitch').id)
+        chassis_rot = data.xmat[car.body_id].reshape(3, 3)
+        pivot_world = data.xpos[pitch_body]
+        rel_chassis = chassis_rot.T @ (aim_world - pivot_world)
+        desired_yaw = atan2(rel_chassis[1], rel_chassis[0])
+        desired_pitch = _clamp(
+            atan2(rel_chassis[2], hypot(rel_chassis[0], rel_chassis[1])),
+            PITCH_MIN_RAD,
+            PITCH_MAX_RAD,
+        )
+        tgt_yaw = float(car.gimbal.target['yaw'])
+        tgt_pitch = float(car.gimbal.target['pitch'])
+        yaw_step = _clamp(remainder(desired_yaw - tgt_yaw, 2.0 * pi), -0.05, 0.05)
+        pitch_step = _clamp(desired_pitch - tgt_pitch, -0.04, 0.04)
+    else:
+        # 3-axis CrossTunnel gimbal (head-frame angular error -> yaw/small step).
+        head_rot = data.xmat[car.launcher_body_id].reshape(3, 3)
+        rel_head = head_rot.T @ (aim_world - muzzle_world)
+        rx, ry, rz = float(rel_head[0]), float(rel_head[1]), float(rel_head[2])
+        delta_yaw = atan2(ry, rx)
+        delta_elev = atan2(rz, max(1e-6, hypot(rx, ry)))
+        yaw_step = _clamp(delta_yaw * 0.45, -0.05, 0.05)
+        pitch_step = _clamp(delta_elev * 0.45, -0.04, 0.04)
+
+    return (
+        ctrl[0], ctrl[1], ctrl[2], ctrl[3], ctrl[4],
+        ctrl[5], ctrl[6],
+        0.0, 0.0, ctrl[9],
+        yaw_step, pitch_step,
+        ctrl[12], ctrl[13],
+    )
