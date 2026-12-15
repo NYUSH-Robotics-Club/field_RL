@@ -42,6 +42,20 @@ MESH_CHECK = """async name => {
 }"""
 
 
+async def wait_for_client_field(page, field):
+    # The server can switch before the browser receives the new snapshot.
+    # The label changes at load start, and the seat menu unlocks after loading.
+    await page.wait_for_function("""([field, label]) => {
+      const active = document.querySelector('[data-field].active');
+      return active?.dataset.field === field &&
+             document.querySelector('#fieldName').textContent === label &&
+             document.querySelector('#banner').hidden &&
+             document.querySelector('#fieldList').hidden &&
+             !document.querySelector('#field').disabled &&
+             !document.querySelector('#seatBtn').disabled;
+    }""", arg=[field, {'uc': 'RMUC 2027', 'ul1': 'RMUL 2027 · 1V1'}[field]])
+
+
 async def check_live(page, url):
     errors, sent = [], []
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -87,6 +101,7 @@ async def check_live(page, url):
     await page.click('[data-camera="2"]')
     await panel.wait_for(state='hidden')
     await button.click()
+    await wait_for_client_field(page, 'uc')
     for field in ('ul1', 'uc'):
         await page.click('#field')
         await page.click(f'[data-field="{field}"]')
@@ -95,7 +110,7 @@ async def check_live(page, url):
           const s=await (await fetch('/api/status')).json();
           return s.ok && s.field===f && !s.loading;
         }""", arg=field)
-        await page.locator('#banner').wait_for(state='hidden')
+        await wait_for_client_field(page, field)
         await button.wait_for(state='hidden' if field == 'ul1' else 'visible')
         assert await panel.is_hidden()
         await page.keyboard.press('b')
