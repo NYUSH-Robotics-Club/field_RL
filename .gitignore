@@ -10,6 +10,9 @@ __pycache__/
 results/
 recordings/
 local-models/*
+!local-models/sentry.glb
+!local-models/sentry-model.json
+!local-models/sentry-budget.json
 !local-models/cross-definition/
 !local-models/cross-model.json
 !local-models/cross-budget.json

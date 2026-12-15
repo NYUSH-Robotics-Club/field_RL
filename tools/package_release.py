@@ -50,7 +50,8 @@ def main():
                     if file.is_file() and '__pycache__' not in file.parts and not file.name.startswith('.'):
                         release.write(file,'rm-sim/'+file.relative_to(PROJECT).as_posix())
             if args.team_model:
-                for name in ('cross-model.json','cross-budget.json','cross.glb',
+                for name in ('sentry-model.json','sentry-budget.json','sentry.glb',
+                             'cross-model.json','cross-budget.json','cross.glb',
                              'cross-motion-linux-x86_64.so','cross-motion-darwin-arm64.dylib',
                              'geometry/frame.json','geometry/meshes.npz'):
                     source = PROJECT/'local-models'/name
