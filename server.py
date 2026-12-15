@@ -83,27 +83,37 @@ def application(room, key="", open_url=None, peer=None):
         try:
             await hello(uid)
             stream = asyncio.create_task(send_states(ws, updates))
-            start, seen = time.monotonic(), 0
+            start, commands, inputs = time.monotonic(), 0, 0
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
                     break
                 now = time.monotonic()
                 if now-start >= 1:
-                    start, seen = now, 0
-                seen += 1
-                if seen > 160:
+                    start, commands, inputs = now, 0, 0
+                if commands > 160:
                     continue
                 try:
                     payload = json.loads(msg.data)
                     if not isinstance(payload, dict) or payload.get('type') not in ALLOWED:
                         raise ValueError()
+                    # A burst of buffered controls must not swallow seat changes
+                    # or reset. Keep queue headroom for commands and joins/quits.
+                    if payload['type'] in ('input', 'ping'):
+                        inputs += 1
+                        if inputs > 160 or room.queue.qsize() >= 3900:
+                            continue
+                    else:
+                        commands += 1
+                        if commands > 160 or room.queue.qsize() >= 4000:
+                            await ws.send_json(dict(type='error', message='房间繁忙，请稍后重试'))
+                            continue
                     if payload['type']=='ping':
                         if type(payload.get('nonce')) is int:
                             await ws.send_json(dict(type='pong', nonce=payload['nonce']))
                         continue
-                    if room.queue.qsize() < 3900:
-                        room.queue.put_nowait((uid, payload, now))
+                    room.queue.put_nowait((uid, payload, now))
                 except (TypeError, ValueError, RecursionError, queue.Full):
+                    commands += 1
                     await ws.send_json({"type":"error", "message":"请求无效"})
         except (ConnectionError, RuntimeError):
             pass

@@ -106,7 +106,7 @@
   <button type="button" id="sensorsBtn" class="tool" title="传感器"><svg><use href="#sensor"/></svg><span>传感器</span></button>
   <button type="button" id="programBtn" class="tool" title="控制程序"><svg><use href="#program"/></svg><span>控制程序</span></button>
   <button id="pauseBtn" title="暂停或继续 (P)"><svg><use href="#pause"/></svg><span>暂停</span></button>
-  <button id="resetBtn" title="重置场地"><svg><use href="#refresh"/></svg><span>重置</span></button>
+  <button type="button" id="resetBtn" title="重置本局" disabled><svg><use href="#refresh"/></svg><span>重置</span></button>
   <button id="record" title="开始或结束录制 (R)"><svg><use href="#rec"/></svg><span>录制</span></button>
   <button id="replay" title="观看最近一次录制"><svg><use href="#film"/></svg><span>回放</span></button>
   <div class="divider"></div>
@@ -159,7 +159,7 @@
   <dl>
    <dt class="import-only">导入车辆</dt><dd class="import-only">K 打开本席车辆，选择运动定义或 C/C++ 组合包。组合包可以先离线自检，再应用到本席。</dd>
    <dt class="sentry-only" hidden>哨兵</dt><dd class="sentry-only" hidden>M 查看四轮实测数据。左前、右后为舵轮，右前、左后为全向轮。上部结构固定。</dd>
-   <dt class="nav-only" hidden>地面导航</dt><dd class="nav-only" hidden>UL 3V3 红方 01 驾驶员按 C 选择 Odin1 导航模式。手动驾驶或空格制动会退出导航。</dd>
+   <dt class="nav-only" hidden>地面导航</dt><dd class="nav-only" hidden>UL 3V3 红方 01 驾驶员按 C 选择 Odin1 导航模式。哨兵房主换车或观战后仍可按 C 管理红方 01。驾驶红方 01 时按移动键或空格即可接管。</dd>
    <dt>操作手</dt><dd>O 进入或离开固定车载视角，Esc 返回。U 叠加队内状态，F 切换全屏。</dd>
    <dt>驾驶</dt><dd>W / S 前进后退　A / D 左右平移</dd>
    <dt>转向</dt><dd>Q / E 车体向左或向右旋转</dd>
@@ -170,7 +170,7 @@
    <dt>切换</dt><dd>C 选择驾驶席或观战，F 切换全屏</dd>
    <dt>传感器</dt><dd>查看场地点云、惯性读数或相机标定预览。控区页可查看进度、核对录像。</dd>
    <dt class="import-only">控制程序</dt><dd class="import-only">选择本席车辆，导入底盘 JSON、组合包或本地 .wasm。切换席位或窗口失焦后恢复标准驾驶。</dd>
-   <dt>主控</dt><dd>P 暂停或继续，R 开始或结束录制</dd>
+   <dt>主控</dt><dd>房主可在任意席位或观战时重置本局。多窗口时请在标有「房主」的窗口操作。P 暂停或继续，R 开始或结束录制。</dd>
   </dl>
   <p>车载视角默认显示队内状态图层。在任一视角按 U 可切换。点击场地名称可查看或切换样车配置。</p>
   <p>在场地菜单选择正赛计时或自由训练。UL 3V3 设红方高地、中央和蓝方高地三个控制区。小地图箭头表示车头方向。首个连接的客户端获得主控权。</p>

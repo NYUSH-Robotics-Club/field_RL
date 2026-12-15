@@ -33,6 +33,7 @@ class Room:
         self.folder = Path(folder)
         self.folder.mkdir(exist_ok=True, parents=True)
         self.world = None
+        self.initial_field = first
         self.pending = first
         self.profile = profile
         self.pending_profile = profile
@@ -42,9 +43,7 @@ class Room:
         self.serial = 0
         self.loading = first
         self.members = {}
-        if engagement_policy is None:
-            from .sentry_engage import VisionEngagementPolicy
-            engagement_policy = VisionEngagementPolicy()
+        self.default_policy = engagement_policy is None
         self.navigation = NavigationSlot(engagement_policy)
         self.controls = {}
         self.step_deltas = {}
@@ -59,6 +58,7 @@ class Room:
         self.timestamps = []
         self.hz = 0
         self.seq = 0
+        self.round_id = 0
         self.queue = queue.Queue(4096)
         self.errors = queue.SimpleQueue()
         self.notices = queue.SimpleQueue()
@@ -75,6 +75,13 @@ class Room:
             key = json.dumps(self.world.vehicles,sort_keys=True,ensure_ascii=True)
             extra += '-' + sha256(key.encode()).hexdigest()[:16]
         return self.folder / (self.world.field + '-' + self.profile + extra + '-latest.json')
+
+    def bind_navigation(self):
+        # The default policy also caches time-dependent state across ticks.
+        if self.default_policy:
+            from .sentry_engage import VisionEngagementPolicy
+            self.navigation.engagement_policy = VisionEngagementPolicy()
+        self.navigation.bind(self.world)
 
     def load(self):
         self.navigation.cancel()
@@ -101,7 +108,7 @@ class Room:
             self.vision_seats.clear()
             self.members = dict.fromkeys(self.members, -1)
             self.world = world
-            self.navigation.bind(world)
+            self.bind_navigation()
             self.vehicle_rev.clear()
             self.profile = self.pending_profile
             self.cursor = None
@@ -137,16 +144,26 @@ class Room:
         if not self.recording:
             return
         self.recording = False
-        if self.frames[-1]['t'] != self.world.frame()['t']:
-            self.frames.append(self.world.frame())
+        # Never append a failed solve to an otherwise usable recording.
+        if not self.fault and self.frames[-1]['t'] != round(self.world.tick * PERIOD, 3):
+            try:
+                self.frames.append(self.world.frame())
+            except Exception:
+                LOG.exception("Omitting damaged final frame")
+                self.errors.put((None, '本局最后一帧异常，已跳过'))
         if len(self.frames) > 1:
-            self.archive = dict(field=self.world.field, profile=self.profile, version=VERSION, frames=self.frames,
-                                vehicles=self.world.vehicles.copy(),relief=self.world.relief,
-                                free=self.free, duration=self.world.duration,practiceBall=bool(self.world.ball))
+            archive = dict(field=self.world.field, profile=self.profile, version=VERSION, frames=self.frames,
+                           vehicles=self.world.vehicles.copy(), relief=self.world.relief,
+                           free=self.free, duration=self.world.duration, practiceBall=bool(self.world.ball))
             try:
                 tmp = self.file().with_suffix('.tmp')
-                tmp.write_text(json.dumps(self.archive, separators=(',',':'), allow_nan=False), encoding='utf-8')
+                encoded = json.dumps(archive, separators=(',',':'), allow_nan=False)
+                self.archive = archive
+                tmp.write_text(encoded, encoding='utf-8')
                 tmp.replace(self.file())
+            except (ValueError, TypeError):
+                LOG.exception("Invalid recording, retaining previous replay")
+                self.errors.put((None, '录像数据异常，已保留上一份录像'))
             except OSError:
                 LOG.exception("Could not save replay")
                 self.errors.put((None, '录像暂时只保存在内存中'))
@@ -171,6 +188,19 @@ class Room:
         self.step_deltas.clear()
         self.vision_seats.clear()
 
+    def rebuild_world(self, free, ball):
+        candidate = self.factory(self.world.field, profile=self.profile, free=free,
+                                 relief=self.world.relief, ball=ball)
+        for seat, definition in self.world.vehicles.items():
+            candidate.set_vehicle(int(seat), parse_vehicle(definition))
+        if candidate.vehicles:
+            candidate.reset()
+        if free:
+            candidate.target_mode = self.world.target_mode
+            if candidate.referee:
+                candidate.set_heat_mode(self.world.referee.heat_mode)
+        return candidate
+
     def command(self, uid, msg, when):
         op = msg.get("type")
         if op == "_join":
@@ -189,7 +219,11 @@ class Room:
                 self.finish_record()
                 self.replay(False)
             return
-        if uid not in self.members or not self.world:
+        if uid not in self.members:
+            return
+        if not self.world:
+            if op == 'reset' and self.fault and uid == next(iter(self.members)):
+                self.pending = self.initial_field
             return
         if op == 'navigation':
             return self.navigation.command(self, uid, msg, when)
@@ -217,8 +251,8 @@ class Room:
                 raise ValueError('该驾驶席已有人')
             if self.members[uid] >= 0 and self.members[uid] != i:
                 self.vision_seats.discard(self.members[uid])
-            self.navigation.cancel(uid)
             self.members[uid] = i
+            self.navigation.check(self, when)
             self.controls.pop(uid, None)
             self.step_deltas.pop(uid, None)
             return
@@ -259,7 +293,8 @@ class Room:
                                             msg.get('feed') is True, msg.get('fire') is True,
                                             scalar(msg.get('yaw',0)), scalar(msg.get('pitch',0)),
                                             posture), frame)
-                self.navigation.input(uid, when, self.controls[uid][1])
+                if self.members[uid] == NAV_SEAT:
+                    self.navigation.input(uid, when, self.controls[uid][1])
                 if ys or ps:
                     py, pp = self.step_deltas.get(uid, (0., 0.))
                     self.step_deltas[uid] = (max(-0.5, min(0.5, py + ys)), max(-0.5, min(0.5, pp + ps)))
@@ -292,10 +327,7 @@ class Room:
             if rebuild:
                 # Build first. A failed rebuild leaves the current room intact.
                 try:
-                    candidate = self.factory(self.world.field, profile=self.profile, free=free,
-                                             relief=self.world.relief,ball=ball)
-                    for seat,definition in self.world.vehicles.items():
-                        candidate.set_vehicle(int(seat),parse_vehicle(definition))
+                    candidate = self.rebuild_world(free, ball)
                 except Exception as exc:
                     LOG.exception('Could not rebuild practice field')
                     raise ValueError('自由训练道具加载失败，当前场地未改变') from exc
@@ -306,9 +338,14 @@ class Room:
             self.free = self.world.free = free
             if op != 'reset':
                 self.restore_archive()
-            if not rebuild or self.world.vehicles:
-                self.world.reset()
-            self.navigation.bind(self.world)
+            if not rebuild:
+                try:
+                    self.world.reset()
+                except Exception:
+                    LOG.exception('In-place reset failed, rebuilding world')
+                    self.world = self.rebuild_world(free, ball)
+            self.bind_navigation()
+            self.round_id += 1
             self.paused = False
             self.fault = None
             self.controls.clear()
@@ -324,6 +361,8 @@ class Room:
             self.pending_profile = msg['profile']
             self.pending = self.world.field
         elif op == 'pause':
+            if self.fault:
+                raise ValueError('请重置本局以恢复运行')
             if self.cursor is not None and not value and self.cursor >= self.timestamps[-1]:
                 self.cursor = 0.
             self.paused = value
@@ -338,18 +377,18 @@ class Room:
         else:
             raise ValueError("请求当前不可用")
         if self.pending or op == 'pause':
-            self.navigation.cancel()
+            self.navigation.check(self, when)
 
     def advance(self, now, steps):
         self.navigation.check(self, now)
-        if self.paused or not self.members or not self.world:
+        if self.paused or self.fault or self.pending or self.loading or not self.members or not self.world:
             return
         if self.cursor is not None:
             self.cursor = min(self.timestamps[-1], self.cursor + steps*PERIOD)
             if self.cursor >= self.timestamps[-1]:
                 self.paused = True
             return
-        if not any(s >= 0 for s in self.members.values()):
+        if not self.navigation.driver and not any(s >= 0 for s in self.members.values()):
             return
         # None is an unoccupied seat. An occupied seat with expired input brakes.
         moves = [None if self.free else STOP] * len(self.world.carts)
@@ -390,6 +429,14 @@ class Room:
 
     def publish(self):
         self.seq += 1
+        if self.fault:
+            # Invalid physics/telemetry (including NaN) cannot be serialized.
+            # Keep the last good snapshot and the reset channel available.
+            payload = json.loads(self.packet)
+            payload.update(seq=self.seq, error=self.fault, paused=True, loading=self.loading, hz=0)
+            payload.pop('navigation', None)
+            self.packet = json.dumps(payload, ensure_ascii=False, separators=(',',':'))
+            return
         frame = dict(cars=[],t=0,zones=[],scores=[None,None],ended=False,targetMode='static')
         legacy = False
         limit = self.world.duration if self.world else duration(self.loading)
@@ -411,7 +458,7 @@ class Room:
                        vehicleRev=self.vehicle_rev, vehicles=self.world.vehicles if self.world else {},
                        relief=self.world.relief if self.world else False, field=self.world.field if self.world else self.loading,
                        ready=self.world is not None, loading=self.loading, error=self.fault, profile=self.profile,
-                       seq=self.seq, duration=limit, free=self.free, legacy=legacy, paused=self.paused, hz=self.hz,
+                       seq=self.seq, roundId=self.round_id, duration=limit, free=self.free, legacy=legacy, paused=self.paused, hz=self.hz,
                        mode='replay' if self.cursor is not None else ('record' if self.recording else 'drive'),
                        replayTime=round(self.cursor or 0.,3), hasReplay=self.archive is not None,
                        replayDuration=self.timestamps[-1] if self.cursor is not None else 0.,
@@ -426,15 +473,30 @@ class Room:
                 payload['navigation'] = self.navigation.status(own)
         self.packet = json.dumps(payload, ensure_ascii=False, separators=(',',':'), allow_nan=False)
 
+    def fail(self, message):
+        LOG.exception("Room suspended")
+        self.navigation.cancel()
+        self.controls.clear()
+        self.step_deltas.clear()
+        self.fault = message
+        self.paused = True
+        self.loading = None
+        self.errors.put((None, message))
+        self.publish()
+
     def run(self):
         last = freq = broadcast = time.monotonic()
         ticks = 0
         try:
             while not self.stop.is_set():
                 if self.pending:
-                    self.load()
+                    try:
+                        self.load()
+                    except Exception:
+                        self.fail("场地初始化失败，请重置本局")
                     last = freq = broadcast = time.monotonic()
                     ticks = 0
+                previous_round = self.round_id
                 for _ in range(128):
                     try:
                         uid, msg, when = self.queue.get_nowait()
@@ -443,19 +505,29 @@ class Room:
                     try:
                         self.command(uid, msg, when)
                     except (ValueError, OverflowError, TypeError) as e:
-                        self.errors.put((uid,str(e)))
+                        if msg.get('type') == 'reset' and uid == next(iter(self.members), None):
+                            self.fail("本局重置失败，请重试或检查服务器日志")
+                        else:
+                            self.errors.put((uid,str(e)))
+                    except Exception:
+                        self.fail("房间操作异常，请重置本局")
                 now = time.monotonic()
+                if self.round_id != previous_round:
+                    # Publish the settled spawn frame before charging any time
+                    # to the new round, including time spent resetting physics.
+                    last = freq = now
+                    ticks = self.hz = 0
+                    broadcast = now - 2 * FRAME_PERIOD
                 before = self.world.tick if self.world else 0
                 steps = min(12, int((now-last)/PERIOD))
                 if steps:
                     last = max(last+steps*PERIOD, now-.035)
                     try:
-                        self.advance(now, steps)
-                    except RuntimeError as e:
-                        self.navigation.cancel()
-                        self.fault = str(e)
-                        self.paused = True
-                        self.errors.put((None, self.fault))
+                        if not self.fault:
+                            self.advance(now, steps)
+                    except Exception as exc:
+                        self.fail(str(exc) if isinstance(exc, RuntimeError) and str(exc)
+                                  else "仿真运行异常，请重置本局")
                     if self.world:
                         ticks += self.world.tick - before
                 if now-freq >= 1:
@@ -463,7 +535,10 @@ class Room:
                     freq, ticks = now, 0
                 interval = FRAME_PERIOD if self.members else 1/30
                 if now-broadcast >= interval:
-                    self.publish()
+                    try:
+                        self.publish()
+                    except Exception:
+                        self.fail("仿真状态异常，请重置本局")
                     # Stay on the wall clock without spamming late frames.
                     broadcast = max(now-interval/2, broadcast+interval)
                 # Count the work just done against this tick. With six cars

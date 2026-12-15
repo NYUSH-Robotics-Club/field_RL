@@ -1,6 +1,8 @@
 # UL3 哨兵自主决策 · 第三阶段
 
-在 UL 3V3 选择哨兵和红方 01，按 **C** 打开驾驶席菜单，选择「自主决策 (BT)」并启用。按 **M** 查看轮端与裁判遥测，按 **O** 进入操作手视角。手动驾驶、空格制动、离席和 250 ms 输入超时都会撤销导航。比赛和自由训练均可用，仅在 MuJoCo 教学仿真内运行。
+在 UL 3V3 选择哨兵和红方 01，按 **C** 打开驾驶席菜单，选择「自主决策 (BT)」并启用。按 **M** 查看轮端与裁判遥测，按 **O** 进入操作手视角。比赛和自由训练均可用，仅在 MuJoCo 教学仿真内运行。
+
+房主启用后可按 **C** 选择蓝方 01，手动开车进场，也可选择观战。红方 01 会继续自主运行。再次按 **C** 即可切换或关闭红方 01 的导航。任何人坐回红方 01 后，按移动键或空格即可接管，松开按键后可在同一局重新启用。房主点击「重置」并确认后，所有车辆回到出发位，保留席位，导航关闭。详见[权限和会话](odin1-sentry-nav.md#权限和会话)。
 
 ![红方 01 启用自主决策，驾驶席菜单显示 Odin1 回波与估计位姿，左侧显示四轮遥测](screenshots/sentry/ul3-sentry-autonomous.png)
 
@@ -70,7 +72,7 @@ ReactiveFallback sentry
 
 ## 默认插件和遥测
 
-启用消息为 `{"type":"navigation","seat":0,"enabled":true,"mode":"autonomous"}`。沿用导航续期和手动接管协议。现场 `navigation` 同步本车 `in_supply_zone` 与 `healing`。自主模式保持 `mode` 不变，用 `bt_goal` 表示当前路线，`goal` 表示实际坐标。`bt_state` 为节点返回值，`bt_branch`、`bt_node` 分别显示根分支和叶节点，`state` 仍报告规划、行驶、驻留或阻塞。另有 `spin_evade` 与 `engagement_active`。
+启用消息为 `{"type":"navigation","seat":0,"enabled":true,"mode":"autonomous"}`。房主启用时由连接保持，其他成员启用时由红方 01 驾驶界面续期。现场 `navigation` 同步本车 `in_supply_zone` 与 `healing`。自主模式保持 `mode` 不变，用 `bt_goal` 表示当前路线，`goal` 表示实际坐标。`bt_state` 为节点返回值，`bt_branch`、`bt_node` 分别显示根分支和叶节点，`state` 仍报告规划、行驶、驻留或阻塞。另有 `spin_evade` 与 `engagement_active`。
 
 [Room](../arena/session.py) 在省略 `engagement_policy` 或传入 `None` 时创建 [VisionEngagementPolicy](../arena/sentry_engage.py)，经 `NavigationSlot` 交给 `SentryDriver`。需要关闭插件时显式传入 `NullEngagementPolicy()`。直接构造 `SentryDriver` 且未注入策略时仍使用空策略。
 

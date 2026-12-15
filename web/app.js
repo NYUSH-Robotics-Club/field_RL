@@ -26,8 +26,14 @@ const coarse=matchMedia('(pointer: coarse)');
 const label=car=>(car.team?'蓝':'红')+'方 '+String(1+car.i%(state.cars.length/2)).padStart(2,'0');
 const online=()=>socket?.readyState===WebSocket.OPEN&&id!=null;
 const watching=()=>state?.mode==='replay';
-const active=()=>online()&&state?.ready&&loaded&&!state.loading&&!state.paused&&!watching()&&mine!==-1&&waitingSeat===-1&&!document.hidden;
-const send=(type,props={})=>{if(!online()||socket.bufferedAmount>=32768)return false;socket.send(JSON.stringify({type,...props}));return true};
+const active=()=>online()&&state?.ready&&loaded&&!state.loading&&!state.paused&&!state.error&&!state.ended&&!watching()&&mine!==-1&&waitingSeat===-1&&!document.hidden;
+function send(type,props={}){
+  if(!online())return false;
+  // Shed periodic input under backpressure, but keep deliberate commands.
+  if(socket.bufferedAmount>=32768&&(type==='input'||type==='ping'))return false;
+  socket.send(JSON.stringify({type,...props}));
+  return true;
+}
 const set=(key,text)=>{if($(key).textContent!==String(text))$(key).textContent=text};
 const blocked=()=>!!document.querySelector('dialog[open],.menu:not([hidden])');
 function banner(title,detail=''){
@@ -75,7 +81,10 @@ function press(code,down){
 }
 const navigation=mountNavigation(send,()=>menus());
 startControlLoop(control);
-function loseFocus(){navigation.stop();release()}
+function loseFocus(){
+  if(mine===0&&!state?.navigation?.hosted&&!(admin&&state?.profile==='sentry'))navigation.stop();
+  release();
+}
 window.addEventListener('blur',loseFocus);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)loseFocus()});
 window.addEventListener('pagehide',()=>{release();if(socket){socket.onclose=null;socket.close()}});
@@ -95,7 +104,11 @@ $('seatBtn').onclick=()=>menus('seats');
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.menu,#field,#seatBtn'))menus()});
 function confirmAction(title,description,fn){
   menus();release();set('confirmTitle',title);set('confirmText',description);
-  $('apply').onclick=()=>{$('confirm').close();fn()};$('confirm').showModal();
+  $('apply').onclick=()=>{
+    if(fn()===false){set('confirmText','请求未发送，请检查连接后重试。');return}
+    $('confirm').close();
+  };
+  $('confirm').showModal();
 }
 all('[data-close]').forEach(el=>el.onclick=()=>el.closest('dialog').close());
 for(const el of all('[data-field]'))el.onclick=()=>{
@@ -108,21 +121,22 @@ for(const el of all('[data-profile]'))el.onclick=()=>{
 };
 function requestSeat(i){
   if(i===mine)return;
-  waitingSeat=i;send('seat',{i});
+  if(send('seat',{i}))waitingSeat=i;
 }
 function leave(i){
   release();autoseat=false;focus=i;waitingSeat=-1;send('seat',{i:-1});menus();arena.resetEye();
 }
 $('spectate').onclick=()=>leave(focus);
 function seats(s){
-  const signature=s.cars.map(c=>c.i+'-'+c.driver).join(',')+':'+mine+':'+s.mode+':'+focus+':'+s.field;
+  const signature=s.cars.map(c=>c.i+'-'+c.driver).join(',')+':'+mine+':'+s.mode+':'+focus+':'+s.field+':'+!!s.navigation?.enabled;
   if(signature===roster)return;roster=signature;
   $('cars').replaceChildren();
   for(const c of s.cars){
     const row=document.createElement('div');row.className='row'+(focus===c.i?' active':'');row.style.setProperty('--team',teams[c.team]);
     const btn=document.createElement('button');btn.textContent=label(c);
     const status=document.createElement('small');
-    status.textContent=watching()?'回放':c.i===mine?'驾驶中':c.driver?'已占用':'空闲';
+    const nav=s.navigation?.enabled&&c.i===s.navigation.seat;
+    status.textContent=watching()?'回放':nav?(c.driver?'导航中':'导航中 · 可接管'):c.i===mine?'驾驶中':c.driver?'已占用':'空闲';
     btn.append(status);btn.disabled=!!c.driver&&mine!==c.i&&!watching();
     btn.onclick=()=>{
       release();menus();arena.resetEye();focus=c.i;
@@ -189,7 +203,7 @@ for(const button of all('[data-heat-mode]'))button.onclick=()=>{
   if(button.dataset.heatMode!==state?.heatMode)send('heatMode',{value:button.dataset.heatMode});
 };
 $('revive').onclick=()=>{send('revive');menus()};
-$('resetBtn').onclick=()=>confirmAction('重置本局？','车辆将回到出发位，控区状态和计时将重置。',()=>send('reset'));
+$('resetBtn').onclick=()=>confirmAction('重置本局？','保留驾驶席，关闭导航。车辆将回到出发位，控区状态和计时将重置。',()=>send('reset'));
 $('pauseBtn').onclick=$('resume').onclick=()=>{release();send('pause',{value:!state.paused})};
 $('record').onclick=()=>send('record',{value:state.mode!=='record'});
 $('replay').onclick=$('exit').onclick=()=>{release();send('replay',{value:!watching()})};
@@ -201,7 +215,7 @@ $('fullscreen').onclick=async()=>{
   catch{toast('浏览器暂不支持全屏')}
 };
 window.addEventListener('keydown',e=>{
-  if(e.code==='Space'&&state?.navigation?.enabled&&mine===state.navigation.seat&&blocked()){
+  if(e.code==='Space'&&state?.navigation?.enabled&&mine===state.navigation.seat&&document.querySelector('.menu:not([hidden])')){
     e.preventDefault();navigation.stop();return;
   }
   if(e.code==='Escape'){if(operating)cockpit(false);menus();return}
@@ -299,7 +313,7 @@ function icon(id,href,text){
 }
 function hud(s){
   const car=s.cars[focus]||s.cars[0], replay=watching(),rec=s.mode==='record',end=s.ended;
-  const navLabel=navigation.update(s,mine);
+  const navLabel=navigation.update(s,mine,admin);
   $('navHint').hidden=s.profile!=='sentry'||$('navigation').hidden;
   if(operating){
     opHud.update(s,car,{mine,admin,held,online:online(),fps:rateFPS,latency,navLabel,
@@ -323,8 +337,8 @@ function hud(s){
   set('speed',car.v.toFixed(2));set('yaw',car.w.toFixed(2));
   const power=Math.round(car.power*100);set('pct',power+'%');$('power').style.width=power+'%';
   set('carMode',navLabel||(replay?'录像':mine<0?'观战':s.paused?'待命':held.has('Space')?'制动':held.has('ShiftLeft')||held.has('ShiftRight')?'加速':'驾驶中'));
-  $('stop').hidden=!s.paused;set('stop',replay&&s.replayTime>=s.replayDuration?'回放结束':end&&!replay?result(s)+' · 等待房主重置':'已暂停');
-  $('pauseBtn').disabled=!admin||end&&!replay;$('resetBtn').disabled=!admin;
+  $('stop').hidden=!s.paused&&!s.error;set('stop',s.error||(replay&&s.replayTime>=s.replayDuration?'回放结束':end&&!replay?result(s)+' · 等待房主重置':'已暂停'));
+  $('pauseBtn').disabled=!admin||!!s.error||end&&!replay;
   $('record').disabled=!admin||replay||end;$('replay').disabled=!admin||(!s.hasReplay&&!replay)||rec;
   $('record').classList.toggle('active',rec);icon('record','rec',rec?'停止录制':'录制');
   icon('replay','film',replay?'返回现场':'回放');
@@ -380,7 +394,7 @@ function updateMenus(s){
     b.classList.toggle('active',current);
   }
   set('fieldNote',admin?'切换场地或车型将重置本局进度和驾驶席。':'只有房主可以切换场地和车型。');
-  for(const b of ['seatBtn','resume','pauseBtn','resetBtn','record','replay']){
+  for(const b of ['seatBtn','resume','pauseBtn','record','replay']){
     if(!s.ready||s.loading||!loaded)$(b).disabled=true;
   }
 }
@@ -388,6 +402,13 @@ let menuState;
 async function accept(s){
   const old=state,changed=!state?.ready||state.field!==s.field||state.profile!==s.profile||state.relief!==s.relief;
   state=s;
+  // Recovery depends on the room connection, even if the renderer failed.
+  $('resetBtn').disabled=!online()||!admin||!!s.loading||!(s.ready||s.error);
+  $('resetBtn').title=admin?'重置本局':'仅房主可重置，请在首个连接的窗口操作';
+  if(old&&old.roundId!==s.roundId){
+    release();
+    toast('本局已重置');
+  }
   const signature=[admin,loaded,s.ready,s.loading,s.field,s.profile,s.profiles,s.free,!!s.ball,!!s.navigation,
     s.targetMode,s.heatMode??'standard',s.relief,arena.sourceMesh,watching()].join('|');
   if(signature!==menuState){
@@ -457,6 +478,7 @@ function connect(){
     else if(msg.type==='error'){waitingSeat=-1;if(!lab.error(msg.message)){release();toast(msg.message)}}
   };
   socket.onclose=e=>{
+    $('confirm').close();
     if(operating)cockpit(false);latency=activePing=null;
     lab.error('连接断开，重新连接后请检查配置。');
     newest=null;id=null;admin=false;state=null;loaded=false;mine=-1;waitingSeat=-1;release();menus();lock();$('conn').classList.remove('online');

@@ -32,11 +32,11 @@ export function mountNavigation(send,close){
     </div>
     <p id="navStatus" role="status"></p>
     <p id="navEstimate"></p>
-    <p>空格制动，手动驾驶或离席即退出导航。</p>`;
+    <p id="navHelp"></p>`;
   document.getElementById('seats').append(panel);
   const status=panel.querySelector('#navStatus'),estimate=panel.querySelector('#navEstimate');
   const mode=panel.querySelector('#navMode'),enable=panel.querySelector('#navEnable');
-  const off=panel.querySelector('#navOff');
+  const off=panel.querySelector('#navOff'),help=panel.querySelector('#navHelp');
   let seat=null,selected=null,sentry=false;
   function stop(){
     if(seat!==null)send('navigation',{seat,enabled:false});
@@ -49,7 +49,7 @@ export function mountNavigation(send,close){
     close();
   };
   off.onclick=()=>{if(!off.disabled){stop();close()}};
-  return {stop,update(s,mine){
+  return {stop,update(s,mine,admin=false){
     const nav=s.navigation;
     if(sentry!==(s.profile==='sentry')){
       sentry=s.profile==='sentry';
@@ -57,13 +57,18 @@ export function mountNavigation(send,close){
       mode.value=sentry?'patrol':'auto';
       selected=null;
     }
-    const supported=sentry?s.field==='ul3'&&mine===0:
+    const host=sentry&&admin;
+    const supported=sentry?s.field==='ul3'&&(mine===0||host):
       (!s.profile||s.profile==='sample')&&(!s.field||s.field==='ul3');
     panel.hidden=!supported||nav?.seat!==0||s.mode==='replay';
-    seat=!panel.hidden&&mine===nav.seat?mine:null;
-    mode.disabled=enable.disabled=seat===null||!!(s.paused||s.ended||s.loading);
+    seat=!panel.hidden&&(host||mine===nav.seat)?nav.seat:null;
+    mode.disabled=enable.disabled=seat===null||!!(s.paused||s.ended||s.loading||s.error);
     off.disabled=seat===null||!nav?.enabled;
     if(panel.hidden){selected=null;return ''}
+    const hint=host||nav.hosted?
+      '房主可换车或观战。红方 01 驾驶员按移动键或空格即可接管。':
+      '空格制动，手动驾驶或离席即退出导航。';
+    if(help.textContent!==hint)help.textContent=hint;
     const current=nav.mode==='hold'?'center':nav.mode;
     if(selected!==current){
       selected=current;
@@ -82,6 +87,6 @@ export function mountNavigation(send,close){
       `地图 ${nav.seen} 格 · 占用 ${nav.occupied} · 回波 ${nav.returns}\n`+
       (nav.inCenterZone?'估计已进入中央区':'估计在中央区外')+' · '+
       (nav.atCenter?'已到达中央点':'未在中央点'):'定位等待中';
-    return seat!==null&&nav.enabled?label:'';
+    return mine===nav.seat&&nav.enabled?label:'';
   }};
 }

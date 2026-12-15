@@ -146,7 +146,7 @@ class SentryNavigation(unittest.TestCase):
         room.advance(.4, 200)
         self.enable(room, 'patrol')
         room.advance(1., 1)
-        self.assertIsNone(room.navigation.driver)
+        self.assertIsNotNone(room.navigation.driver)  # Host lease survives idle input.
         self.assertFalse(available(World('ul1', profile='sentry')))
 
     def test_excluded_regions_from_mirrored_scans(self):

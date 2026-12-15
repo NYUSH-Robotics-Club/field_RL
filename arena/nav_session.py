@@ -1,4 +1,4 @@
-"""Single owner lease for the UL3 Red-01 chassis. No background controller thread."""
+"""One Red-01 observer per round and at most one driver on the room thread."""
 from .nav_adapter import NavigationSensors, available
 from .nav_packet import SEAT, STOP
 from .navigation import Navigator
@@ -120,20 +120,23 @@ class NavigationSlot:
             if self.driver:
                 self.driver.disable()
             self.owner = self.driver = None
+            self.last = 0.
 
     def command(self, room, uid, msg, when):
+        host = room.world.profile == 'sentry' and uid == next(iter(room.members), None)
+        occupant = next((u for u in room.members if room.members[u] == SEAT), None)
         if (type(msg.get('seat')) is not int or msg['seat'] != SEAT
-                or room.members.get(uid) != SEAT or not available(room.world)):
-            raise ValueError('仅 UL3 标准样车或哨兵红方 01 的当前驾驶员可操作地面导航')
+                or not (host or uid == occupant) or not available(room.world)):
+            raise ValueError('请驾驶 UL3 红方 01，或由哨兵房主操作导航')
         if type(msg.get('enabled')) is not bool:
             raise ValueError('请指定地面导航开关')
         if msg['enabled']:
             if (room.cursor is not None or room.paused or room.loading or room.pending
                     or room.world.ended or room.fault or room.stop.is_set()):
                 raise ValueError('请在正常运行的现场启用导航')
-            previous = room.controls.get(uid)
+            previous = room.controls.get(occupant)
             if previous and when - previous[0] < .25 and any(previous[1][:5]):
-                raise ValueError('请松开手动驾驶和制动键')
+                raise ValueError('请先松开红方 01 的驾驶和制动键')
             self.bind(room.world)
             if self.tracker is None:
                 raise ValueError('缺少开局传感器记录，请重置本局')
@@ -143,18 +146,22 @@ class NavigationSlot:
             else:
                 self.tracker.enable(msg.get('mode', 'auto'))
                 self.driver = self.tracker
-            self.owner, self.last = uid, when
+            # Host Sentry navigation belongs to the connection. A guest or
+            # standard sample driver still renews a seat-bound lease.
+            self.owner, self.last = uid, None if host else when
         else:
-            if self.owner != uid:
-                return
-            self.cancel(uid)
-        room.controls.pop(uid, None)
-        room.step_deltas.pop(uid, None)
+            if not self.driver:
+                return  # A late stop must not erase a manual takeover.
+            self.cancel()
+        room.controls.pop(occupant, None)
+        room.step_deltas.pop(occupant, None)
 
     def input(self, uid, when, controls):
-        if self.owner == uid:
-            # Only a fresh, neutral chassis input renews the lease.
-            if when - self.last >= .25 or any(controls[:5]):
+        """Only called for Red-01. Its human driver always has priority."""
+        if any(controls[:5]):
+            self.cancel()
+        elif self.owner == uid and self.last is not None:
+            if when - self.last >= .25:
                 self.cancel()
             else:
                 self.last = when
@@ -162,10 +169,13 @@ class NavigationSlot:
     def check(self, room, now):
         if room.world is not None:
             self.bind(room.world)
-        if self.driver and (room.members.get(self.owner) != SEAT or now - self.last >= .25
-                            or room.world is None or room.pending or room.loading
-                            or room.paused or room.cursor is not None or room.stop.is_set()
-                            or room.fault or room.world.ended or not available(room.world)):
+        if not self.driver:
+            return
+        expired = self.last is not None and (
+            room.members.get(self.owner) != SEAT or now - self.last >= .25 or room.paused)
+        if (expired or self.owner not in room.members or room.pending or room.loading
+                or room.cursor is not None or room.stop.is_set()
+                or room.fault or not available(room.world) or room.world.ended):
             self.cancel()
 
     def status(self, referee=None):
@@ -174,4 +184,6 @@ class NavigationSlot:
                   dict(seat=SEAT, enabled=False, mode=None, state='off'))
         if referee is not None:
             result.update(healing=referee['healing'], in_supply_zone=referee['in_supply_zone'])
+        if self.driver and self.last is None:
+            result.update(hosted=True)
         return result

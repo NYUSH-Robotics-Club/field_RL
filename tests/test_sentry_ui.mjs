@@ -334,7 +334,7 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   await page.keyboard.press('Escape');
   await click('#seatBtn');await click('#cars .row:nth-child(2) button:first-child');
   await waitText('seatLabel','红方 02');await click('#seatBtn');
-  assert.ok(await q('#navigation').isHidden());
+  assert.ok(await q('#navigation').isVisible());
   await page.keyboard.press('Escape');
   assert.ok(inputs.some(msg=>msg.f===1&&msg.frame==='chassis'));
   assert.ok(inputs.some(msg=>msg.brake&&msg.frame==='turret'));
@@ -353,5 +353,148 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   await click('#field');await click('[data-profile=sentry]');
   await waitText('confirmTitle','哨兵');await click('#apply');await ready('哨兵');
   assert.equal(requests.length,2);
+  assert.deepEqual(errors,[]);
+});
+
+test('host operates Red 01 from Blue or spectator without changing the manual HUD',t=>{
+  const elements={};
+  const panel={querySelector:id=>elements[id]??={}};
+  globalThis.document={createElement:()=>panel,getElementById:()=>({append(){}})};
+  t.after(()=>{delete globalThis.document});
+  const messages=[];
+  const menu=mountNavigation((type,msg)=>messages.push({type,...msg}),()=>{});
+  const navigation={seat:0,enabled:true,mode:'autonomous',hosted:true,bt_branch:'center',state:'driving'};
+  const state={field:'ul3',profile:'sentry',navigation};
+  for(const seat of [3,-1]){
+    assert.equal(menu.update(state,seat,true),'');
+    assert.ok(!panel.hidden&&!elements['#navEnable'].disabled);
+    assert.match(elements['#navStatus'].textContent,/自主 · 争夺中心/);
+    elements['#navMode'].value='patrol';
+    elements['#navEnable'].onclick();
+    assert.deepEqual(messages.pop(),{type:'navigation',seat:0,enabled:true,mode:'patrol'});
+    elements['#navOff'].onclick();
+    assert.deepEqual(messages.pop(),{type:'navigation',seat:0,enabled:false});
+    menu.update(state,seat,false);
+    assert.ok(panel.hidden);
+    menu.stop();
+    assert.deepEqual(messages,[]);
+  }
+});
+
+test('Sentry host drives Blue, retakes Red, resets and hands off to the next tab',
+  {skip:!process.env.SENTRY_URL},async t=>{
+  const url=new URL(process.env.SENTRY_URL);
+  assert.equal(url.hostname,'127.0.0.1');
+  const {chromium}=createRequire(import.meta.url)('playwright');
+  const args=['--enable-webgl','--no-proxy-server'];
+  if(process.env.SENTRY_SOFTWARE)args.push('--enable-unsafe-swiftshader','--use-angle=swiftshader');
+  const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||undefined,args});
+  t.after(()=>browser.close());
+  const errors=[];
+  async function tab(){
+    const page=await browser.newPage({viewport:{width:1200,height:760}});
+    page.setDefaultTimeout(20000);
+    page.on('pageerror',e=>errors.push(e.message));
+    page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+    page.on('websocket',socket=>socket.on('framereceived',({payload})=>{
+      const msg=JSON.parse(payload);
+      if(msg.type==='error'||msg.error)errors.push(msg.message||msg.error);
+    }));
+    return page;
+  }
+  const page=await tab();
+  const info=await (await page.request.get(new URL('/api/status',url).href)).json();
+  assert.deepEqual([info.field,info.profile,info.clients,info.mode],['ul3','sentry',0,'drive']);
+  let state;
+  const firstFrames=new Map();
+  page.on('websocket',socket=>socket.on('framereceived',({payload})=>{
+    const msg=JSON.parse(payload);
+    if(msg.type==='state'&&msg.ready){
+      state=msg;
+      if(!firstFrames.has(msg.roundId))firstFrames.set(msg.roundId,msg);
+    }
+  }));
+  const click=s=>page.locator(s).click();
+  const wait=(id,text)=>page.waitForFunction(([id,text])=>
+    document.getElementById(id).textContent.includes(text),[id,text]);
+  async function seat(n,label){
+    await click('#seatBtn');
+    await click(n<0?'#spectate':'#cars .row:nth-child('+(n+1)+') button:first-child');
+    await wait('seatLabel',label);
+  }
+  async function enable(mode='autonomous'){
+    await click('#seatBtn');
+    await page.locator('#navMode').selectOption(mode);
+    await click('#navEnable');
+    await wait('navStatus',mode==='autonomous'?'自主 ·':'循环巡航');
+    assert.equal(state.navigation.mode,mode);
+  }
+  async function reset(){
+    const round=state.roundId;
+    await click('#resetBtn');
+    await wait('confirmTitle','重置本局');
+    await click('#apply');
+    await page.locator('#confirm').waitFor({state:'hidden'});
+    await wait('navStatus','已关闭');
+    await page.waitForFunction(()=>document.getElementById('stop').hidden);
+    const first=firstFrames.get(round+1);
+    assert.ok(first,'room acknowledged the new round');
+    assert.ok(first.t<.2);
+    assert.equal(first.navigation.enabled,false);
+    assert.equal(first.paused,false);
+    assert.equal(first.ended,false);
+  }
+  await page.goto(url.href);
+  await wait('seatLabel','红方 01');
+  await enable();
+  const before=state.navigation.scans;
+  await seat(3,'蓝方 01');
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+  await page.keyboard.down('w');
+  await page.waitForFunction(()=>Number(document.getElementById('speed').textContent)>.3);
+  await page.keyboard.up('w');
+  assert.equal(state.navigation.mode,'autonomous');
+  assert.ok(state.navigation.scans>before);
+  assert.equal(await page.locator('#carMode').innerText(),'驾驶中');
+  await enable('patrol');
+  await enable();
+  await seat(0,'红方 01');
+  await page.keyboard.down('w');
+  await wait('navStatus','已关闭');
+  await page.waitForFunction(()=>Number(document.getElementById('speed').textContent)>.2);
+  await page.keyboard.up('w');
+  await enable();
+  await seat(3,'蓝方 01');
+  await reset();
+  assert.ok(state.cars[3].driver);
+  await enable();
+  await click('#pauseBtn');
+  await wait('stop','已暂停');
+  await reset();
+  await click('#field');await click('[data-timing=free]');await click('#apply');
+  await wait('phase','自由训练');
+  await click('#field');await click('[data-target-mode=spin]');await page.keyboard.press('Escape');
+  await enable();
+  await seat(-1,'观战');
+  assert.equal(state.targetMode,'spin');
+  const start=state.t;
+  await page.waitForFunction(previous=>document.getElementById('clock').textContent!==previous,
+    await page.locator('#clock').innerText());
+  assert.ok(state.t>start&&state.navigation.enabled);
+  await click('#seatBtn');await click('#navOff');await wait('navStatus','已关闭');
+  await enable();
+  await reset();
+  assert.equal(state.t,0);
+  await enable();
+  const guest=await tab();
+  await guest.goto(url.href);
+  await guest.locator('#host').filter({hasText:'成员'}).waitFor();
+  assert.ok(await guest.locator('#resetBtn').isDisabled());
+  assert.equal(state.navigation.mode,'autonomous');
+  await page.close();
+  await guest.locator('#host').filter({hasText:'房主'}).waitFor();
+  await guest.locator('#resetBtn').click();
+  await guest.locator('#apply').click();
+  await guest.locator('#notice').filter({hasText:'本局已重置'}).waitFor();
   assert.deepEqual(errors,[]);
 });
