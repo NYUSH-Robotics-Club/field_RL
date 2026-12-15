@@ -35,7 +35,8 @@ class Feeds:
 
     async def profiles(self, request):
         from .lidar import profiles
-        return web.json_response(profiles(json.loads(self.room.packet)['profile']))
+        state = json.loads(self.room.packet)
+        return web.json_response(profiles((state.get('seatProfiles') or [state['profile']])[0]))
 
     async def scan(self, request):
         from .lidar import profiles
@@ -61,7 +62,7 @@ class Feeds:
                     raise web.HTTPBadRequest(text='驾驶席无效') from None
 
                 def sample():
-                    sensor = self.sampler(s['field'], name, native, s['profile'])
+                    sensor = self.sampler(s['field'], name, native, car.get('profile', s['profile']))
                     sample = sensor.scan_pose(i, s['t'], car['p'], car['q'], binary=native)
                     cloud, raster = sample if native else (sample, None)
                     cloud.update(schema='rm.depth.v1' if native else 'rm.cloud.v1',

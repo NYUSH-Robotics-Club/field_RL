@@ -202,8 +202,8 @@ export function mountOperator({onExit,arena}){
       <div class="op-vitals" data-ref="vitals" hidden>
         <div class="op-warning" data-ref="warning" hidden></div>
         <div class="op-gauge"><span>血量</span><i><span data-ref="hpBar"></span></i><b data-ref="hp"></b></div>
-        <div class="op-gauge"><span>热量</span><i><span data-ref="heatBar"></span></i><b data-ref="heat"></b></div>
-        <div class="op-count"><span>弹量 <b data-ref="ammo"></b></span><span data-ref="posture"></span></div>
+        <div class="op-gauge" data-ref="heatGauge"><span>热量</span><i><span data-ref="heatBar"></span></i><b data-ref="heat"></b></div>
+        <div class="op-count" data-ref="ammoRow"><span>弹量 <b data-ref="ammo"></b></span><span data-ref="posture"></span></div>
       </div>
       <div class="op-id"><strong data-ref="number">01</strong><div><b data-ref="seat"></b><span data-ref="model"></span></div></div>
       <div class="op-device"><span>CTRL</span><b data-ref="ctrl"></b></div>
@@ -285,8 +285,10 @@ export function mountOperator({onExit,arena}){
     set('degrees',Math.abs(degrees)===180?'180°':(degrees>0?'+':'')+degrees+'°');
   }
   function updateCrossHud(s,car,mine){
-    const r=car.referee,cross=s.profile==='cross'||(s.profile==='sentry'&&!!r);
-    hide('vitals',!cross||!r);hide('summary',!cross||!r);
+    const r=car.referee,profile=car.profile??s.profile;
+    const cross=profile==='cross'||(profile==='sentry'&&!!r);
+    hide('vitals',!r);hide('summary',!r);
+    hide('heatGauge',!cross);hide('ammoRow',!cross);
     hide('reticle',!cross);
     hide('compass',!cross);
     if(cross)updateCompass(car);
@@ -300,7 +302,7 @@ export function mountOperator({onExit,arena}){
       lastHitAt=latestT;
     }
     ref.reticle.classList.toggle('op-hit',performance.now()<hitFlashUntil);
-    hide('energy',!cross||!Number.isFinite(car.power_w??car.drive?.power_w));
+    hide('energy',!Number.isFinite(car.power_w??car.drive?.power_w));
     hide('simPower',!ref.energy.hidden);
     if(!ref.energy.hidden){
       const power=powerReadings(car);
@@ -363,8 +365,8 @@ export function mountOperator({onExit,arena}){
     set('number',pad(car.i%(s.cars.length/2)+1));
     set('seat',teamNames[car.team]+' · '+(replay?'回放':spectator?'观战':'操作手'));
     set('model',vehicleName(s,car.i));
-    hide('crossHelp',s.profile!=='cross');
-    hide('driveHelp',s.profile==='cross');
+    hide('crossHelp',(car.profile??s.profile)!=='cross');
+    hide('driveHelp',(car.profile??s.profile)==='cross');
     updateCrossHud(s,car,mine);
     set('ctrl',replay?'回放':spectator?'观战':navLabel?'Odin1 地面导航':controller||'标准驾驶');
     const brake=held?.has('Space'),fast=held?.has('ShiftLeft')||held?.has('ShiftRight');

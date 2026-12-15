@@ -1,9 +1,17 @@
 // Only the validated mechanical parameters cross the network. The controller
 // stays on this desktop, in the same worker as a separately imported .wasm.
 const $=id=>document.getElementById(id);
-export const profileNames={sample:'标准样车',heavy:'重载样车',cross:'过洞步兵',sentry:'哨兵'};
+export const profileNames={sample:'标准样车',heavy:'重载样车',cross:'过洞步兵',sentry:'哨兵',mixed:'混编战队'};
+export function seatProfile(s,seat){
+  return s?.cars?.[seat]?.profile??s?.seatProfiles?.[seat]??s?.profile;
+}
+export function seatChassis(s,seat){
+  const profile=seatProfile(s,seat);
+  if(profile!=='sentry'&&profile!=='cross')return null;
+  return s?.chassisByProfile?.[profile]??s?.chassis;
+}
 export function vehicleName(s,seat){
-  return s?.vehicles?.[seat]?.name||s?.chassis?.name||profileNames[s?.profile]||profileNames.sample;
+  return s?.vehicles?.[seat]?.name||seatChassis(s,seat)?.name||profileNames[seatProfile(s,seat)]||profileNames.sample;
 }
 
 // Keep the CAD order. Steering is displacement from each tire's own rest angle.
@@ -32,10 +40,11 @@ function sentryTelemetry(api){
     panel.append(combatLine);
   }
   function update(s){
-    root.hidden=s?.profile!=='sentry';
+    root.hidden=seatProfile(s,api.getFocus())!=='sentry';
     if(root.hidden&&!panel.hidden)expand(false);
     if(root.hidden||panel.hidden)return;
-    const car=s.cars[api.getFocus()],mass=s.chassis?.total_mass_kg??s.chassis?.mass_kg;
+    const car=s.cars[api.getFocus()],chassis=seatChassis(s,api.getFocus());
+    const mass=chassis?.total_mass_kg??chassis?.mass_kg;
     const text=Number.isFinite(mass)?'整车 '+mass.toFixed(2)+' kg':'';
     if($('sentryMass').textContent!==text)$('sentryMass').textContent=text;
     rows.forEach((cells,i)=>wheelReadings(car?.drive,i).forEach((value,j)=>{
@@ -146,7 +155,7 @@ export function mountVehicles(api,program,panel){
     setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   };
   function describe(value,programName){
-    const label=api.getState()?.profile==='heavy'?'重载样车':'标准样车';
+    const label=seatProfile(api.getState(),seat)==='heavy'?'重载样车':'标准样车';
     $('vehicleTitle').textContent=value?.name||(value?'自定义底盘':label);
     $('vehicleDetails').textContent=value?
       '车身 '+value.chassis_mass_kg+' kg　弹簧 '+value.spring_n_per_m+' N/m　阻尼 '+value.damping_ns_per_m+' N·s/m\n'+
@@ -186,12 +195,12 @@ export function mountVehicles(api,program,panel){
   }
   function open(){
     api.menus();api.release(true);const s=api.getState();seat=api.getSeat();
-    if(s?.profile==='sentry'&&!s.loading){telemetry.expand(true);return}
+    if(seatProfile(s,api.getFocus())==='sentry'&&!s.loading){telemetry.expand(true);return}
     if(!s||seat<0||s.mode!=='drive'||s.loading){
       api.toast('请先选车，结束录制并退出回放后再导入');return;
     }
-    if(s.profile==='cross'){
-      api.toast('已启用过洞步兵 · '+s.chassis.controller+' 行走控制。按 M 查看四轮数据，导入样车参数前请切换车型。');return;
+    if(seatProfile(s,seat)==='cross'){
+      api.toast('已启用过洞步兵 · '+seatChassis(s,seat)?.controller+' 行走控制。按 M 查看四轮数据，导入样车参数前请切换车型。');return;
     }
     run++;clearCheck();config=undefined;wasm=null;file.hidden=true;file.value='';
     select(null);lock(false);describe(s.vehicles?.[seat],'当前席位');
@@ -201,7 +210,9 @@ export function mountVehicles(api,program,panel){
   $('controlsEntry').onclick=open;
   $('controlsEntry').title='按 K 直接进入，保留当前控制程序';
   window.addEventListener('keydown',e=>{
-    if(e.code!=='KeyK'||e.repeat||e.altKey||e.ctrlKey||e.metaKey||
+    const importKey=e.code==='KeyM'&&['sample','heavy'].includes(seatProfile(api.getState(),api.getFocus()))
+      &&!document.querySelector('.menu:not([hidden])');
+    if((e.code!=='KeyK'&&!importKey)||e.repeat||e.altKey||e.ctrlKey||e.metaKey||
        e.target.closest?.('input,textarea,select')||document.querySelector('dialog[open],body.operating'))return;
     e.preventDefault();open();
   });
@@ -247,7 +258,7 @@ export function mountVehicles(api,program,panel){
   function tick(){
     const s=api.getState();
     telemetry.update(s);
-    if(s?.profile==='sentry'&&ui.open)ui.close();
+    if(ui.open&&(s?.loading||seat!==api.getSeat()||seatChassis(s,seat)))ui.close();
     if(!pending)return;
     if(!s||s.loading||api.getSeat()!==seat||performance.now()>pending.deadline){error('未收到当前席位的确认，请重新检查。');return}
     if((s.vehicleRev?.[seat]||0)===pending.old)return;

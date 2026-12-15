@@ -1,0 +1,149 @@
+// MIXED_URL must be a disposable, empty UL3 room. This test rebuilds its lineup.
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import test from 'node:test';
+import {seatChassis,seatProfile,vehicleName} from '../web/vehicles.js';
+
+const team=['sentry','cross','heavy'],preset=[...team,...team];
+
+test('focused and controlled seats do not inherit the primary chassis',()=>{
+  const chassisByProfile={sentry:{name:'哨兵'},cross:{name:'过洞步兵'}};
+  const s={profile:'mixed',chassis:chassisByProfile.sentry,chassisByProfile,seatProfiles:preset};
+  assert.equal(seatProfile(s,3),'sentry');
+  assert.equal(seatChassis(s,1),chassisByProfile.cross);
+  assert.equal(seatChassis(s,2),null);
+  assert.equal(vehicleName(s,5),'重载样车');
+  s.cars=[{profile:'sample'}];
+  assert.equal(vehicleName(s,0),'标准样车');
+  assert.equal(seatProfile({profile:'sample'},1),'sample');
+});
+
+test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
+  {skip:!process.env.MIXED_URL},async t=>{
+  const url=new URL(process.env.MIXED_URL);
+  assert.equal(url.hostname,'127.0.0.1');
+  const {chromium}=createRequire(import.meta.url)('playwright');
+  const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome',
+    args:['--enable-unsafe-swiftshader','--enable-webgl','--use-angle=swiftshader','--no-proxy-server']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1920,height:1000}});
+  page.setDefaultTimeout(25000);
+  const info=await (await page.request.get(new URL('/api/status',url).href)).json();
+  assert.deepEqual([info.clients,info.field,info.profile,info.seatProfiles],[0,'ul3','mixed',preset]);
+  const errors=[],inputs=[],assets=[];
+  let state;
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+  page.on('response',r=>{
+    if(r.url().endsWith('.glb')&&r.ok())assets.push(new URL(r.url()).pathname);
+  });
+  page.on('websocket',ws=>{
+    ws.on('framesent',({payload})=>{
+      const msg=JSON.parse(payload);
+      if(msg.type==='input')inputs.push(msg);
+    });
+    ws.on('framereceived',({payload})=>{
+      const msg=JSON.parse(payload);
+      if(msg.type==='state'&&msg.ready&&!msg.loading)state=msg;
+      if(msg.type==='error'||msg.error)errors.push(msg.message||msg.error);
+    });
+  });
+  const q=s=>page.locator(s),click=s=>q(s).click(),press=key=>page.keyboard.press(key);
+  const tag=text=>page.waitForFunction(value=>document.querySelector('#carTag').textContent===value,text);
+  async function seat(i,name){
+    await click('#seatBtn');
+    const row='#cars .row:nth-child('+(i+1)+') button:first-child';
+    assert.ok((await q(row).textContent()).startsWith(name));
+    await click(row);
+    await tag(name);
+    await page.waitForFunction(name=>document.querySelector('#seatLabel').textContent===name,name.split(' · ')[0]);
+  }
+  async function hud(name,limit,armed){
+    await press('o');
+    await q('#operatorHud').waitFor();
+    assert.equal(await q('[data-ref=model]').textContent(),name);
+    assert.ok((await q('[data-ref=watts]').textContent()).endsWith('/ '+limit+' W'));
+    assert.equal(await q('[data-ref=reticle]').isVisible(),armed);
+    assert.equal(await q('[data-ref=ammoRow]').isVisible(),armed);
+    assert.ok(await q('[data-ref=hp]').isVisible());
+    await press('Escape');
+  }
+  // Inspect the next completed render without changing the scene or the controls.
+  async function models(){
+    return page.evaluate(async()=>{
+      const {Arena}=await import('/arena.js');
+      return new Promise(resolve=>{
+        const draw=Arena.prototype.draw;
+        Arena.prototype.draw=function(...args){
+          Arena.prototype.draw=draw;
+          draw.apply(this,args);
+          resolve(this.cars.map(o=>o.getObjectByName('Fork1')?'sentry':
+            o.getObjectByName('Turret_lift')?'cross':o.cost>0?o.profile:null));
+        };
+      });
+    });
+  }
+  await page.goto(url.href);
+  await tag('红方 01 · 哨兵');
+  await page.waitForFunction(()=>document.querySelector('#seatLabel').textContent==='红方 01');
+  assert.deepEqual(await models(),preset);
+  assert.deepEqual(assets.sort(),['/fields/ul3.glb','/local-models/cross.glb','/local-models/sentry.glb']);
+  await page.mouse.move(950,480);
+  await page.mouse.wheel(0,260);
+  await click('#field');
+  assert.equal(await q('#slots select:visible').count(),3);
+  assert.deepEqual(await q('#slots select:visible').evaluateAll(nodes=>nodes.map(n=>n.value)),team);
+  if(process.env.MIXED_SCREENSHOT){
+    await page.mouse.move(1700,850);
+    await page.screenshot({path:process.env.MIXED_SCREENSHOT});
+  }
+  await click('#field');
+  await press('m');await q('#sentryPanel').waitFor();
+  assert.match(await q('#sentryCombat').innerText(),/400\/400.*750\/750/);
+  await hud('哨兵',100,true);
+  await click('#seatBtn');
+  await q('#navMode').selectOption('autonomous');
+  await click('#navEnable');
+  await page.waitForFunction(()=>document.querySelector('#navStatus').textContent.includes('自主 ·'));
+  await seat(1,'红方 02 · 过洞步兵');
+  await press('m');await q('#crossPanel').waitFor();
+  assert.equal(await q('#sentryPanel').isVisible(),false);
+  assert.match(await q('#crossPanel [data-metric=hp]').innerText(),/200 \/ 200/);
+  await press('z');await press('x');
+  assert.ok(inputs.some(m=>m.posture==='retract')&&inputs.some(m=>m.posture==='extend'));
+  await hud('过洞步兵',45,true);
+  assert.equal(state.navigation.mode,'autonomous');
+  await seat(5,'蓝方 03 · 重载样车');
+  await press('m');await q('#vehicleDialog').waitFor();await press('Escape');
+  inputs.length=0;
+  await press('z');await press('w');
+  await hud('重载样车',80,false);
+  assert.ok(inputs.some(m=>m.f===1));
+  assert.ok(inputs.every(m=>!m.posture&&!m.feed&&!m.fire));
+  assert.equal(state.navigation.mode,'autonomous');
+  await seat(0,'红方 01 · 哨兵');
+  await press('w');
+  await page.waitForFunction(()=>document.querySelector('#navStatus').textContent==='已关闭');
+  assert.equal(state.navigation.enabled,false);
+  const round=state.roundId;
+  await click('#resetBtn');await click('#apply');
+  await page.waitForFunction(()=>document.querySelector('#notice').textContent==='本局已重置');
+  assert.ok(state.roundId>round);
+  await click('#field');
+  await q('#slots [data-seat="0"]').selectOption('sample');
+  await click('#applyLineup');
+  await tag('红方 01 · 标准样车');
+  assert.deepEqual(await models(),['sample','cross','heavy','sample','cross','heavy']);
+  await click('#field');
+  await q('#mirror').uncheck();
+  assert.equal(await q('#slots select:visible').count(),6);
+  await q('#slots [data-seat="3"]').selectOption('sentry');
+  await click('#applyLineup');
+  await page.waitForFunction(()=>document.querySelector('#cars .row:nth-child(4)').textContent.includes('哨兵'));
+  assert.deepEqual(await models(),['sample','cross','heavy','sentry','cross','heavy']);
+  await click('#field');await click('[data-profile=mixed]');await click('#apply');
+  await tag('红方 01 · 哨兵');
+  assert.deepEqual(await models(),preset);
+  assert.equal(assets.filter(path=>path.endsWith('cross.glb')).length,1);
+  assert.deepEqual(errors,[]);
+});

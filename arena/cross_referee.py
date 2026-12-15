@@ -103,10 +103,13 @@ class Referee:
         self.hidden_solids = np.empty(0, dtype=int)
         self.reset()
 
-    def _heat_limits(self):
+    def _heat_limits(self, car):
+        robot = self.robots[car]
+        if not self.capacity[car]:
+            return 0., 0.
         if self.free and self.heat_mode == 'practice':
             return 400., 60.
-        return float(self.robot['heat_max']), float(self.robot['heat_cooling_per_s'])
+        return float(robot['heat_max']), float(robot['heat_cooling_per_s'])
 
     def set_heat_mode(self, mode):
         if mode not in ('standard', 'practice'):
@@ -128,6 +131,9 @@ class Referee:
         """Restore every vehicle to its starting hit points and heat."""
         self.ammo_max = int(self.robot['ammo_free' if self.free else 'ammo_initial'])
         self.ammo = {}
+        self.capacity = {}
+        self.robots = {}
+        self.faces = {}
         self._respawn_at = {}
         self._now_ms = 0
         self.hp = {}
@@ -143,10 +149,14 @@ class Referee:
         self._zone_ms = 0
         self.cars = {}
 
-    def register(self, car, projectile_type):
+    def register(self, car, projectile_type, spec=None):
         """Bind one vehicle and give it the starting hit points."""
         self.cars[car] = projectile_type
-        self.max[car] = float(self.robot['hp'])
+        spec = spec or self.spec
+        robot = self.robots[car] = spec['robot']
+        self.faces[car] = spec['armor']['plates']
+        self.capacity[car] = int(robot['ammo_free' if self.free else 'ammo_initial'])
+        self.max[car] = float(robot['hp'])
         self.revive(car)
 
     def revive(self, car):
@@ -154,9 +164,9 @@ class Referee:
         self._empty_since.pop(car, None)
         self.in_supply_zone.setdefault(car, False)
         self.hp[car] = self.max[car]
-        self.ammo[car] = self.ammo_max
+        self.ammo[car] = self.capacity[car]
         self._respawn_at.pop(car, None)
-        for index in range(len(self.plates)):
+        for index in range(len(self.faces[car])):
             self._last.pop((car, index), None)
         self.heat[car] = 0.
         self.locks.pop(car, None)
@@ -203,7 +213,7 @@ class Referee:
     def _check_heat(self, car, projectile_type):
         """5.1.3: too much heat locks the launcher."""
         heat = self.heat.get(car, 0.)
-        limit, _ = self._heat_limits()
+        limit, _ = self._heat_limits(car)
         if heat <= limit:
             return
         margin = float(self.scoring['heat_q2_margin'][projectile_type])
@@ -222,14 +232,14 @@ class Referee:
         self._now_ms = now_ms
         periods = (now_ms - self._cooled) // COOLING_PERIOD_MS
         self._cooled += periods * COOLING_PERIOD_MS
-        _, cooling_per_s = self._heat_limits()
-        cooling = cooling_per_s * periods / 10.
         for car in self.hp:
             if self.free and self.hp[car] <= 0:
                 self._death(car, previous)
                 if now_ms >= self._respawn_at[car]:
                     self.revive(car)
             if periods:
+                _, cooling_per_s = self._heat_limits(car)
+                cooling = cooling_per_s * periods / 10.
                 self.heat[car] = max(0., round(self.heat[car]-cooling, 8))
             lock = self.locks.get(car)
             if not lock or lock['permanent']:
@@ -269,10 +279,10 @@ class Referee:
             if period > previous and period >= first:
                 gain = HEAL_PER_PERIOD * (period - first + 1)
                 self.hp[car] = min(self.max[car], self.hp[car] + gain)
-            if self.ammo[car] == 0:
+            if self.capacity[car] and self.ammo[car] == 0:
                 since = self._empty_since.setdefault(car, now_ms)
                 if now_ms - since >= EMPTY_REFILL_MS:
-                    self.ammo[car] = self.ammo_max
+                    self.ammo[car] = self.capacity[car]
                     del self._empty_since[car]
             else:
                 self._empty_since.pop(car, None)
@@ -282,15 +292,15 @@ class Referee:
         """Hit points, heat and lock state of one vehicle."""
         value = self.hp.get(car, 0.)
         lock = self.locks.get(car)
-        heat_max, _ = self._heat_limits()
+        heat_max, cooling = self._heat_limits(car)
         return dict(hp=round(value, 2), max=round(self.max.get(car, 0.), 2),
-                    dead=value <= 0., ammo=self.ammo[car], ammo_max=self.ammo_max,
+                    dead=value <= 0., ammo=self.ammo[car], ammo_max=self.capacity[car],
                     in_supply_zone=self.in_supply_zone[car],
                     healing=self._recovering(car) and value < self.max[car],
                     last_damage_ms=self.last_damage_ms.get(car), under_fire=self._under_fire(car),
                     respawn_s=max(0., (self._respawn_at.get(car, self._now_ms) - self._now_ms)/1000.),
                     heat=round(self.heat.get(car, 0.), 2),
-                    heat_max=heat_max,
+                    heat_max=heat_max, heat_cooling_per_s=cooling,
                     locked=lock is not None,
                     lock_reason=lock['reason'] if lock else None)
 
@@ -351,7 +361,7 @@ class Referee:
         if self.hp[target] <= 0.:
             self._death(target, now_ms)
         return dict(t=round(now_ms/1000., 3), shooter=shooter, target=target,
-                    plate=self.plates[plate['index']]['name'], projectile=kind,
+                    plate=self.faces[target][plate['index']]['name'], projectile=kind,
                     speed=round(speed, 3), damage=round(damage, 2),
                     hp=round(self.hp[target], 2), effective=True)
 

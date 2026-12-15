@@ -8,53 +8,95 @@ from .league import League, duration
 from .rune import PowerRune
 from .cart import Cart, CartProfile, body, load_profile
 
-PROFILES = cross.ROOM_PROFILES + (('sentry',) if sentry.INSTALLED else ())
+INSTALLED = cross.ROOM_PROFILES + (('sentry',) if sentry.INSTALLED else ())
+PROFILES = INSTALLED + (('mixed',) if len(INSTALLED) >= 2 else ())
+PRESET = tuple(p for p in ('sentry', 'cross', 'heavy', 'sample') if p in INSTALLED)[:3]
+CAD = {'cross': (cross, cross.CrossCart), 'sentry': (sentry, sentry.SentryCart)}
 FIELDS = ('ul3', 'ul1', 'uc')
 PERIOD = .002
 STOP = (0., 0., 0., False, True)
 NEUTRAL = (0., 0., 0., False, False)
 
+
+def lineup(profile, count, seat_profiles=None):
+    if profile not in PROFILES:
+        raise ValueError('车型未安装')
+    if seat_profiles is None:
+        if profile != 'mixed':
+            return (profile,) * count
+        return tuple(PRESET[(i % (count // 2)) % len(PRESET)] for i in range(count))
+    if (not isinstance(seat_profiles, (tuple, list)) or len(seat_profiles) != count
+            or any(p not in INSTALLED for p in seat_profiles)):
+        raise ValueError('请为每个驾驶席选择已安装的车型')
+    return tuple(seat_profiles)
+
+
+def configuration(profile):
+    if profile not in CAD:
+        return load_profile(profile), None, None
+    module, _ = CAD[profile]
+    shooter = module.shooter_definition() if module.SHOOTER_INSTALLED else None
+    gimbal = module.gimbal_definition() if shooter and (module is sentry or cross.GIMBAL_INSTALLED) else None
+    return module.definition(), shooter, gimbal
+
+
+def assemble(spawns, profiles, configs):
+    """Keep seat order for the body trees and append free bodies after all cars."""
+    bodies = [''] * len(spawns)
+    pools, assets, contacts, motors = [], [], [], []
+    for profile, config in configs.items():
+        seats = [(i, spawn, int(i >= len(spawns)//2)) for i, spawn in enumerate(spawns)
+                 if profiles[i] == profile]
+        if profile not in CAD:
+            for i, spawn, _ in seats:
+                bodies[i] = body(i, spawn, config[0])
+            continue
+        module, _ = CAD[profile]
+        parts, actuators, exclude, asset = module.build_parts(seats, *config)
+        for (i, _, _), part in zip(seats, parts):
+            bodies[i] = part
+        pools.extend(parts[len(seats):])
+        assets.append(asset)
+        contacts.extend(exclude)
+        motors.extend(actuators)
+    mechanisms = (''.join(assets) + '<contact>' + ''.join(contacts) + '</contact>'
+                  '<actuator>' + ''.join(motors) + '</actuator>') if motors else ''
+    return ''.join(bodies + pools), mechanisms
+
+
+def passive_spec(profile):
+    return dict(robot=dict(hp=300 if profile == 'heavy' else 200, ammo_initial=0, ammo_free=0,
+                           heat_max=0, heat_cooling_per_s=0, chassis_power_limit_w=80,
+                           chassis_power_buffer_j=60),
+                armor=dict(plates=[dict(name=name) for name in Cart.sides]))
+
+
 class World:
-    def __init__(self, field, terrain=None, profile='sample', *, relief=False, free=False, ball=False):
+    def __init__(self, field, terrain=None, profile='sample', *, relief=False, free=False, ball=False,
+                 seat_profiles: list[str] | tuple[str, ...] | None = None):
         if terrain is None:
             from . import terrain
         self.field = field
-        self.profile = profile
-        self.chassis = None
-        is_cross = profile == 'cross'
-        is_sentry = profile == 'sentry'
-        if is_sentry:
-            configuration = sentry.definition()
-            self.chassis = sentry.info(configuration)
-        else:
-            configuration = cross.definition() if is_cross else load_profile(profile)
-        self.default = configuration
-        if is_cross:
-            self.shooter = cross.shooter_definition() if cross.SHOOTER_INSTALLED else None
-            self.gimbal = (cross.gimbal_definition()
-                           if self.shooter and cross.GIMBAL_INSTALLED else None)
-        elif is_sentry:
-            self.shooter = sentry.shooter_definition() if sentry.SHOOTER_INSTALLED else None
-            self.gimbal = sentry.gimbal_definition() if self.shooter else None
-        else:
-            self.shooter = None
-            self.gimbal = None
         self.relief = bool(relief and field == 'ul3')
         self.vehicles = {}
         self.free = free
         self.target_mode = 'static'
         self.spawns = terrain.spawns(field, relief=True) if self.relief else terrain.spawns(field)
-        if field == 'ul3' and profile in ('sample', 'sentry'):
+        self.seat_profiles = lineup(profile, len(self.spawns), seat_profiles)
+        self.configs = {p: configuration(p) for p in dict.fromkeys(self.seat_profiles)}
+        # The audited Red-01 sensor boundary reads only these primary-seat defaults.
+        # Room.profile separately identifies the preset presented to clients.
+        self.profile = self.seat_profiles[0]
+        self.default, self.shooter, self.gimbal = self.configs[self.profile]
+        self.has_cad = any(p in CAD for p in self.configs)
+        if field == 'ul3' and self.profile in ('sample', 'sentry'):
             # Known Red-01 placement instruction, independent of physics.
             x, y, _, yaw = self.spawns[0]
             self.sample_placement = (x, y, yaw)
         options = dict(relief=True) if self.relief else {}
-        if is_cross:
-            bodies,options['mechanisms'] = cross.build(self.spawns,configuration,self.shooter,self.gimbal)
-        elif is_sentry:
-            bodies, options['mechanisms'] = sentry.build(self.spawns, configuration, self.shooter, self.gimbal)
-        else:
-            bodies = ''.join(body(i, xyz, configuration) for i, xyz in enumerate(self.spawns))
+        bodies, mechanisms = assemble(self.spawns, self.seat_profiles, self.configs)
+        if mechanisms:
+            options['mechanisms'] = mechanisms
         if ball and not self.free:
             raise ValueError('运动球仅适用于自由训练')
         if ball:
@@ -65,41 +107,53 @@ class World:
             raise ValueError("expected 2ms timestep")
         self.data = mj.MjData(self.model)
         self.ball = prop.Ball(self.model) if ball else None
-        if is_cross:
-            self.carts = [cross.CrossCart(self.model, i, configuration, self.shooter, self.gimbal)
-                          for i in range(len(self.spawns))]
-        elif is_sentry:
-            self.carts = [sentry.SentryCart(self.model, i, configuration, self.shooter, self.gimbal)
-                          for i in range(len(self.spawns))]
-        else:
-            self.carts = [Cart(self.model, i, configuration) for i in range(len(self.spawns))]
+        self.carts = []
+        self.chassis_by_profile = {}
+        for i, p in enumerate(self.seat_profiles):
+            cfg, shooter, gimbal = self.configs[p]
+            if p in CAD:
+                _, cls = CAD[p]
+                car = cls(self.model, i, cfg, shooter, gimbal)
+                if p not in self.chassis_by_profile:
+                    self.chassis_by_profile[p] = car.info(cfg)
+            else:
+                car = Cart(self.model, i, cfg)
+            car.profile = p
+            self.carts.append(car)
+        self.chassis = self.chassis_by_profile.get(self.profile)
         self.referee = None
         self.rune = None
-        if self.shooter:
-            self.referee = Referee(self.shooter, free=free, relief=self.relief)
+        rules = next((spec for _, spec, _ in self.configs.values() if spec), None)
+        if rules:
+            self.referee = Referee(rules, free=free, relief=self.relief)
             self.referee.bind_field(self.model)
-            self.power_limit_w = float(self.shooter['robot']['chassis_power_limit_w'])
-            self.power_buffer_max_j = float(self.shooter['robot']['chassis_power_buffer_j'])
+            self.specs = [self.configs[p][1] or passive_spec(p) for p in self.seat_profiles]
+            self.limits = [float(s['robot']['chassis_power_limit_w']) for s in self.specs]
+            self.buffers = [float(s['robot']['chassis_power_buffer_j']) for s in self.specs]
+            # Preserve scalar attributes on the original homogeneous presets.
+            mixed = profile == 'mixed' or seat_profiles is not None
+            self.power_limit_w = self.limits if mixed else self.limits[0]
+            self.power_buffer_max_j = self.buffers if mixed else self.buffers[0]
             if self.field == 'uc':
                 self.rune = PowerRune()
             for cart in self.carts:
                 cart.referee = self.referee
                 if self.rune is not None:
                     cart.rune = self.rune
-        if is_cross or is_sentry:
-            self.chassis = self.carts[0].info(configuration)
         self.teams = [int(i >= len(self.carts) // 2) for i in range(len(self.carts))]
         self.reset()
 
     def set_vehicle(self, seat, definition):
         """Reconfigure the existing chassis topology without moving any vehicle."""
-        if self.chassis:
-            raise ValueError(f"{self.chassis['name']}使用独立的轮组模型。请先切换到标准样车或重载样车，再导入样车参数。")
         if type(seat) is not int or not 0 <= seat < len(self.carts):
             raise ValueError("无效驾驶席")
+        profile = self.seat_profiles[seat]
+        if profile in CAD:
+            name = self.chassis_by_profile[profile]['name']
+            raise ValueError(f"{name}使用独立的轮组模型。请先切换到标准样车或重载样车，再导入样车参数。")
         if definition is not None and not isinstance(definition, CartProfile):
             raise ValueError("底盘定义无效")
-        cfg = definition or self.default
+        cfg = definition or self.configs[profile][0]
         m, old = self.model, self.carts[seat]
         base = old.body_id
         # Only the rectangular shell contributes mass on this body. Its
@@ -118,6 +172,10 @@ class World:
         self.data.qfrc_applied[a:a+22] = 0.
         self.data.qacc_warmstart[a:a+22] = 0.
         self.carts[seat] = Cart(m, seat, cfg)
+        self.carts[seat].profile = profile
+        self.carts[seat].referee = self.referee
+        if not self.alive(seat):
+            self.carts[seat].disable(self.data)
         self.output[seat] = 0.
         mj.mj_forward(m, self.data)
         if definition is None:
@@ -144,21 +202,19 @@ class World:
         self.tick = 0
         self.league = League(self.field, free=self.free)
         self.output = [0.] * len(self.carts)
-        if self.chassis:
-            for car in self.carts:
-                car.reset()
-        if self.shooter:
-            self.power_buffer_j = [self.power_buffer_max_j] * len(self.carts)
+        for car in self.carts:
+            car.reset()
+        if self.referee:
+            self.power_buffer_j = self.buffers.copy()
             self.power_w = [3.] * len(self.carts)
             self.power_limited = [False] * len(self.carts)
-            self.output = [3. / self.power_limit_w] * len(self.carts)
-        if self.referee:
+            self.output = [3. / limit for limit in self.limits]
             self.referee.free = self.free
             if not self.free:
                 self.referee.set_heat_mode('standard')
             self.referee.reset()
             for i, cart in enumerate(self.carts):
-                self.referee.register(i, cart.projectile_type)
+                self.referee.register(i, cart.projectile_type, self.specs[i])
             if self.field == 'ul3':
                 self._update_supply(0)
         if self.rune is not None:
@@ -211,15 +267,20 @@ class World:
 
     def _power(self, i, car):
         """Scale all wheel torques together, preserving the requested drive direction."""
-        torque = self.data.ctrl[car.motors]
-        # Native commands are float32 and can round just past the MJCF limit.
-        bounds = self.model.actuator_ctrlrange[car.motors]
-        np.clip(torque, bounds[:, 0], bounds[:, 1], out=torque)
-        omega = self.data.actuator_velocity[car.motors]
+        if isinstance(car, Cart):
+            wheel = car._wheel_vels
+            torque = self.data.qfrc_applied[wheel]
+            omega = self.data.qvel[wheel]
+        else:
+            torque = self.data.ctrl[car.motors]
+            # Native commands are float32 and can round just past the MJCF limit.
+            bounds = self.model.actuator_ctrlrange[car.motors]
+            np.clip(torque, bounds[:, 0], bounds[:, 1], out=torque)
+            omega = self.data.actuator_velocity[car.motors]
         mechanical = float(np.abs(torque * omega).sum()) / .85
         copper = .08 * float(torque @ torque)
         watts = 3. + mechanical + copper
-        limit, energy = self.power_limit_w, self.power_buffer_j[i]
+        limit, energy = self.limits[i], self.power_buffer_j[i]
         self.power_limited[i] = watts > limit and energy < 10.
         if self.power_limited[i]:
             # Taper the excess draw to zero. Solve a*s^2 + b*s = budget
@@ -230,7 +291,7 @@ class World:
             torque *= scale
             watts = 3. + mechanical*scale + copper*scale**2
         self.power_w[i] = watts
-        self.power_buffer_j[i] = min(self.power_buffer_max_j, max(0., energy + (limit-watts)*PERIOD))
+        self.power_buffer_j[i] = min(self.buffers[i], max(0., energy + (limit-watts)*PERIOD))
         self.output[i] = min(1., watts/limit)
 
     @staticmethod
@@ -247,7 +308,7 @@ class World:
         if self.ended:
             return
         data = self.data
-        armed = self.shooter is not None
+        armed = self.referee is not None
         if armed:
             for i, car in enumerate(self.carts):
                 if self.alive(i):
@@ -255,7 +316,7 @@ class World:
                 else:
                     car.disable(data)
                 car.prepare(data)
-        if self.chassis:
+        if self.has_cad:
             mj.mj_step1(self.model, data)
         shots = []
         for i, car in enumerate(self.carts):
@@ -265,12 +326,12 @@ class World:
                     control = self.target_control()
                 if car.drive(data, *self._fields(car, control)):
                     shots.append(i)
-            elif self.chassis:
+            elif self.has_cad:
                 car.observe_disabled(data)
-            if self.shooter:
+            if self.referee:
                 self._power(i, car)
                 car.begin_flight_step(data)
-        if self.chassis:
+        if self.has_cad:
             if shots:
                 # Release changed free-joint positions and velocities after feedback.
                 # Rebuild derived state once for all launches, without integrating.
@@ -311,10 +372,10 @@ class World:
         if self.tick % 25 == 0:
             if not np.isfinite(data.qpos).all() or any(w.number for w in data.warning):
                 raise RuntimeError("物理求解异常，请重置本局")
-        if not self.shooter and self.tick % 10 == 0:
+        if not self.referee and self.tick % 10 == 0:
             for i, car in enumerate(self.carts):
                 k = car.qvel_adr + 6
-                if self.chassis:
+                if car.profile in CAD:
                     effort = data.actuator_force[car.motors]
                     rpm = data.actuator_velocity[car.motors]
                 else:
@@ -334,24 +395,23 @@ class World:
             rotation = self.data.xmat[car.body_id].reshape(3,3)
             proper = rotation.T @ (self.data.qacc[b:b+3] - self.model.opt.gravity)
             imu = dict(accel=proper.round(5).tolist(), gyro=v[3:].round(5).tolist())
-            cars.append(dict(imu=imu, i=i, team=self.teams[i], p=p[:3].round(5).tolist(),
+            cars.append(dict(imu=imu, i=i, profile=car.profile, team=self.teams[i], p=p[:3].round(5).tolist(),
                              q=p[3:].round(6).tolist(), v=round(math.hypot(v[0], v[1]), 4),
                              w=round(float(v[5]), 4), power=round(self.output[i], 4)))
-            if self.chassis:
+            if car.profile in CAD:
                 cars[-1]['drive'] = car.telemetry(self.data)
-            if self.shooter:
+            if self.referee:
                 cars[-1]['projectiles'] = car.projectiles(self.data)
                 if cars[-1]['projectiles']:
                     # Position arrays compact as objects disappear. Keep the
                     # pool identity alongside them for render interpolation.
                     cars[-1]['projectile_ids'] = list(car.flying())
-            if self.shooter:
-                power = dict(power_w=round(self.power_w[i], 5), power_limit_w=self.power_limit_w,
+                power = dict(power_w=round(self.power_w[i], 5), power_limit_w=self.limits[i],
                              power_buffer_j=round(self.power_buffer_j[i], 6),
-                             power_buffer_max_j=self.power_buffer_max_j, power_limited=self.power_limited[i])
+                             power_buffer_max_j=self.buffers[i], power_limited=self.power_limited[i])
                 cars[-1].update(power)
-                cars[-1]['drive'].update(power)
-            if self.referee is not None:
+                if 'drive' in cars[-1]:
+                    cars[-1]['drive'].update(power)
                 cars[-1]['referee'] = self.referee.snapshot(i)
         return dict(t=round(self.tick * PERIOD, 3), cars=cars,
                     referee=self.referee.frame(self.teams) if self.referee is not None else None,

@@ -197,6 +197,14 @@ function robot(c,number,shadowMap){
   b.done();
   make(base,new T.PlaneGeometry(.14,.104),label(number,'white',192,128),-.035,0,.079).rotation.z=-PI/2;
   shadow(base,-.142,shadowMap);
+  base.setTeamPaint=(dead,hit)=>{
+    paint.color.set(dead?0x383d46:teams[c.team]);
+    paint.emissive.set(!dead&&hit?0xffc68a:0);
+  };
+  base.cost=0;
+  base.traverse(o=>{
+    if(o.isMesh)base.cost+=(o.geometry.index?.count??o.geometry.attributes.position.count)*(o.count??1)/3;
+  });
   return base;
 }
 function contactShadow(hubs){
@@ -846,7 +854,24 @@ function sentryRobot(asset,car,number,chassis){
   return base;
 }
 
-function dispose(group,asset){
+// A retained CAD asset owns its LODs and shared materials, even the levels
+// currently attached to a car. Per-seat paints and effects belong to the world.
+function* sharedResources(asset){
+  yield asset.shadowMap;
+  yield asset.material;
+  yield asset.body;
+  yield* asset.paint??[];
+  yield* asset.plates?.values()??[];
+  for(const label of asset.numbers?.values()??[]){
+    yield label;yield label.map;
+  }
+  for(const part of asset.parts){
+    yield part.material;
+    yield part.full;yield part.mid;yield part.lite;
+  }
+}
+
+function dispose(group,assets=[],keep=[]){
   const resources=new Set();
   group.traverse(obj=>{
     if(obj.geometry)resources.add(obj.geometry);
@@ -857,10 +882,12 @@ function dispose(group,asset){
     }
   });
   // Inactive LOD buffers aren't attached to the scene graph.
-  if(asset?.scene)dispose(asset.scene);
-  if(asset)for(const part of asset.parts){
-    resources.add(part.full);resources.add(part.mid);resources.add(part.lite);
+  for(const asset of assets){
+    if(!asset)continue;
+    if(asset.scene)dispose(asset.scene);
+    for(const resource of sharedResources(asset))resources.add(resource);
   }
+  for(const asset of keep)for(const resource of sharedResources(asset))resources.delete(resource);
   for(const resource of resources)resource?.dispose();
   group.removeFromParent();
 }
@@ -981,19 +1008,30 @@ export class Arena{
   }
   resetEye(){this.orbit=this.pitch=0;this.dist=this.sentry?1.75:1.93}
   setView(view){this.view=view;this.resetEye()}
-  async load(field,profile='sample'){
+  async load(field,profile='sample',seatProfiles){
+    const required=new Set(seatProfiles?.length?seatProfiles:[profile]);
+    const keep=[],drop=[];
+    for(const name of ['cross','sentry']){
+      const asset=this[name];
+      if(asset&&field===this.field&&required.has(name)){
+        keep.push(asset);required.delete(name);
+      }else{
+        if(asset)drop.push(asset);
+        this[name]=null;
+      }
+    }
+    this.lineup=seatProfiles?.join()??'';
     this.updateRune=null;
     this.field=field;this.profile=profile;this.ready=false;this.cars=[];this.ball=null;
-    this.shots=[];this.shotGeometry=null;this.shotPaint=null;
+    this.shots=[];this.shotShapes=new Map();this.shotPaint=null;
     this.lastFrame=null;this.frameSpan=0;this.hitUntil=[];this.snap=true;
     this.shadowMap=null;
-    this.trailGeometry=null;this.trailPaint=null;
+    this.trailPaint=null;
     this.zoneFrames=[];this.contested=[];
     this.scratch??=viewScratch();
     this.scratch.ranked.length=0;
     const ticket=this.ticket={};
-    dispose(this.world,this.cross||this.sentry);this.world=add(this.scene,new T.Group());
-    this.cross=this.sentry=null;
+    dispose(this.world,drop,keep);this.world=add(this.scene,new T.Group());
     const loader=new GLTFLoader();
     let model;
     if(this.sourceMesh&&field==='uc')model=await loader.loadAsync('/fields/uc-source.glb');
@@ -1001,7 +1039,7 @@ export class Arena{
       try{model=await loader.loadAsync('/fields/uc-lite.glb')}
       catch{console.warn('Reduced UC asset unavailable. Loading regular geometry.')}
     }
-    this.lite=!!model&&!this.sourceMesh;
+    const lite=!!model&&!this.sourceMesh;
     if(model)model.scene.traverse(obj=>{
       if(obj.isMesh&&obj.material){
         const old=obj.material;
@@ -1012,23 +1050,26 @@ export class Arena{
     if(!model)model=await loader.loadAsync('/fields/'+field+'.glb');
     dressField(model.scene);
     if(this.ticket!==ticket){dispose(model.scene);return false}
-    if(profile==='sentry'){
-      const key=new URLSearchParams(location.hash.slice(1)).get('key');
-      let modelFile;
-      try{modelFile=await loader.loadAsync('/local-models/sentry.glb'+(key?'?key='+encodeURIComponent(key):''))}
-      catch(err){dispose(model.scene);if(this.ticket!==ticket)return false;throw err}
-      const {scene}=modelFile;
-      if(this.ticket!==ticket){dispose(model.scene);dispose(scene);return false}
-      this.sentry={scene,parts:[]};
-    }else if(profile==='cross'){
-      let asset;
-      try{asset=await loadCross(loader)}
-      catch(err){dispose(model.scene);if(this.ticket!==ticket)return false;throw err}
-      if(this.ticket!==ticket){dispose(model.scene);return false}
-      this.cross=asset;
+    // One asset per active CAD profile. Nothing is installed until both jobs
+    // settle, so a failed or superseded load can release all of its resources.
+    const assets={};
+    const results=await Promise.allSettled([...required].map(async name=>{
+      if(name==='sentry'){
+        const key=new URLSearchParams(location.hash.slice(1)).get('key');
+        const {scene}=await loader.loadAsync('/local-models/sentry.glb'+(key?'?key='+encodeURIComponent(key):''));
+        assets.sentry={scene,parts:[]};
+      }else if(name==='cross')assets.cross=await loadCross(loader);
+    }));
+    const error=results.find(r=>r.status==='rejected');
+    if(this.ticket!==ticket||error){
+      dispose(model.scene,Object.values(assets));
+      if(this.ticket!==ticket)return false;
+      throw error.reason;
     }
+    this.lite=lite;
+    Object.assign(this,assets);
     const [w,h]=fields[field];this.hall=stage(w,h);this.world.add(this.hall);this.world.add(model.scene);
-    if(field==='uc'&&['sample','heavy'].includes(profile))this.updateRune=mountRune(model.scene);
+    if(field==='uc'&&(profile==='mixed'||['sample','heavy'].includes(profile)))this.updateRune=mountRune(model.scene);
     this.ready=true;this.resetEye();return true;
   }
   updateZones(zones){
@@ -1054,10 +1095,11 @@ export class Arena{
   update(state){
     if(!this.ready||this.field!==state.field)return;
     if(this.sentry){
-      if(state.chassis?.hubs?.length!==4||state.chassis.wheels?.length!==4)return;
-      if(this.sentry.scene)prepareSentry(this.sentry,state.chassis,this.software);
+      const spec=state.chassisByProfile?.sentry??state.chassis;
+      if(spec?.hubs?.length!==4||spec.wheels?.length!==4)return;
+      if(this.sentry.scene)prepareSentry(this.sentry,spec,this.software);
     }
-    if(this.cross&&state.chassis?.hubs?.length!==4)return;
+    if(this.cross&&(state.chassisByProfile?.cross??state.chassis)?.hubs?.length!==4)return;
     this.updateRune?.(state);
     this.updateZones(state.zones);
     if(state.ball&&!this.ball){
@@ -1092,7 +1134,7 @@ export class Arena{
       this.frameStart=!this.snap&&this.frameSpan&&Math.abs(drift)<8?now-.85*drift:now;
       this.frameSpan=this.snap?0:span;
     }
-    const armed=!!(this.cross||(this.sentry&&state.chassis?.launcher));
+    const armed=!!(this.cross||state.referee||(this.sentry&&state.chassis?.launcher));
     if(this.snap)this.hitUntil.length=0;
     else if(armed&&state.referee?.hits){
       for(const hit of state.referee.hits){
@@ -1105,33 +1147,39 @@ export class Arena{
         if(this.cars[i])this.cars[i].missingPose=true;
         return;
       }
+      const profile=car.profile??state.profile??(this.cross?'cross':this.profile);
+      const chassis=state.chassisByProfile?.[profile]??state.chassis;
       if(!this.cars[i]){
         const n=String(i%Math.ceil(state.cars.length/2)+1).padStart(2,'0');
-        const model=this.sentry?sentryRobot(this.sentry,car,n,state.chassis):
-          this.cross?crossRobot(this.cross,car,n,state.chassis):robot(car,n,this.shadowMap??=contactShadow());
+        const model=profile==='sentry'?sentryRobot(this.sentry,car,n,chassis):
+          profile==='cross'?crossRobot(this.cross,car,n,chassis):robot(car,n,this.shadowMap??=contactShadow());
+        model.profile=profile;
         this.cars[i]=add(this.world,model);
       }
       const obj=this.cars[i];
-      if(!sameFrame||!obj.currPos||obj.missingPose)snapshot(obj,car,this.snap||obj.missingPose,this.sentry);
+      if(!sameFrame||!obj.currPos||obj.missingPose)snapshot(obj,car,this.snap||obj.missingPose,profile==='sentry');
       obj.missingPose=false;
       if(!armed)return;
       obj.setTeamPaint?.(car.referee?.dead,state.t<this.hitUntil[i]);
-      if(sameFrame)return;
+      if(sameFrame||!obj.syncDrive)return;
       // World-space meshes are shared across successive snapshots, including empty ones.
       const points=car.projectiles||[],ids=car.projectile_ids;
       const pool=this.shots[i]??=[];
       for(const mesh of pool){mesh.wasVisible=mesh.visible;mesh.visible=false}
       for(let j=0;j<points.length;j++){
         const slot=ids?.[j]??j;
-        if(!Number.isInteger(slot)||slot<0||slot>=(state.chassis.launcher?.projectile_count??points.length))continue;
+        if(!Number.isInteger(slot)||slot<0||slot>=(chassis?.launcher?.projectile_count??points.length))continue;
         while(pool.length<=slot){
-          const radius=state.chassis.launcher?.projectile_radius??.0085;
-          this.shotGeometry??=new T.SphereGeometry(radius,8,5);
+          const radius=chassis?.launcher?.projectile_radius??.0085;
+          if(!this.shotShapes.has(radius))this.shotShapes.set(radius,{
+            ball:new T.SphereGeometry(radius,8,5),
+            trail:new T.CylinderGeometry(radius*.7,0,1,6,1,true).translate(0,-.5,0)
+          });
+          const shape=this.shotShapes.get(radius);
           this.shotPaint??=new T.MeshStandardMaterial({color:0xb8ff1a,emissive:0x96ff00});
-          this.trailGeometry??=new T.CylinderGeometry(radius*.7,0,1,6,1,true).translate(0,-.5,0);
           this.trailPaint??=new T.MeshBasicMaterial({color:0xd2ff49,transparent:true,opacity:.6,depthWrite:false});
-          const mesh=make(this.world,this.shotGeometry,this.shotPaint);
-          mesh.trail=make(mesh,this.trailGeometry,this.trailPaint);
+          const mesh=make(this.world,shape.ball,this.shotPaint);
+          mesh.trail=make(mesh,shape.trail,this.trailPaint);
           mesh.visible=false;
           mesh.from=new V();mesh.to=new V();mesh.delta=new V();
           pool.push(mesh);
@@ -1161,13 +1209,15 @@ export class Arena{
       frustum.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
     }
     // Reserve 21k for the hall, field, lighting details, ball and all pooled effects.
-    const {fullCost,midCost,liteCost}=this.cross||this.sentry;
+    const costs=obj=>obj.profile==='sentry'?this.sentry:this.cross??this.sentry;
     let budget=129000,count=0;
     for(let i=0;i<this.cars.length;i++){
       const obj=this.cars[i];
       if(!obj)continue;
+      if(!obj.setLevel){if(obj.visible)budget-=obj.cost;continue}
+      const {fullCost,liteCost}=costs(obj);
       if(!obj.visible||low){
-        obj.setLevel(this.sentry&&this.view===0&&obj===focus?'mid':'lite');
+        obj.setLevel(obj.profile==='sentry'&&this.view===0&&obj===focus?'mid':'lite');
         continue;
       }
       if(obj===focus){obj.setLevel('full');budget-=fullCost;continue}
@@ -1184,6 +1234,7 @@ export class Arena{
     }
     for(let i=0;i<count;i++){
       const obj=ranked[i];
+      const {fullCost,midCost,liteCost}=costs(obj);
       if(operator&&i===0&&budget>=fullCost-liteCost){
         obj.setLevel('full');budget-=fullCost-liteCost;
       }else if((operator||i<2)&&budget>=midCost-liteCost){
@@ -1213,21 +1264,11 @@ export class Arena{
         const alpha=state.paused||obj.position.distanceToSquared(pos)>1?1:1-Math.exp(-Math.min(dt,.15)*55);
         obj.position.lerp(pos,alpha);obj.quaternion.slerp(quat,alpha);
       }
-      if(this.sentry){
-        const drive=obj.currPos?obj.currDrive:car?.drive;
-        if(state.chassis?.hubs)obj.syncDrive(state.chassis.hubs,drive,blend,obj.prevDrive);
-        obj.syncLauncher?.(drive,dt,!!state.paused,blend,obj.prevDrive);
-        const pool=this.shots?.[i];
-        if(pool)for(let j=0;j<pool.length;j++){
-          const mesh=pool[j];
-          if(mesh.visible)mesh.position.lerpVectors(mesh.from,mesh.to,blend);
-        }
-        continue;
-      }
-      if(!this.cross)continue;
+      if(!obj.syncDrive)continue;
       const drive=obj.currPos?obj.currDrive:car?.drive;
-      if(state.chassis?.hubs)obj.syncDrive(state.chassis.hubs,drive,blend,obj.prevDrive);
-      obj.syncLauncher(drive,dt,!!state.paused,blend,obj.prevDrive);
+      const chassis=state.chassisByProfile?.[obj.profile]??state.chassis;
+      if(chassis?.hubs)obj.syncDrive(chassis.hubs,drive,blend,obj.prevDrive);
+      obj.syncLauncher?.(drive,dt,!!state.paused,blend,obj.prevDrive);
       const pool=this.shots?.[i];
       if(pool)for(let j=0;j<pool.length;j++){
         const mesh=pool[j];
@@ -1269,8 +1310,8 @@ export class Arena{
       cam.position.copy(focus.position).addScaledVector(dir,-this.dist*Math.cos(elev));cam.position.z+=this.dist*Math.sin(elev)+.17;
       // Reduce look-ahead when zooming in so the taller vehicle and both
       // contact patches stay above the driving hints.
-      const ahead=this.sentry?T.MathUtils.clamp((this.dist-1)*.56,.06,.74):.74;
-      cam.up.copy(Z);cam.lookAt(target.copy(focus.position).addScaledVector(dir,ahead).addScaledVector(Z,this.sentry ? .07 : .035));
+      const ahead=focus.profile==='sentry'?T.MathUtils.clamp((this.dist-1)*.56,.06,.74):.74;
+      cam.up.copy(Z);cam.lookAt(target.copy(focus.position).addScaledVector(dir,ahead).addScaledVector(Z,focus.profile==='sentry' ? .07 : .035));
     }
     if(cam.fov!==fov||cam.far!==far){cam.fov=fov;cam.far=far;cam.updateProjectionMatrix()}
     if(this.view===1&&this.calibratedLens)this.operatorProjection();

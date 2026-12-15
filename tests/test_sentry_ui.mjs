@@ -347,7 +347,8 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   }
   assert.equal(requests.length,1);
   await click('#field');
-  assert.equal(await q('[data-profile]:visible').count(),4);
+  assert.deepEqual(await q('[data-profile]:visible').evaluateAll(nodes=>nodes.map(n=>n.dataset.profile).sort()),
+    ['cross','heavy','mixed','sample','sentry']);
   await click('[data-profile=heavy]');await click('#apply');await ready('重载样车');
   assert.ok(await q('#sentryDrive').isHidden());
   await click('#field');await click('[data-profile=sentry]');
@@ -497,4 +498,59 @@ test('Sentry host drives Blue, retakes Red, resets and hands off to the next tab
   await guest.locator('#apply').click();
   await guest.locator('#notice').filter({hasText:'本局已重置'}).waitFor();
   assert.deepEqual(errors,[]);
+});
+
+test('mixed seats share active CAD buffers and release both assets exactly once',async t=>{
+  const {arena,state,loads,draw}=await scene(t);
+  t.mock.method(globalThis,'fetch',async()=>({
+    ok:true,json:async()=>JSON.parse(read('/local-models/cross-turret-assembly.json'))
+  }));
+  const sentry=arena.sentry;
+  const profiles=['sentry','cross','heavy','cross','sample','sentry'];
+  await arena.load('ul3','mixed',profiles);
+  assert.equal(arena.sentry,sentry);
+  assert.equal(loads.filter(n=>n.includes('sentry.glb')).length,1);
+  assert.equal(loads.filter(n=>n.includes('cross.glb')).length,1);
+  state.profile='mixed';
+  state.chassis=null;
+  state.chassisByProfile={
+    sentry:{...chassis,launcher:{projectile_count:2,projectile_radius:.0085}},
+    cross:{...JSON.parse(read('/local-models/cross-model.json')).chassis,
+           launcher:{projectile_count:3,projectile_radius:.01}}
+  };
+  state.cars.forEach((car,i)=>{
+    car.profile=profiles[i];
+    car.projectiles=[[1,2,3]];
+    car.projectile_ids=[i===1?2:0];
+    if(car.profile!=='sentry')delete car.drive;
+  });
+  arena.update(state);draw();
+  assert.deepEqual(arena.cars.map(o=>o.profile),profiles);
+  assert.equal(arena.shots[0][0].geometry.parameters.radius,.0085);
+  assert.equal(arena.shots[1][2].geometry.parameters.radius,.01);
+  assert.equal(arena.shots[2],undefined);
+  assert.ok(arena.cars[0].currDrive.steer);
+  assert.ok(arena.cars[1].currDrive.slides);
+  for(const i of [0,1,2]){
+    arena.draw(state,i,.016);
+    const cost=arena.cars.reduce((n,o)=>n+(o.cost??arena[o.profile][o.level+'Cost']),0);
+    assert.ok(cost<=129000);
+  }
+  const cross=arena.cross;
+  const tracked=[sentry,cross].map(asset=>{
+    const resources=new Set([asset.shadowMap,...asset.parts.flatMap(p=>[p.full,p.mid,p.lite])]);
+    const disposed=new Set();
+    for(const resource of resources)resource.addEventListener('dispose',()=>{
+      assert.ok(!disposed.has(resource));disposed.add(resource);
+    });
+    return ()=>[disposed.size,resources.size];
+  });
+  await arena.load('ul3','mixed',['cross','heavy']);
+  assert.equal(arena.sentry,null);
+  assert.equal(arena.cross,cross);
+  assert.equal(tracked[0]()[0],tracked[0]()[1]);
+  assert.equal(tracked[1]()[0],0);
+  await arena.load('ul3','sample');
+  assert.equal(arena.cross,null);
+  assert.equal(tracked[1]()[0],tracked[1]()[1]);
 });

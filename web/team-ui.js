@@ -10,7 +10,7 @@ const ctx=overlay.getContext('2d');
 const white='#fafafa',green='#56fd8c';
 let enabled=true,now=-Infinity,force=false;
 document.addEventListener('keydown',e=>{
-  if(e.code!=='KeyU'||e.repeat||e.ctrlKey||e.altKey||e.metaKey||document.querySelector('dialog[open]'))return;
+  if(!document.getElementById('visionBtn')?.hidden||e.code!=='KeyU'||e.repeat||e.ctrlKey||e.altKey||e.metaKey||document.querySelector('dialog[open]'))return;
   if(document.body.classList.contains('operating')){
     document.body.classList.toggle('teamLayer');now=-Infinity;return;
   }
@@ -33,9 +33,9 @@ export function updateTeamUI(s,car,view,mine){
   const color=p>=.9?'#ff82b1':p>=.7?'#ffab3d':green;
   const navigating=s.navigation?.enabled&&s.navigation.seat===car.i;
   field('CTRL',120,300,760,s.mode==='replay'?'REPLAY':navigating?'ODIN1':mine===car.i?'KEYBOARD':'WATCH',green);
-  field('CHASSIS',120,300,670,s.paused?'PAUSE':s.vehicles?.[car.i]?'CUSTOM':s.profile==='sentry'?'SENTRY':s.profile==='heavy'?'HEAVY':'OMNI',green);
+  field('CHASSIS',120,300,670,s.paused?'PAUSE':s.vehicles?.[car.i]?'CUSTOM':(car.profile??s.profile)==='sentry'?'SENTRY':(car.profile??s.profile)==='heavy'?'HEAVY':'OMNI',green);
   field('POWER',900,1080,625,Math.round(100*p)+'% SIM',color);
-  if(s.profile==='sentry')field('GYRO Z',900,1080,580,car.w.toFixed(2)+' rad/s',white);
+  if((car.profile??s.profile)==='sentry')field('GYRO Z',900,1080,580,car.w.toFixed(2)+' rad/s',white);
   else field('ESTOP',900,1080,580,'N/A',white);
   ctx.strokeStyle=green;ctx.lineWidth=2;ctx.strokeRect(900,1080-550,440,40);
   ctx.fillStyle=color;ctx.fillRect(900,1080-530-9,440*p,18);

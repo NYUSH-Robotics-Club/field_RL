@@ -372,17 +372,23 @@ def _assembly(i, spawn, spec, preload, shooter=None, gimbal=None):
     return ''.join(parts) + '</body>', ''.join(motors + steering) + extra_actuators, ''.join(exclude)
 
 
-def build(spawns, spec, shooter=None, gimbal=None):
+def build_parts(seats, spec, shooter=None, gimbal=None):
     preload = _preloads(spec)
     bodies, motors, exclude = zip(*(_assembly(i, s, spec, preload, shooter, gimbal)
-                                    for i, s in enumerate(spawns)))
+                                    for i, s, _ in seats))
     bodies = list(bodies)
     if shooter and gimbal:
         geo = cross.launcher_geometry(shooter, 0.28)
-        for i, spawn in enumerate(spawns):
+        for i, spawn, _ in seats:
             bodies.append(_projectiles(f'cart_{i}', spawn, shooter, geo, gimbal))
-    return ''.join(bodies), (f'<actuator>{"".join(motors)}</actuator>'
-                             f'<contact>{"".join(exclude)}</contact>')
+    return bodies, motors, exclude, ''
+
+
+def build(spawns, spec, shooter=None, gimbal=None):
+    seats = [(i, spawn, int(i >= len(spawns)//2)) for i, spawn in enumerate(spawns)]
+    bodies, motors, contact, assets = build_parts(seats, spec, shooter, gimbal)
+    return ''.join(bodies), (assets + '<contact>' + ''.join(contact) + '</contact>'
+                             '<actuator>' + ''.join(motors) + '</actuator>')
 
 
 @dataclass(frozen=True, slots=True)
@@ -843,7 +849,7 @@ class SentryCart:
             state['launcher'] = dict(
                 stage=self.stage, in_flight=self.ball_stage.count(cross.FLIGHT),
                 ammo=self.referee.ammo[self.index] if self.referee else None,
-                ammo_max=self.referee.ammo_max if self.referee else None,
+                ammo_max=self.referee.capacity[self.index] if self.referee else None,
                 friction1_rpm=round(float(shooter['friction1_rpm']), 1),
                 friction2_rpm=round(float(shooter['friction2_rpm']), 1),
                 launch_speed=round(self.launch_speed, 4),

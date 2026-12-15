@@ -1,5 +1,5 @@
 import {teamOf,numberText,progress,metric} from './match.js';
-import {mountVehicles} from './vehicles.js';
+import {mountVehicles,vehicleName,seatChassis,seatProfile} from './vehicles.js';
 import {comparePanel} from './comparison.js';
 import {cameraProfiles,CameraLab} from './camera.js';
 const inputIntervalMs=16;
@@ -50,9 +50,10 @@ function programs(api){
   $('programBtn').onclick=()=>{
     api.release();
     const state=api.getState();
-    $('driveVehicleName').textContent=(state?.vehicles?.[api.getSeat()]?.name||state?.chassis?.name||(state?.profile==='heavy'?'重载样车':'标准样车'))+' ›';
+    const chassis=seatChassis(state,api.getSeat());
+    $('driveVehicleName').textContent=vehicleName(state,api.getSeat())+' ›';
     dialog.showModal();
-    info.textContent=state?.chassis?'当前底盘由 crosstunnel '+state.chassis.controller+' 驱动四轮。这里的程序可以调整键盘输入。按 M 查看轮端数据。':'C++ 模块只处理本席的移动指令。打开选座或场地菜单、失焦或换座会退出程序。';
+    info.textContent=chassis?'当前底盘由 crosstunnel '+chassis.controller+' 驱动四轮。这里的程序可以调整键盘输入。按 M 查看轮端数据。':'C++ 模块只处理本席的移动指令。打开选座或场地菜单、失焦或换座会退出程序。';
   };
   mode.onchange=()=>{$('driveFile').hidden=mode.value!=='custom'};
   dialog.onclose=()=>{if(!ready)stop()};
@@ -279,7 +280,7 @@ function sensors(api,url){
       const sample=native?await depthFrame(r):await r.json();
       if(ticket!==version||sample.field!==api.getState()?.field||seat!==api.getFocus())return;
       cloud=sample;cloudPlot($('scan'),sample);
-      const yaw=api.getState().chassis?.odin1?.rpy_deg?.[2];
+      const yaw=seatChassis(api.getState(),seat)?.odin1?.rpy_deg?.[2];
       $('scanMount').hidden=sample.profile!=='odin1'||!Number.isFinite(yaw);
       if(!$('scanMount').hidden)$('scanMount').textContent=
         '静态场地预览 · 雷达前方朝上，安装偏航 '+yaw.toFixed(1)+'°（相对车头）';
@@ -295,7 +296,7 @@ function sensors(api,url){
   }
   function draw(now){
     if(card.hidden||document.hidden)return;
-    const s=api.getState(),seat=api.getFocus(),key=[s.field,s.profile,s.mode,seat].join('/');
+    const s=api.getState(),seat=api.getFocus(),key=[s.field,seatProfile(s,seat),s.mode,seat].join('/');
     if(signature!==key){reset();signature=key}
     if(current==='cloud'){
       if(laser.value&&!pending&&now>=nextScan){

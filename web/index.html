@@ -128,7 +128,7 @@
     </div>
     <div role="group" aria-label="热量模式">
       <span>热量</span>
-      <button data-heat-mode="standard">1级(40)</button>
+      <button data-heat-mode="standard">标准</button>
       <button data-heat-mode="practice">高热连发</button>
     </div>
     <button id="revive">复活 / 补弹 <small>全场车辆</small></button>
@@ -142,10 +142,17 @@
   <h2 class="rule">本席车辆</h2>
   <button id="controlsEntry">导入运动定义 <small id="vehicleName">标准样车</small></button>
   <h2 class="rule">全场车型</h2>
+  <button data-profile="mixed" hidden>混编战队 <small>默认阵容</small></button>
   <button data-profile="cross" hidden>过洞步兵 <small>四轮独立驱动</small></button>
   <button data-profile="sentry" hidden>哨兵 <small>双舵轮 + 双全向轮</small></button>
   <button data-profile="sample">标准样车 <small>STANDARD</small></button>
   <button data-profile="heavy">重载样车 <small>HEAVY</small></button>
+  <fieldset id="lineup" hidden>
+    <legend>自定义阵容</legend>
+    <label class="mirror"><input id="mirror" type="checkbox" checked> 双方同阵容</label>
+    <div id="slots"></div>
+    <button type="button" id="applyLineup">应用阵容</button>
+  </fieldset>
   <p id="fieldNote">切换场地或车型将重置本局进度和驾驶席。</p>
 </section>
 <section class="menu" id="seats" hidden>
@@ -158,7 +165,7 @@
   <div><h2>操作指南</h2><button aria-label="关闭" data-close><svg><use href="#close"/></svg></button></div>
   <dl>
    <dt class="import-only">导入车辆</dt><dd class="import-only">K 打开本席车辆，选择运动定义或 C/C++ 组合包。组合包可以先离线自检，再应用到本席。</dd>
-   <dt class="sentry-only" hidden>哨兵</dt><dd class="sentry-only" hidden>M 查看四轮实测数据。左前、右后为舵轮，右前、左后为全向轮。上部结构固定。</dd>
+   <dt class="sentry-only" hidden>哨兵</dt><dd class="sentry-only" hidden>M 查看四轮实测数据。左前、右后为舵轮，右前、左后为全向轮。</dd>
    <dt class="nav-only" hidden>地面导航</dt><dd class="nav-only" hidden>UL 3V3 红方 01 驾驶员按 C 选择 Odin1 导航模式。哨兵房主换车或观战后仍可按 C 管理红方 01。驾驶红方 01 时按移动键或空格即可接管。</dd>
    <dt>操作手</dt><dd>O 进入或离开固定车载视角，Esc 返回。U 叠加队内状态，F 切换全屏。</dd>
    <dt>驾驶</dt><dd>W / S 前进后退　A / D 左右平移</dd>

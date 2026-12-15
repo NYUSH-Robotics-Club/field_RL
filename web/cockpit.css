@@ -29,7 +29,7 @@ body.operating #notice{top:13%;z-index:5}
 #operatorHud .op-zones span{white-space:pre;text-align:center;font-variant-numeric:tabular-nums}
 #fieldList{overflow:auto;max-height:calc(100dvh - 94px)}
 #fieldList .timing{display:flex;gap:6px}
-#fieldList .timing button{display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid var(--line);padding:.55em 0}
+#fieldList .timing button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid var(--line);padding:.55em 0}
 #fieldList .timing button.active{border-color:var(--accent)}
 #crossTraining{border-block:1px solid var(--line);padding-top:8px;margin-bottom:8px}
 #crossTraining [role=group],#revive{display:flex;align-items:center;gap:5px;width:100%}
@@ -46,3 +46,19 @@ body.operating #notice{top:13%;z-index:5}
 #checkResult{display:block;color:var(--muted);font-size:12px;line-height:1.7;white-space:pre-line;margin-top:6px;font-variant-numeric:tabular-nums}
 #checkResult[data-status]{color:#ffbb90}
 #checkResult[data-status=passed]{color:#7fe2d3}
+
+#seats{width:362px}
+#cars .row button:first-child{justify-content:flex-start;gap:7px}
+#cars .row small{white-space:normal;text-align:right}
+#fieldList>button{min-height:36px}
+#lineup{position:relative;margin:12px 3px 0;padding:10px;border:1px solid var(--line);border-radius:8px;min-width:0}
+#lineup legend{font-weight:600;font-size:13px;padding:0 6px}
+#lineup .mirror{position:absolute;right:10px;top:-11px;padding:2px 4px;display:flex;gap:4px;align-items:center;font-size:12px;color:var(--muted);background:#101925}
+#mirror{margin:0;accent-color:var(--accent)}
+#slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 5px;margin:4px 0 10px}
+#slots label{color:var(--muted);font-size:12px;display:grid;gap:4px}
+#slots [data-team="0"]{color:#ff8991}
+#slots [data-team="1"]{color:#86bbff}
+#slots select{min-width:0;width:100%;font:inherit;font-size:13px;color:var(--ink);background:#1b2a3b;border:1px solid var(--line);border-radius:5px;padding:6px 2px}
+#applyLineup{width:100%;min-height:32px;background:var(--accent);color:#092331;font-weight:650}
+#applyLineup:hover{background:#9af3fa}

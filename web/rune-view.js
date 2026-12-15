@@ -38,11 +38,11 @@ export function mountRuneView(arena,camera,options={}){
   function update(state){
     const unavailable=!state?.powerRune;
     if(button.hidden!==unavailable)button.hidden=unavailable;
-    const canVision=Boolean(state?.powerRune?.interactive&&state?.profile==='cross'&&state?.mode!=='replay');
     if(visionBtn){
-      if(visionBtn.hidden!==!canVision)visionBtn.hidden=!canVision;
       const seat=options.getSeat?options.getSeat():-1;
       const car=seat>=0?state?.cars?.[seat]:null;
+      const canVision=Boolean(car&&state.powerRune?.interactive&&(car.profile??state.profile)==='cross'&&state.mode!=='replay');
+      if(visionBtn.hidden!==!canVision)visionBtn.hidden=!canVision;
       const vis=car?.drive?.vision;
       visionOn=Boolean(canVision&&vis?.enabled);
       visionBtn.setAttribute('aria-pressed',visionOn?'true':'false');

@@ -50,16 +50,16 @@ export function mountNavigation(send,close){
   };
   off.onclick=()=>{if(!off.disabled){stop();close()}};
   return {stop,update(s,mine,admin=false){
-    const nav=s.navigation;
-    if(sentry!==(s.profile==='sentry')){
-      sentry=s.profile==='sentry';
+    const nav=s.navigation,profile=s.cars?.[0]?.profile??s.seatProfiles?.[0]??s.profile;
+    if(sentry!==(profile==='sentry')){
+      sentry=profile==='sentry';
       mode.innerHTML=options(sentry?sentryModes:sampleModes);
       mode.value=sentry?'patrol':'auto';
       selected=null;
     }
     const host=sentry&&admin;
     const supported=sentry?s.field==='ul3'&&(mine===0||host):
-      (!s.profile||s.profile==='sample')&&(!s.field||s.field==='ul3');
+      (!profile||profile==='sample')&&(!s.field||s.field==='ul3');
     panel.hidden=!supported||nav?.seat!==0||s.mode==='replay';
     seat=!panel.hidden&&(host||mine===nav.seat)?nav.seat:null;
     mode.disabled=enable.disabled=seat===null||!!(s.paused||s.ended||s.loading||s.error);

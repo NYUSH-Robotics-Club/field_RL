@@ -489,18 +489,17 @@ def assembly(i, spawn, spec, team=0, shooter=None, gimbal=None):
     return ''.join(parts)+'</body>', ''.join(actuators), ''.join(exclude)
 
 
-def build(spawns, spec, shooter=None, gimbal=None):
+def build_parts(seats, spec, shooter=None, gimbal=None):
     if shooter is None and SHOOTER_INSTALLED:
         shooter = shooter_definition()
     if gimbal is None and shooter and GIMBAL_INSTALLED:
         gimbal = gimbal_definition()
-    teams = [int(i >= len(spawns)//2) for i in range(len(spawns))]
-    bodies,motors,contact = zip(*(assembly(i,s,spec,teams[i],shooter,gimbal) for i,s in enumerate(spawns)))
+    bodies,motors,contact = zip(*(assembly(i,s,spec,team,shooter,gimbal) for i,s,team in seats))
     bodies,motors,contact = list(bodies),list(motors),list(contact)
     if shooter:
         geo = launcher_geometry(shooter, _front(spec))
         launchers = []
-        for i,spawn in enumerate(spawns):
+        for slot, (i, spawn, _) in enumerate(seats):
             name = f'cart_{i}'
             if gimbal:
                 mount = gimbal['kinematics']['launcher_mount']['pos_m']
@@ -508,23 +507,30 @@ def build(spawns, spec, shooter=None, gimbal=None):
                 turret,turret_actuators = _gimbal(name,gimbal,body)
                 # The turret is emitted inside the vehicle body, and the
                 # launcher rides on the head.
-                bodies[i] = bodies[i][:-len('</body>')] + turret + '</body>'
+                bodies[slot] = bodies[slot][:-len('</body>')] + turret + '</body>'
                 launchers.append(actuators+turret_actuators)
                 structure = [name, *(name+'_'+part for part in ('yaw','lift','head','launcher'))]
-                contact[i] += exclude + ''.join(
+                contact[slot] += exclude + ''.join(
                     f'<exclude body1="{a}" body2="{b}"/>' for a,b in combinations(structure, 2))
             else:
                 body,actuators,exclude = _launcher(name,shooter,geo)
                 # The launcher is welded to the chassis, so it is emitted inside
                 # the vehicle body rather than as a sibling.
-                bodies[i] = bodies[i][:-len('</body>')] + body + '</body>'
+                bodies[slot] = bodies[slot][:-len('</body>')] + body + '</body>'
                 launchers.append(actuators)
-                contact[i] += exclude
+                contact[slot] += exclude
             bodies.append(_projectiles(name,spawn,shooter,geo,gimbal))
         # The drive actuators follow the wheel actuators so the wheel order
         # of the sample car stays the same.
         motors = motors + launchers
-    return ''.join(bodies), _guard_asset()+'<contact>'+''.join(contact)+'</contact><actuator>'+''.join(motors)+'</actuator>'
+    return bodies, motors, contact, _guard_asset()
+
+
+def build(spawns, spec, shooter=None, gimbal=None):
+    seats = [(i, spawn, int(i >= len(spawns)//2)) for i, spawn in enumerate(spawns)]
+    bodies, motors, contact, assets = build_parts(seats, spec, shooter, gimbal)
+    return ''.join(bodies), (assets + '<contact>' + ''.join(contact) + '</contact>'
+                             '<actuator>' + ''.join(motors) + '</actuator>')
 
 
 class CrossCart:
@@ -938,7 +944,7 @@ class CrossCart:
             state['launcher'] = dict(
                 stage=self.stage, in_flight=self.ball_stage.count(FLIGHT),
                 ammo=self.referee.ammo[self.index] if self.referee else None,
-                ammo_max=self.referee.ammo_max if self.referee else None,
+                ammo_max=self.referee.capacity[self.index] if self.referee else None,
                 friction1_rpm=round(float(shooter['friction1_rpm']),1),
                 friction2_rpm=round(float(shooter['friction2_rpm']),1),
                 launch_speed=round(self.launch_speed,4),

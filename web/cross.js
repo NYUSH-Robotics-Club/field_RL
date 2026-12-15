@@ -146,8 +146,9 @@ function createPanel() {
   function render() {
     if (panel.hidden) return;
     const drive = car?.drive, referee = car?.referee;
-    const massKg = state.chassis?.total_mass_kg ?? state.chassis?.mass_kg;
-    const source = state.chassis?.total_mass_kg == null ? '底盘' : '整车';
+    const chassis = state.chassisByProfile?.cross ?? state.chassis;
+    const massKg = chassis?.total_mass_kg ?? chassis?.mass_kg;
+    const source = chassis?.total_mass_kg == null ? '底盘' : '整车';
     setText(mass, Number.isFinite(massKg) ? `${source} · ${format(massKg, 1, 2)} kg` : '');
     const limited = drive?.limited;
     const clipping = Array.isArray(limited) ? limited.some(Boolean) : limited;
@@ -206,13 +207,17 @@ function createPanel() {
   window.addEventListener('keydown', event => {
     if (event.code !== 'KeyM' || event.repeat || event.isComposing || event.defaultPrevented ||
         event.ctrlKey || event.metaKey || event.altKey || root.hidden || event.target.isContentEditable ||
-        event.target.closest?.('input,select,textarea') || document.querySelector('dialog[open],body.operating')) return;
+        event.target.closest?.('input,select,textarea') || document.querySelector('dialog[open],body.operating,.menu:not([hidden])')) return;
     event.preventDefault();
     toggle.click();
   });
 
   return (s, current) => {
-    root.hidden = s.profile !== 'cross';
+    root.hidden = (current?.profile ?? s.profile) !== 'cross';
+    if (root.hidden && !panel.hidden) {
+      panel.hidden = true;
+      toggle.setAttribute('aria-expanded', 'false');
+    }
     state = s;
     car = current;
     if (!root.hidden) render();
@@ -221,6 +226,6 @@ function createPanel() {
 
 let refresh;
 export function updateCross(s, car) {
-  if (!refresh && s.profile === 'cross') refresh = createPanel();
+  if (!refresh && (car?.profile ?? s.profile) === 'cross') refresh = createPanel();
   refresh?.(s, car);
 }

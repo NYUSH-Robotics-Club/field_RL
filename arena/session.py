@@ -8,7 +8,7 @@ import queue
 from pathlib import Path
 import threading
 import time
-from .world import World, PERIOD, FIELDS, STOP, PROFILES
+from .world import World, PERIOD, FIELDS, STOP, PROFILES, lineup
 from .league import duration
 from .rune import rune_display
 from .cart import parse_vehicle
@@ -28,15 +28,16 @@ def scalar(value, low=-1, high=1):
 
 
 class Room:
-    def __init__(self, first, folder, factory=World, profile='sample', *, engagement_policy=None):
+    def __init__(self, first, folder, factory=World, profile='sample', *, engagement_policy=None,
+                 seat_profiles: list[str] | tuple[str, ...] | None = None):
         self.factory = factory
         self.folder = Path(folder)
         self.folder.mkdir(exist_ok=True, parents=True)
         self.world = None
         self.initial_field = first
         self.pending = first
-        self.profile = profile
-        self.pending_profile = profile
+        self.profile = self.pending_profile = 'mixed' if seat_profiles is not None else profile
+        self.pending_seats = seat_profiles
         self.pending_relief = False
         self.vehicle_edits = {}
         self.vehicle_rev = {}
@@ -71,6 +72,8 @@ class Room:
         extra = '-relief' if self.world.relief else ''
         if self.free:
             extra += '-free-ball' if self.world.ball else '-free'
+        if self.profile == 'mixed':
+            extra += '-' + '-'.join(self.world.seat_profiles)
         if self.world.vehicles:
             key = json.dumps(self.world.vehicles,sort_keys=True,ensure_ascii=True)
             extra += '-' + sha256(key.encode()).hexdigest()[:16]
@@ -91,6 +94,8 @@ class Room:
         self.publish()
         try:
             options = dict(profile=self.pending_profile)
+            if self.pending_seats is not None:
+                options['seat_profiles'] = self.pending_seats
             if self.pending_relief and requested == 'ul3':
                 options['relief'] = True
             if self.free:
@@ -111,6 +116,7 @@ class Room:
             self.bind_navigation()
             self.vehicle_rev.clear()
             self.profile = self.pending_profile
+            self.round_id += 1
             self.cursor = None
             self.paused = False
             self.restore_archive()
@@ -124,6 +130,7 @@ class Room:
             try:
                 rec = json.loads(self.file().read_bytes())
                 if (rec['field'] == self.world.field and rec.get('profile') == self.profile
+                        and (self.profile != 'mixed' or rec.get('seatProfiles') == list(self.world.seat_profiles))
                         and rec.get('vehicles',{}) == self.world.vehicles
                         and rec.get('relief',False) == self.world.relief
                         and rec.get('free',False) == self.free
@@ -153,7 +160,7 @@ class Room:
                 self.errors.put((None, '本局最后一帧异常，已跳过'))
         if len(self.frames) > 1:
             archive = dict(field=self.world.field, profile=self.profile, version=VERSION, frames=self.frames,
-                           vehicles=self.world.vehicles.copy(), relief=self.world.relief,
+                           seatProfiles=list(self.world.seat_profiles), vehicles=self.world.vehicles.copy(), relief=self.world.relief,
                            free=self.free, duration=self.world.duration, practiceBall=bool(self.world.ball))
             try:
                 tmp = self.file().with_suffix('.tmp')
@@ -189,7 +196,8 @@ class Room:
         self.vision_seats.clear()
 
     def rebuild_world(self, free, ball):
-        candidate = self.factory(self.world.field, profile=self.profile, free=free,
+        options = dict(seat_profiles=self.world.seat_profiles) if self.profile == 'mixed' else {}
+        candidate = self.factory(self.world.field, profile=self.profile, free=free, **options,
                                  relief=self.world.relief, ball=ball)
         for seat, definition in self.world.vehicles.items():
             candidate.set_vehicle(int(seat), parse_vehicle(definition))
@@ -233,7 +241,7 @@ class Room:
                 raise ValueError('请先选择驾驶席')
             if self.cursor is not None:
                 raise ValueError('请先退出回放')
-            if not self.world or getattr(self.world, 'rune', None) is None:
+            if self.world.seat_profiles[seat] != 'cross' or self.world.rune is None:
                 raise ValueError('仅 RMUC 场地过洞步兵支持一键能量机关视觉识别')
             want = msg.get('enabled')
             if want is None:
@@ -352,12 +360,31 @@ class Room:
             self.step_deltas.clear()
         elif op == 'relief' and self.world.field == 'ul3' and type(msg.get('value')) is bool:
             self.pending_relief = value
+            self.pending_seats = self.world.seat_profiles if self.profile == 'mixed' else None
             self.pending_profile = self.profile
             self.pending = self.world.field
         elif op == 'field' and msg.get('field') in FIELDS:
+            self.pending_seats = (self.world.seat_profiles if self.profile == 'mixed'
+                                  and msg['field'] == self.world.field else None)
             self.pending = msg['field']
             self.pending_profile = self.profile
+        elif op == 'lineup' or (op == 'profile' and ('teamProfiles' in msg or 'seatProfiles' in msg)):
+            count = len(self.world.carts)
+            if ('teamProfiles' in msg) == ('seatProfiles' in msg):
+                raise ValueError('请选择对称阵容或逐席阵容')
+            seats = msg.get('seatProfiles')
+            if 'teamProfiles' in msg:
+                team = msg['teamProfiles']
+                if not isinstance(team, (list, tuple)) or len(team) != count // 2:
+                    raise ValueError('阵容与当前场地的席位数不符')
+                seats = team * 2
+            if seats is None:
+                raise ValueError('缺少阵容')
+            self.pending_seats = lineup('mixed', count, seats)
+            self.pending_profile = 'mixed'
+            self.pending = self.world.field
         elif op == 'profile' and msg.get('profile') in PROFILES:
+            self.pending_seats = None
             self.pending_profile = msg['profile']
             self.pending = self.world.field
         elif op == 'pause':
@@ -455,6 +482,8 @@ class Room:
         payload = dict(frame, targetMode=frame.get('targetMode', 'static'),
                        heatMode=frame.get('heatMode', 'standard'),
                        type='state', profiles=PROFILES, chassis=getattr(self.world, 'chassis', None),
+                       seatProfiles=self.world.seat_profiles if self.world else [],
+                       chassisByProfile=self.world.chassis_by_profile if self.world else {},
                        vehicleRev=self.vehicle_rev, vehicles=self.world.vehicles if self.world else {},
                        relief=self.world.relief if self.world else False, field=self.world.field if self.world else self.loading,
                        ready=self.world is not None, loading=self.loading, error=self.fault, profile=self.profile,
@@ -462,12 +491,12 @@ class Room:
                        mode='replay' if self.cursor is not None else ('record' if self.recording else 'drive'),
                        replayTime=round(self.cursor or 0.,3), hasReplay=self.archive is not None,
                        replayDuration=self.timestamps[-1] if self.cursor is not None else 0.,
-                       cars=[dict(c, driver=drivers.get(c['i'])) for c in frame['cars']])
+                       cars=[dict(c, profile=self.world.seat_profiles[c['i']], driver=drivers.get(c['i'])) for c in frame['cars']])
         if payload['ready'] and not self.loading:
             if self.world and getattr(self.world, 'rune', None) is not None and self.cursor is None:
                 payload['powerRune'] = self.world.rune.state()
             else:
-                payload['powerRune'] = rune_display(payload['field'], self.profile, frame['t'])
+                payload['powerRune'] = rune_display(payload['field'], self.world.profile, frame['t'])
             if has_navigation(self.world):
                 own = frame['cars'][NAV_SEAT].get('referee') if self.cursor is None else None
                 payload['navigation'] = self.navigation.status(own)

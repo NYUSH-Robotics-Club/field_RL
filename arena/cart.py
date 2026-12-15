@@ -163,12 +163,19 @@ class Cart:
     """Wheel drive only. One instance per cart per MjData; call before mj_step."""
 
     def __init__(self, model, i: int, profile: str | CartProfile = 'sample'):
-        self.profile = _configured(profile)
+        self.config = self.profile = _configured(profile)
         # The normalized drive may have lower limits than the packaged defaults.
         self.calibration = replace(SAMPLE_CHASSIS, max_linear_mps=self.profile.max_linear_mps,
                                    max_angular_radps=self.profile.max_angular_radps)
         name = f'cart_{i}'
+        self.index = i
         self.body_id = model.body(name).id
+        shell = model.geom(f'{name}_shell')
+        self.shell = shell.id
+        self.half_size = shell.size.copy()
+        self.armor_radius = float(np.linalg.norm(self.half_size))
+        self.disabled = False
+        self.referee = None
         self.camera_name = f'{name}_camera'
         root = model.joint(f'{name}_root')
         self.qpos_adr = int(root.qposadr[0])
@@ -188,6 +195,52 @@ class Cart:
         self.wheel_rates = np.zeros(4)
         self.gyro_z = 0.
 
+    projectile_type = None
+    ball_stage = ()
+    sides = ('front', 'right', 'rear', 'left')
+
+    def armor_world(self, data):
+        center = data.xpos[self.body_id]
+        axes = data.xmat[self.body_id].reshape(3, 3).T
+        size = self.half_size
+        faces = []
+        for i, sign in enumerate((1, -1, -1, 1)):
+            axis = i % 2
+            normal = sign * axes[axis]
+            faces.append(dict(index=i, geom=self.shell, normal=normal,
+                              face=center + size[axis] * normal, tangent=axes[1-axis],
+                              up=axes[2], half=(size[1-axis], size[2])))
+        return faces
+
+    def reset(self):
+        self.enable()
+        self._target.fill(0.)
+        self._time = -1.
+
+    def disable(self, data):
+        self.disabled = True
+        self._target.fill(0.)
+        data.qfrc_applied[self._wheel_vels] = 0.
+
+    def enable(self):
+        self.disabled = False
+
+    def observe_disabled(self, data):
+        self.wheel_rates.fill(0.)
+        self.gyro_z = float(data.qvel[self.qvel_adr + 5])
+
+    def prepare(self, data):
+        pass
+
+    def begin_flight_step(self, data):
+        pass
+
+    def flying(self):
+        return iter(())
+
+    def projectiles(self, data):
+        return []
+
     def drive(self, data, forward: float, left: float, turn: float, boost: bool, brake: bool,
               feed: bool = False, fire: bool = False):
         """Apply new wheel torques. Brake overrides movement and cancels slew.
@@ -203,7 +256,7 @@ class Cart:
         if brake or not (isfinite(forward) and isfinite(left) and isfinite(turn)):
             target.fill(0.)
         else:
-            vx, vy, yaw = drive_target(forward, left, turn, boost, self.profile)
+            vx, vy, yaw = drive_target(forward, left, turn, boost, self.config)
             # Bound the norm, including diagonal commands and changes of heading.
             delta = hypot(vx - target[0], vy - target[1])
             if delta > self._linear_step:
@@ -226,7 +279,7 @@ class Cart:
         self.gyro_z = float(data.qvel[self.qvel_adr + 5])
         error = _MIX @ target - self.wheel_rates
         gravity = self._slope @ base[2, :2]
-        limit = self.profile.wheel_torque_nm
+        limit = self.config.wheel_torque_nm
         torque = np.clip((.38 if brake else .26) * error + gravity, -limit, limit)
         # Overwrite, never accumulate. Do not clear another cart's forces.
         data.qfrc_applied[self._wheel_vels].reshape(4, 4)[:, 1:] = axes * torque[:, None]
