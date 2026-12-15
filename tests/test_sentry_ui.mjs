@@ -291,7 +291,7 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   assert.equal(await q('#sentryWheels tbody tr').count(),4);
   await q('#sentryCombat').waitFor();
   const telemetry=await q('#sentryCombat').innerText();
-  assert.match(telemetry,/血量 400\/400 · 弹量 750\/750 · 热量 0\/240/);
+  assert.match(telemetry,/血量 400\/400 · 弹量 750\/750 · 热量 0\/260/);
   assert.match(telemetry,/云台 Y -?\d+\.\d° \/ P -?\d+\.\d°/);
   await click('#seatBtn');
   for(const [mode,label] of [['center','中央驻留'],['patrol','巡航'],['supply','返回补给'],
@@ -328,7 +328,8 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   }
   assert.equal(await q('[data-ref=hp]').innerText(),'400 / 400');
   assert.equal(await q('[data-ref=ammo]').innerText(),'750 / 750');
-  assert.equal(await q('[data-ref=heat]').innerText(),'0 / 240');
+  assert.equal(await q('[data-ref=heat]').innerText(),'0 / 260');
+  assert.match(await q('[data-ref=round]').innerText(),/^哨兵 7 · 200 金币/);
   assert.match(await q('[data-ref=watts]').innerText(),/^\d+\.\d \/ 100 W$/);
   assert.match(await q('[data-ref=buffer]').innerText(),/^\d+\.\d \/ 60 J$/);
   await page.keyboard.press('Escape');
@@ -353,5 +354,25 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   await click('#field');await click('[data-profile=sentry]');
   await waitText('confirmTitle','哨兵');await click('#apply');await ready('哨兵');
   assert.equal(requests.length,2);
+  const calibration=async()=>{
+    const response=await page.request.get(new URL('/api/camera-profile',url).href);
+    const preset=await response.json();
+    assert.equal(preset.id,'hikvision');
+    assert.ok(!('source' in preset || 'metadata' in preset));
+    await click('#sensorsBtn');
+    await click('[data-page=vision]');
+    await q('#lens').selectOption('hikvision');
+    await waitText('visionInfo',preset.width/preset.scale+'×'+preset.height/preset.scale+' · 标记 ID 42');
+    await click('#closeLab');
+  };
+  await calibration();
+  await click('#field');await click('[data-profile=cross]');await click('#apply');
+  await ready('过洞步兵');
+  await calibration();
+  await waitText('roundStatus','步兵 3 · 200 金币');
+  await page.keyboard.press('j');
+  await waitText('roundStatus','步兵 3 · 190 金币');
+  await click('#field');await click('[data-choice="power burst"]');
+  await q('[data-choice="power burst"][aria-pressed=true]').waitFor();
   assert.deepEqual(errors,[]);
 });

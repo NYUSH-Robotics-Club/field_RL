@@ -61,3 +61,28 @@ export PLAYWRIGHT_BROWSERS_PATH="$D/pw"
 ```
 
 浏览器测试将三张场地的 MuJoCo 初始状态传给页面。已用 Chromium 和 SwiftShader 检查 UL 3V3 的 6 个席位、UL 1V1 的 2 个席位及 UC 的 10 个席位。三个场地均验证了三套配置下的正常识别、关板与零曝光反例，以及定点板的横移、出视野与重新进入。UC 使用轻量显示几何。该测试未测量 实物镜头或设备时延。
+
+## Hikvision 外部预设
+
+过洞步兵和哨兵房间都可以依次选择「传感器」「相机」「Hikvision · 外部配置」查看标定板。修改 [camera-hikvision.json](../profiles/camera-hikvision.json) 后重新打开传感器面板。服务端重新读取配置，仅向预览发送数值子集。配置缺失或无效时仍可选择内置镜头。此选项独立于操作手镜头、机器人控制和 MuJoCo 物理模型。
+
+| 字段 | 取值依据 |
+| --- | --- |
+| 参考仓库 | `crosstunnel-infantry` 的 `828d42885556acfbd530a345ff9c9a01de331af1`，`tools/windows/operator_config.example.json`、`EcatV2_Master/src/application/basic_move/scripts/ssh_input_receiver.py` 提供 V4L2 流示例 640 × 480、15 fps。未找到对应 Hikvision 实测矩阵、畸变、延迟或安装测量值。 |
+| `width`、`height` | [MV-CA016-10UC 参数表第 2 页](https://www.rmaelectronics.com/content/HikRobot/CameraDatasheets/MV-CA016-10UMUC.pdf#page=2)，IMX273，1440 × 1080，像元 3.45 µm。 |
+| `intrinsics` | 6 mm 镜头假设，焦距换算为 1739.13 px，主点取图像中心。单位为原尺寸像素。 |
+| `distortion` | 按 `k1,k2,p1,p2,k3` 顺序，默认理想镜头。无实测值，`metadata.calibrated` 为 false。 |
+| `mounts` | `cross` 和 `sentry` 各有一项。相对于标定预览镜头的局部平移（米）和旋转（度），局部轴为右、上、后。平移后按 Z、Y、X 顺序应用 yaw、pitch、roll。初值为恒等变换。 |
+| `fps`、`latency_ms`、`noise` | 30 fps、33 ms 和零噪声为可替换的仿真假设。标定面板保持原有刷新节奏和独立噪声滑条，不模拟采集队列及测距。 |
+
+[加载器](../arena/camera_config.py) 每次调用都读取文件。显式路径优先于 `RM_CAMERA_CONFIG`，其次为项目默认文件。可以用字典覆盖单个参数，其他字段保留原值。直接调用遇到非法值会报错。文件路径和元数据只保留在服务端。
+
+```python
+from arena.camera_config import load_camera_config
+
+camera = load_camera_config(profile='sentry')
+other = load_camera_config('/tmp/lab.json', profile='cross', overrides={'fps': 45})
+temporary = load_camera_config({'latency_ms': 0}, profile='cross')
+```
+
+在两种车型中选择默认外部配置，标定板自检预览为 360 × 270，标记编号为 42。此检查验证的是浏览器标定板图像和参数加载，不能校验实物镜头的精度。

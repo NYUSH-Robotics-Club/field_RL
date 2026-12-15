@@ -1,6 +1,6 @@
-import {sideOf,displayTime,numberText,phase,result,metric} from './match.js';
+import {sideOf,displayTime,numberText,phase,result,metric,roundStatus} from './match.js';
 import {Arena,fields,teams} from './arena.js';
-import {updateCross} from './cross.js';
+import {updateCross,matchStatus} from './cross.js';
 import {updateTeamUI} from './team-ui.js';
 import {mountLab,startControlLoop} from './lab.js';
 import {profileNames,vehicleName} from './vehicles.js';
@@ -200,6 +200,11 @@ $('fullscreen').onclick=async()=>{
   try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
   catch{toast('浏览器暂不支持全屏')}
 };
+$('exchange').onclick=()=>send('exchange',{seat:mine,lots:1});
+for(const button of all('[data-choice]'))button.onclick=()=>{
+  const [chassis,launcher]=button.dataset.choice.split(' ');
+  send('performance',{seat:mine,chassis,launcher});
+};
 window.addEventListener('keydown',e=>{
   if(e.code==='Space'&&state?.navigation?.enabled&&mine===state.navigation.seat&&blocked()){
     e.preventDefault();navigation.stop();return;
@@ -215,6 +220,9 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();if(!e.repeat)press(e.code,true);return;
   }
   if(e.repeat)return;
+  if(e.code==='KeyJ'&&!blocked()&&active()&&state.cars[mine]?.referee?.can_exchange){
+    e.preventDefault();$('exchange').click();return;
+  }
   if(e.code==='KeyB'&&!operating&&!blocked()&&loaded)runeView.toggle();
   if(e.code==='KeyU'&&!blocked()&&loaded){e.preventDefault();runeView.toggleVision();return}
   if(e.code==='KeyO'&&!blocked()){e.preventDefault();cockpit(!operating);return}
@@ -300,6 +308,18 @@ function icon(id,href,text){
 function hud(s){
   const car=s.cars[focus]||s.cars[0], replay=watching(),rec=s.mode==='record',end=s.ended;
   const navLabel=navigation.update(s,mine);
+  const own=s.cars[mine]?.referee;
+  $('track').classList.toggle('videoBlocked',!!(arena.view===1&&car.referee?.video_blocked));
+  $('roundOptions').hidden=replay||own?.coins==null||own.role==='sentry';
+  if(!$('roundOptions').hidden){
+    $('exchange').disabled=!own.can_exchange||s.paused||end;
+    set('exchangeLabel','J · 10 金币 / '+(own.role==='heavy'?1:10)+' 发');
+    $('performance').hidden=own.role!=='infantry';
+    const choice=s.nextPerformance?.[mine]?.join(' ')??'hp cooling';
+    for(const button of all('[data-choice]'))button.setAttribute('aria-pressed',String(choice===button.dataset.choice));
+  }
+  $('roundStatus').hidden=!car.referee?.role;
+  if(car.referee?.role)set('roundStatus',[roundStatus(car.referee),matchStatus(car.referee)].filter(Boolean).join(' · '));
   $('navHint').hidden=s.profile!=='sentry'||$('navigation').hidden;
   if(operating){
     opHud.update(s,car,{mine,admin,held,online:online(),fps:rateFPS,latency,navLabel,

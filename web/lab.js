@@ -214,6 +214,25 @@ function sensors(api,url){
   const pack=()=>packs.find(p=>p.id===laser.value);
   const selectPack=()=>{$('fineChoice').hidden=!pack()?.native_grid};
   options(lens,cameraProfiles);
+  let external=null, lensRequest=0;
+  const preset=()=>external && lens.value===external.id ? external : lens.value;
+  async function refreshLens(profile){
+    const ticket=++lensRequest;
+    let next=null;
+    if(profile==='sentry'||profile==='cross'){
+      try{
+        const response=await fetch(url('/api/camera-profile'),{cache:'no-store'});
+        if(response.ok)next=await response.json();
+      }catch{ /* The bundled presets still work offline. */ }
+    }
+    if(ticket!==lensRequest)return;
+    const selected=lens.value;
+    external=next;
+    const presets=next?[...cameraProfiles,next]:cameraProfiles;
+    options(lens,presets);
+    if(presets.some(p=>p.id===selected))lens.value=selected;
+    else if(selected==='hikvision')api.toast('外部相机配置不可用，已恢复默认预览');
+  }
   function reset(){
     version++;last=nextScan=measure=total=0;rate='';cloud=null;
     selectPack();$('cloudFile').disabled=true;$('scanMount').hidden=true;
@@ -222,7 +241,7 @@ function sensors(api,url){
     camera?.dispose();camera=null;
   }
   function close(){
-    reset();card.hidden=true;document.body.classList.remove('inspecting');
+    reset();signature='';card.hidden=true;document.body.classList.remove('inspecting');
     head.setAttribute('aria-expanded','false');
   }
   $('closeLab').onclick=close;
@@ -259,7 +278,7 @@ function sensors(api,url){
     const active=camera, seat=api.getFocus(), name=lens.value;
     const btn=$('fullFile');btn.disabled=true;
     try{
-      const result=active.frame(seat,name,chart.value==='test'?true:chart.value==='fixed'?'fixed':false,
+      const result=active.frame(seat,preset(),chart.value==='test'?true:chart.value==='fixed'?'fixed':false,
         {exposure:+$('exposure').value,noise:+$('noise').value,distortion:1,native:true});
       if(!result)throw Error();
       $('pixels').toBlob(b=>{
@@ -296,7 +315,7 @@ function sensors(api,url){
   function draw(now){
     if(card.hidden||document.hidden)return;
     const s=api.getState(),seat=api.getFocus(),key=[s.field,s.profile,s.mode,seat].join('/');
-    if(signature!==key){reset();signature=key}
+    if(signature!==key){reset();signature=key;refreshLens(s.profile)}
     if(current==='cloud'){
       if(laser.value&&!pending&&now>=nextScan){
         const dt=1000/(pack()?.hz||10);
@@ -311,16 +330,22 @@ function sensors(api,url){
       try{
         camera??=new CameraLab(api.arena,$('pixels'));
         const board=chart.value==='test'?true:chart.value==='fixed'?'fixed':false;
-        const result=camera.frame(seat,lens.value,board,{exposure:+$('exposure').value,noise:+$('noise').value,distortion:1});
+        const result=camera.frame(seat,preset(),board,{exposure:+$('exposure').value,noise:+$('noise').value,distortion:1});
         if(result)$('visionInfo').textContent=result.width+'×'+result.height+' · '+(result.id==null?'未检出标记':'标记 ID '+result.id);
       }catch(e){close();api.toast('相机预览不可用');console.error(e)}
     }else{
       compare(s);
       for(const i of [0,1])$('team'+i).textContent=numberText(s,i);
       $('pointsType').textContent=metric(s);
-      $('pointsRule').textContent=s.legacy?'旧版录像仅展示行驶轨迹。':!s.zones.length?'本场地暂无控制度结算。':
+      const match=s.referee?.attack;
+      $('pointsRule').textContent=s.legacy?'旧版录像仅展示行驶轨迹。':
+        match&&s.field==='ul1'?'首次扣血时间用于同血量判定。双方满血时比较总发弹量及首次发弹时间。':
+        !s.zones.length?'本场地暂无控制度结算。':
         s.free?'自由训练不扣控制度。多区同时控制时，分别累加各区持有时间。':
-        '进度满 5 占领。每控制一区，每秒扣对方 1 点控制度。双方争夺时进度暂停。仅模拟控区。';
+        '进度满 5 占领。每控制一区，每秒扣对方 1 点控制度。双方争夺时进度暂停。'+
+          (match?'每次战亡扣己方 10 点。':'仅模拟控区。');
+      if(match)$('pointsRule').textContent+=' 红 / 蓝攻击伤害 '+match.join(' / ')+
+        '，剩余血量 '+s.referee.hp.join(' / ')+(s.field==='ul1'?'，发弹量 '+s.referee.shots.join(' / '):'');
       $('history').textContent=s.zones.map(z=>z.name+'　'+teamOf(z.owner)+'　'+progress(z)).join('\n');
       card.querySelector('.audit').hidden=s.scores[0]==null;
       $('contactLog').hidden=!s.ball;

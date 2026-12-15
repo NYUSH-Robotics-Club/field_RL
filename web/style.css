@@ -182,3 +182,6 @@ dialog dt{color:var(--accent)}
   #sentryDrive{top:calc(100% + 6px);bottom:auto}
 }
 #navEstimate{white-space:pre-line;font-variant-numeric:tabular-nums}
+#roundStatus{font-size:12px;line-height:1.5;color:#a4e6f4;margin-top:6px}
+#performance [aria-pressed=true]{color:#9ff4db;background:#193e49}
+#track.videoBlocked::after{content:'裁判系统 · 图传暂停';position:absolute;inset:0;display:grid;place-items:center;color:#ffcf9e;background:#071320;pointer-events:none}

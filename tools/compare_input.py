@@ -7,6 +7,7 @@ import argparse
 from hashlib import sha256
 import itertools
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -19,7 +20,7 @@ if __package__ in (None, ''):
 
 from arena.cart import drive_target
 
-CONTROL = Path(__file__).resolve().parents[2] / 'rm-ecat' / 'control'
+CONTROL = Path(os.environ.get('RM_REFERENCE_ROOT', Path(__file__).resolve().parents[2])) / 'rm-ecat' / 'control'
 KEYS = ('W', 'S', 'A', 'D', 'Q', 'E', 'Shift')
 EXPRESSION_SHA256 = '737c89d071b0c8c1174ebeceed954819e975fddce9f1be6d3af56e4cb39ea40f'
 

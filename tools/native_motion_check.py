@@ -8,6 +8,7 @@ from hashlib import sha256
 from itertools import product
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ if __package__ in (None, ''):
 from arena.cart import DX, DY, RADIUS, MAX_LINEAR, MAX_ANGULAR
 from arena.world import World, STOP, PERIOD
 
-UPSTREAM = ROOT.parent / 'rm-ecat/EcatV2_Master/src/application/basic_move/native/upstream'
+UPSTREAM = Path(os.environ.get('RM_REFERENCE_ROOT', ROOT.parent)) / 'rm-ecat/EcatV2_Master/src/application/basic_move/native/upstream'
 SOURCES = tuple('adapters/chassis/' + name + '_chassis_strategy.c'
                 for name in ('omni', 'mecanum', 'swerve'))
 HEADERS = ('core/chassis/chassis_strategy.h', 'core/common/robot_status.h', 'config/config_types.h')

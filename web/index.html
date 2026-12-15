@@ -58,6 +58,7 @@
       </button>
     </div>
     <div class="tele-head"><span id="carTag">观战</span><span id="carMode">待命</span></div>
+    <div id="roundStatus" hidden></div>
     <div class="reading"><div><b id="speed">0.00</b><small>m/s</small></div><div class="yaw"><span>角速度</span><div><strong id="yaw">0.00</strong> rad/s</div></div></div>
     <div class="output"><svg><use href="#bolt"/></svg><span>驱动输出</span><div class="meter"><div id="power"></div></div><span id="pct">0%</span></div>
   </div>
@@ -119,6 +120,16 @@
     <button data-timing="free">自由训练<small>不限时</small></button>
   </div>
   <button id="practiceBall" hidden>荧光运动球碰撞实验 <small id="ballState">关闭</small></button>
+  <div id="roundOptions" hidden>
+    <button id="exchange">兑换 <small id="exchangeLabel"></small></button>
+    <div id="performance" hidden>
+      <h2>下局步兵性能 · 重置后生效</h2>
+      <button data-choice="hp cooling">血量 / 冷却 <small>默认</small></button>
+      <button data-choice="hp burst">血量 / 爆发</button>
+      <button data-choice="power cooling">功率 / 冷却</button>
+      <button data-choice="power burst">功率 / 爆发</button>
+    </div>
+  </div>
   <div id="crossTraining" hidden>
     <div role="group" aria-label="靶车模式">
       <span>靶车</span>
@@ -174,7 +185,7 @@
   </dl>
   <p>车载视角默认显示队内状态图层。在任一视角按 U 可切换。点击场地名称可查看或切换样车配置。</p>
   <p>在场地菜单选择正赛计时或自由训练。UL 3V3 设红方高地、中央和蓝方高地三个控制区。小地图箭头表示车头方向。首个连接的客户端获得主控权。</p>
-  <p>UL 3V3 按控制区模拟控制度变化。自由训练只统计控区时长。UL 1V1、UC 暂只计时，不裁定胜负。</p>
+  <p>正赛使用过洞步兵或哨兵车型时，UL 3V3 按控制度、攻击伤害、剩余血量判胜，UL 1V1 按步兵赛规则结算。UL 3V3 在场地菜单选择下局步兵性能，补给区按 J 兑换一组。自由训练只统计控区时长。UC 仅计时。</p>
 </dialog>
 <dialog id="confirm">
   <h2 id="confirmTitle">重置本局？</h2>

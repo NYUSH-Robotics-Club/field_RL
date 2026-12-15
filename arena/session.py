@@ -10,6 +10,7 @@ import threading
 import time
 from .world import World, PERIOD, FIELDS, STOP, PROFILES
 from .league import duration
+from .rmul import infantry
 from .rune import rune_display
 from .cart import parse_vehicle
 from .nav_adapter import available as has_navigation
@@ -49,6 +50,7 @@ class Room:
         self.controls = {}
         self.step_deltas = {}
         self.vision_seats = set()
+        self.next_performance = {}
         self.paused = False
         self.recording = False
         self.frames = []
@@ -101,6 +103,7 @@ class Room:
             self.vision_seats.clear()
             self.members = dict.fromkeys(self.members, -1)
             self.world = world
+            self.next_performance.clear()
             self.navigation.bind(world)
             self.vehicle_rev.clear()
             self.profile = self.pending_profile
@@ -181,6 +184,7 @@ class Room:
             if old_seat >= 0:
                 self.vision_seats.discard(old_seat)
             self.navigation.cancel(uid)
+            self.next_performance.pop(uid, None)
             self.members.pop(uid, None)
             self.vehicle_edits.pop(uid, None)
             self.controls.pop(uid, None)
@@ -218,9 +222,28 @@ class Room:
             if self.members[uid] >= 0 and self.members[uid] != i:
                 self.vision_seats.discard(self.members[uid])
             self.navigation.cancel(uid)
+            if self.members[uid] != i:
+                self.next_performance.pop(uid, None)
             self.members[uid] = i
             self.controls.pop(uid, None)
             self.step_deltas.pop(uid, None)
+            return
+        if op in ('exchange', 'performance'):
+            seat = self.members[uid]
+            match = self.world.match
+            if (not match or match.duel or seat < 0 or self.cursor is not None
+                    or self.pending is not None or type(msg.get('seat')) is not int or msg['seat'] != seat):
+                raise ValueError('仅限当前 UL3 正赛驾驶席')
+            if op == 'exchange':
+                if self.world.ended or self.paused:
+                    raise ValueError('请在比赛运行时兑换')
+                match.exchange(seat, msg.get('lots'))
+            else:
+                if match.seats[seat].stats.role != 'infantry':
+                    raise ValueError('请先选择步兵席位')
+                choice = msg.get('chassis'), msg.get('launcher')
+                infantry(*choice)  # Validate now, commit at the next round boundary.
+                self.next_performance[uid] = choice
             return
         if op == 'vehicle':
             i = self.members[uid]
@@ -308,6 +331,11 @@ class Room:
                 self.restore_archive()
             if not rebuild or self.world.vehicles:
                 self.world.reset()
+            if self.next_performance and self.world.match:
+                for driver, choice in self.next_performance.items():
+                    self.world.match.select(self.members[driver], *choice)
+                self.world.power_limit_w = self.world.power_limit(0)
+            self.next_performance.clear()
             self.navigation.bind(self.world)
             self.paused = False
             self.fault = None
@@ -417,6 +445,8 @@ class Room:
                        replayDuration=self.timestamps[-1] if self.cursor is not None else 0.,
                        cars=[dict(c, driver=drivers.get(c['i'])) for c in frame['cars']])
         if payload['ready'] and not self.loading:
+            if self.cursor is None and self.next_performance:
+                payload['nextPerformance'] = {self.members[k]: v for k, v in self.next_performance.items()}
             if self.world and getattr(self.world, 'rune', None) is not None and self.cursor is None:
                 payload['powerRune'] = self.world.rune.state()
             else:

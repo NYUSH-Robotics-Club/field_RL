@@ -26,7 +26,7 @@ from arena.feeds import Feeds
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger("rm-sim")
-ALLOWED = {"profile", "input", "seat", "field", "pause", "reset", "record", "replay", "seek", "timing", "practiceBall", "navigation", "vehicle", "relief", "targetMode", "revive", "heatMode", "ping"}
+ALLOWED = {"profile", "input", "seat", "field", "pause", "reset", "record", "replay", "seek", "timing", "practiceBall", "navigation", "vehicle", "relief", "targetMode", "revive", "heatMode", "exchange", "performance", "ping"}
 
 
 def application(room, key="", open_url=None, peer=None):
@@ -233,6 +233,7 @@ def application(room, key="", open_url=None, peer=None):
     app.router.add_get('/api/lidar', feeds.scan)
     app.router.add_get('/api/depth', feeds.scan)
     app.router.add_get('/api/profiles', feeds.profiles)
+    app.router.add_get('/api/camera-profile', feeds.camera_profile)
     app.router.add_get('/render', feeds.render)
     app.router.add_get('/ws', ws_connect)
     app.router.add_get('/api/status', status)

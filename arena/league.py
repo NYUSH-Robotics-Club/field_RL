@@ -1,4 +1,4 @@
-"""Desktop control-zone scoring subset. See docs/rules.md for scope and sources."""
+"""RMUL round scoring, economy and adjudication. See docs/rmul-2027-rules.md."""
 from math import isfinite
 
 _SECONDS = {"ul1": 120, "ul3": 300, "uc": 420}
@@ -60,10 +60,31 @@ def _advance(zone):
     return z
 
 
+def series_result(field, wins, *, knockout, net_hp=None):
+    """Resolve completed BO2/BO3 results. Caller supplies §4.4.1 eligible round histories."""
+    if field not in ('ul1', 'ul3'):
+        raise ValueError('Expected a UL field')
+    red, blue = wins
+    if red != blue:
+        return ('red' if red > blue else 'blue'), 'wins'
+    if not knockout:
+        return None, 'draw'
+    if field == 'ul3':
+        return None, 'extra_round'
+    if not net_hp or len(net_hp) != 2 or not all(net_hp):
+        raise ValueError('Expected net remaining HP history for each team')
+    a, b = net_hp
+    difference = sum(a)*len(b) - sum(b)*len(a)
+    if difference:
+        return ('red' if difference > 0 else 'blue'), 'mean_net_hp'
+    return None, 'draw_lots'
+
+
 class League:
     """Call step once per simulation second with eligible (team, x, y) positions."""
 
     def __init__(self, field, *, free=False):
+        self.field = field
         self.free = free
         self._limit = duration(field)
         self._seconds = 0
@@ -75,6 +96,74 @@ class League:
             for key, name, x, y, w, h in _RECTS
         ] if field == "ul3" else []
         self._until = {}
+        self._sample = 0.
+        self.coins = dict.fromkeys(self.scores, 200)
+        self._bonuses = set()
+        self._forfeit = None
+
+    def deficit(self, team):
+        side = _team(team)
+        return max(0, self.scores[_OPPONENT[side]] - self.scores[side])
+
+    def recovery(self, team):
+        """Health fraction per second and respawn length multiplier (§3.3.4.2)."""
+        gap = self.deficit(team)
+        return (.50, .50) if gap >= 400 else (.33, .67) if gap >= 200 else (.25, 1.)
+
+    def _settle(self, scores):
+        self.scores = scores
+        self.finished = 0 in scores.values()
+        for side in scores:
+            gap = self.deficit(side)
+            for threshold in (200, 400):
+                if gap >= threshold and (side, threshold) not in self._bonuses:
+                    self.coins[side] += 200
+                    self._bonuses.add((side, threshold))
+
+    def deaths(self, teams):
+        """Batch deaths on one physics step so seat order cannot award a win."""
+        if not self.scores or self.finished:
+            return
+        scores = self.scores.copy()
+        for team in teams:
+            side = _team(team)
+            scores[side] = max(0, scores[side] - 10)
+        self._settle(scores)
+
+    def exchange(self, team, lots, *, heavy=False):
+        side = _team(team)
+        if (type(lots) is not int or lots <= 0 or self.finished or self._seconds >= self._limit
+                or lots * 10 > self.coins.get(side, 0)):
+            raise ValueError('兑换数量无效或余额不足')
+        self.coins[side] -= lots * 10
+        return lots if heavy else lots * 10
+
+    def forfeit(self, team):
+        side = _team(team)
+        self._forfeit = _OPPONENT[side]
+        if self.scores:
+            self.scores = dict(self.scores, **{side: 0})
+        self.finished = True
+
+    def result(self, *, hp, attack, first_loss, shots, first_shot, full):
+        """Return winner and basis at the end of a formal round (§3.3.7, §4.4)."""
+        if self._forfeit:
+            return self._forfeit, 'forfeit'
+        if self.scores:
+            scores = [self.scores[t] for t in _TEAMS]
+            criteria = [('control', scores)]
+            if min(scores) > 0:
+                criteria.extend([('damage', attack), ('hp', hp)])
+        else:
+            criteria = [('hp', hp)]
+            if full:
+                criteria.extend([('shots', shots), ('first_shot', [-t for t in first_shot])])
+            elif min(hp) > 0:
+                criteria.append(('first_loss', first_loss))
+        for cause, (red, blue) in criteria:
+            if red != blue:
+                return ('red' if red > blue else 'blue'), cause
+        return None, 'draw'
 
     @property
     def _running(self):
@@ -83,7 +172,10 @@ class League:
     def clear_seat(self, seat):
         """Immediately cancel any lingering grace-period hold for an eliminated/revived seat."""
         for key in [k for k in self._until if k[2] == seat]:
-            self._until.pop(key, None)
+            del self._until[key]
+        active = {(zone, side) for (zone, side, _), end in self._until.items() if end >= self._sample}
+        self.zones = [dict(z, active=[t for t in z['active'] if (z['id'], t) in active])
+                      for z in self.zones]
 
     def observe(self, positions, time_s, *, seats=None):
         """Sample at simulation time in seconds from this game's start, e.g. at 50 Hz.
@@ -111,6 +203,7 @@ class League:
             eligible = set(seats)
             for key in [k for k in self._until if k[2] not in eligible]:
                 self._until.pop(key, None)
+        self._sample = time_s
         updated = []
         for z in self.zones:
             for seat, (side, x, y) in zip(seats, points, strict=True):
@@ -143,14 +236,19 @@ class League:
                     scores[opposing] = max(0, scores[opposing] - 1)
             updated.append(_advance(z))
 
-        self.scores = scores
+        # The first countdown display (04:59) includes the starting balance.
+        if scores and self._seconds in (61, 121, 181, 241):
+            for side in scores:
+                self.coins[side] += 200 if self._seconds < 180 else 300
+        self._settle(scores)
         self.held_seconds = held
         self.zones = updated
-        self.finished = 0 in scores.values()
 
     @property
     def winner(self):
         """Control-score decision only. None means undecided or out of scope."""
+        if self._forfeit:
+            return self._forfeit
         if not self.scores or (not self.finished and self._seconds < self._limit):
             return None
         if self.scores["red"] == self.scores["blue"]:

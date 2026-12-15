@@ -31,7 +31,7 @@ ANGULAR_SLEW = 7.
 DRIVE_LIMIT = 3.
 STEER_LIMIT = 2.5
 
-# RoboMaster 2027 Sentry competition properties and CAD-measured AM02 armor
+# Legacy practice defaults (formal attributes live in rmul.py) and CAD-measured AM02 armor
 # plates (15 deg inward tilt, mapped to panel0/3/2/1 in sentry-model.json).
 SENTRY_ROBOT_OVERRIDES = {
     'chassis_type': '哨兵全向舵轮',
@@ -414,6 +414,7 @@ class SentryCart:
         self.dt = float(model.opt.timestep)
         start = model.actuator(name + '_drive0').id
         self.motors = slice(start, start + 4)
+        self.chassis_motors = slice(start, start + 6)  # drive plus both steering axes
         self.slides = []
         self.wheels = []
         self.wheel_dofs = []
