@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from . import cross, sentry_gimbal
+from .nav_packet import MixedDriveCalibration, Wheel
 from .cart import CAMERA_FOV, CAMERA_PITCH, CAMERA_POS
 
 LOCAL = Path(__file__).resolve().parents[1] / 'local-models'
@@ -431,6 +432,12 @@ class SentryCart:
             else:
                 self.wheel_dofs.extend((spin_dof, spin_dof + 1, spin_dof + 2))
             self.wheels.append((x, y, ax, ay, w['radius_m'], steer))
+        self.calibration = MixedDriveCalibration(
+            spec['chassis']['nominal_origin_height_m'], spec['envelope']['conservative']['radius_m'],
+            MAX_LINEAR, MAX_ANGULAR, spec['odin1']['rpy_deg'][2] * pi / 180.,
+            tuple(Wheel(x, y, ax, ay, radius, (s.pivot_x, s.pivot_y) if s else None)
+                  for x, y, ax, ay, radius, s in self.wheels))
+        self.steer_rates = np.zeros(4)
         self.wheel_rates = np.zeros(4)
         self.steer_angles = np.zeros(4)
         self.angles = np.zeros(4)
@@ -538,6 +545,10 @@ class SentryCart:
     def reset(self):
         self.enable()
         self.vx = self.vy = self.yaw = 0.
+        self.wheel_rates.fill(0.)
+        self.steer_angles.fill(0.)
+        self.steer_rates.fill(0.)
+        self.gyro_z = 0.
         self.angles.fill(0.)
         self.goal = [0.] * 4
         self.integral = [0.] * 4
@@ -623,7 +634,7 @@ class SentryCart:
             if steer:
                 pos, vel = steer.pos, steer.vel
                 theta = self.steer_angles[j] = float(data.qpos[pos])
-                rate = float(data.qvel[vel])
+                rate = self.steer_rates[j] = float(data.qvel[vel])
                 c, s = cos(theta), sin(theta)
                 dx, dy = x - steer.pivot_x, y - steer.pivot_y
                 rx, ry = c * dx - s * dy, s * dx + c * dy

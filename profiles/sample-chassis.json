@@ -1,0 +1,9 @@
+{
+  "body_height_m": 0.15,
+  "footprint_radius_m": 0.33,
+  "wheel_radius_m": 0.07,
+  "forward_gain": 1.0,
+  "left_gain": 1.0,
+  "max_linear_mps": 0.9,
+  "max_angular_radps": 1.2
+}

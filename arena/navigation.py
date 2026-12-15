@@ -1,249 +1,372 @@
-"""UL3 ground navigation. All motion goes through the existing wheel drive."""
+"""UL3 ground navigation from detached sensor packets."""
 import math
 
-import mujoco as mj
-import numpy as np
-
-from . import cart, sentry
-from .lidar import Scanner
 from .nav_grid import GroundMap
-from .sentry_bt import NullEngagementPolicy, SentryBehaviorTree, SentryBlackboard
-from .world import PERIOD, STOP
+from .nav_localization import Localizer, wrap
+from .nav_packet import MODES, SEAT, STOP, MixedDriveCalibration, SensorPacket
 
 
-SEAT = 0
-MODES = ('patrol', 'center', 'hold', 'supply', 'autonomous')
-FOLLOW_TICKS = 10
-ARRIVAL = .05
-LOOKAHEAD = .32
-WINDOW = 6
+CENTER = (0., 0.)  # public mission objective
+ARRIVAL = .065
+LOOKAHEAD = .48
 
 
-def available(world):
-    if world is None or world.field != 'ul3' or str(SEAT) in world.vehicles:
-        return False
-    return ((world.profile == 'sample' and isinstance(world.carts[SEAT], cart.Cart))
-            or (world.profile == 'sentry' and isinstance(world.carts[SEAT], sentry.SentryCart)))
-
-
-def footprint(world, car):
-    """Circumscribe all chassis collision proxies, including the wheel bodies."""
-    if isinstance(car, sentry.SentryCart):
-        # The CAD sweep covers all steering angles, even between scans.
-        return world.default['envelope']['conservative']['radius_m']
-    m, d = world.model, world.data
-    radius = .33
-    for i in np.flatnonzero(m.body_rootid[m.geom_bodyid] == car.body_id):
-        if not (m.geom_contype[i] or m.geom_conaffinity[i]):
-            continue
-        offset = d.geom_xpos[i] - d.xpos[car.body_id]
-        if m.geom_type[i] == mj.mjtGeom.mjGEOM_SPHERE:
-            extent = math.hypot(*offset[:2]) + m.geom_size[i, 0]
-        else:
-            center, half = m.geom_aabb[i].reshape(2, 3)
-            rot = d.geom_xmat[i].reshape(3, 3)
-            corners = np.array(np.meshgrid(*zip(-half, half))).reshape(3, -1).T
-            points = offset + (corners + center) @ rot.T
-            extent = np.linalg.norm(points[:, :2], axis=1).max()
-        radius = max(radius, float(extent))
-    return radius
+def bearing(a, b):
+    return math.atan2(b[1]-a[1], b[0]-a[0])
 
 
 class Navigator:
-    """One instance per owner activation. Call control before every physics step."""
+    """One continuous observer per round, independent of driving authority."""
 
-    def __init__(self, world, mode, *, engagement_policy=None):
-        if isinstance(mode, str):
-            mode = mode.lower()
-        if not available(world) or mode not in MODES or world.ended:
-            raise ValueError('仅 UL3 标准样车或哨兵红方 01 支持地面导航，请检查模式和本局状态')
-        if mode == 'autonomous' and (world.profile != 'sentry' or world.referee is None):
-            raise ValueError('自主决策仅适用于带裁判系统的 UL3 哨兵')
-        self.world = world
-        self.car = world.carts[SEAT]
-        self.mode = self.route = mode
-        self.bt = SentryBehaviorTree() if mode == 'autonomous' else None
-        self.policy = engagement_policy if engagement_policy is not None else NullEngagementPolicy()
-        self.engagement = {}
-        # Both drives use half speed without boost. Match the sample's m/s.
-        self.translation = cart.MAX_LINEAR / sentry.MAX_LINEAR if world.profile == 'sentry' else 1.
-        self.arrival = .022 if world.profile == 'sentry' else ARRIVAL
-        self.grid = GroundMap(world, footprint(world, self.car))
-        # Autonomous mode uses only Odin1 returns for dynamic obstacles.
-        self.clearances = [] if self.bt else [
-            (c.qpos_adr, self.grid.radius + footprint(world, c) + .04) for c in world.carts[1:]]
-        self.routes = {'patrol': ((-4.75, .65), (-4.75, -2.2), (-2., -2.2)),
-                       'center': (self.grid.center,), 'hold': (self.grid.center,),
-                       'supply': (self.grid.supply,)}
-        self.index = self.arrivals = 0
+    def __init__(self):
+        self.pose = Localizer()
+        self.grid = GroundMap()
+        self.home = self.calibration = None
+        self.returns = self.scans = self.plans = self.arrivals = 0
+        self.last_scan = -math.inf
+        self.trail = []
+        self.disable()
+
+    def disable(self):
+        self.mode = self.goal = None
+        self.state = self.fsm = 'off'
         self.path = []
-        self.state = 'planning'
         self.move = STOP
-        self.last_tick = world.tick - 1
-        self.round = world.league
-        self.next_scan = self.next_plan = self.next_follow = world.tick
-        self.scanner = Scanner(world, 'odin1', live=True, native=True, noise=False)
-        self.returns = 0
-        if self.bt:
-            self._decide()
 
-    @property
-    def goal(self):
-        return self.routes[self.route][self.index] if self.route else None
+    def enable(self, mode='auto'):
+        if mode == 'hold':
+            mode = 'center'
+        if mode not in MODES:
+            raise ValueError('无效导航模式')
+        self.mode = mode
+        self.fsm = 'explore'
+        self.state = 'scanning'
+        self.path = []
+        self.move = STOP
+        self.goal = self.home if mode == 'supply' else CENTER
+        self.next_plan = self.next_follow = 0.
+        self.sweep = None
+        self.exit_view = None
+        self.blocked_since = self.secured = self.backoff = None
+        self.returning = False
+        self.reached = False
+        self.evade_until = 0.
+        self.progress = None
 
     def status(self):
-        result = dict(seat=SEAT, enabled=True, mode=self.mode, state=self.state, goal=self.goal,
-                      waypoint=self.index, arrivals=self.arrivals, remaining=len(self.path),
-                      returns=self.returns, occupied=int(np.count_nonzero(self.grid.expires)))
-        if self.bt:
-            result.update(bt_state=self.bt.status.name, bt_branch=self.bt.root.active_branch,
-                          bt_node=self.bt.root.active_node, bt_goal=self.route,
-                          spin_evade=self.bt.decision.spin_evade,
-                          engagement_active=self.engagement.get('active', False))
-        return result
+        p = self.pose
+        return dict(seat=SEAT, enabled=self.mode is not None, mode=self.mode,
+                    state=self.state, fsm=self.fsm, goal=self.goal, arrivals=self.arrivals,
+                    remaining=len(self.path), returns=self.returns, scans=self.scans,
+                    pose=(p.x, p.y, p.yaw) if self.home else None,
+                    inCenterZone=bool(self.home and max(abs(p.x), abs(p.y)) <= 1.5),
+                    atCenter=bool(self.home and math.dist(p.xy, CENTER) <= .15),
+                    seen=int(self.grid.seen.sum()), occupied=int((self.grid.odds > .25).sum()),
+                    overhead=int(self.grid.overhead.sum()), matches=p.matches, plans=self.plans)
 
-    def _decide(self):
-        world, car = self.world, self.car
-        x, y = world.data.qpos[car.qpos_adr:car.qpos_adr+2]
-        rotation = world.data.xmat[car.body_id]
-        pose = (float(x), float(y), math.atan2(rotation[3], rotation[0]))
-        self.board = SentryBlackboard.observe(world, SEAT, world.tick * PERIOD, self.state, pose)
-        decision = self.bt.tick(self.board)
-        if self.route != decision.goal:
-            self.route = decision.goal
-            self.index = 0
-            self.next_plan = self.next_follow = world.tick
-            self._stop('planning')
-        return decision
-
-    def _stop(self, reason):
-        self.state = reason
-        self.move = STOP
-        self.path = []
+    def control(self, packet: SensorPacket):
+        if self.observe(packet):
+            return self.command(packet)
         return STOP
 
-    def _safe(self, pos, vel):
-        # Use fresh qpos/qvel on every 2 ms step, independently of A* and
-        # scan cadence. The ground guard cannot be cleared by range readings.
-        speed = math.hypot(*vel)
-        if (not math.isfinite(speed) or speed > .65 or not .10 <= pos[2] <= .21
-                or not all(map(math.isfinite, pos)) or not self.grid.free(pos, static=True)):
+    def observe(self, packet: SensorPacket):
+        if type(packet) is not SensorPacket:
+            raise TypeError('Expected SensorPacket')
+        if packet.phase not in ('match', 'free') or (packet.remaining is not None and packet.remaining <= 0):
+            self.disable()
+            self.state = self.fsm = 'stopped'
             return False
-        if speed > .01:
-            projected = (pos[0] + .24 * vel[0], pos[1] + .24 * vel[1])
-            if not self.grid.free(projected, static=True):
-                return False
+        if self.calibration is None:
+            self.calibration = packet.calibration
+        elif packet.calibration != self.calibration:
+            raise ValueError('本局不可更换导航标定')
+        self.pose.predict(packet)
+        if self.home is None:
+            self.home = self.pose.xy
+        if packet.xyz is not None:
+            self.returns = len(packet.xyz)
+            self.last_scan = packet.t
+            self.scans += 1
+            if self.returns:
+                self.grid.update(packet, self.pose)
+                if not self.trail or math.dist(self.pose.xy, self.trail[-1][1]) > .075:
+                    self.trail = self.trail[-15:] + [(packet.t, self.pose.xy)]
         return True
 
-    def control(self):
-        world, car = self.world, self.car
-        tick = world.tick
-        if (self.state == 'stopped' or tick < self.last_tick or self.round is not world.league
-                or world.carts[SEAT] is not car or not available(world)):
-            return self._stop('stopped')
-        self.last_tick = tick
-        if self.bt:
-            self.engagement = {}
-            decision = self._decide()
-            if decision.goal is None:
-                return self._stop('stopped' if world.ended else 'inactive')
-        elif world.ended:
-            return self._stop('stopped')
-        pos = world.data.qpos[car.qpos_adr:car.qpos_adr + 3]
-        vel = world.data.qvel[car.qvel_adr:car.qvel_adr + 2]
-        if not self._safe(pos, vel):
-            return self._stop('unsafe')
-        if self.bt and decision.hold:
-            if self.state != 'holding':
-                self.arrivals += 1
-            return self._stop('holding')
-        xy = tuple(pos[:2])
-        if tick >= self.next_scan:
-            scan = self.scanner.scan(SEAT, for_mapping=True)
-            self.returns = scan['count']
-            self.grid.update([scan], tick * PERIOD)
-            # Anchor to the sensor clock. A 15 Hz frame spans 33 or 34 steps.
-            self.next_scan = math.ceil((scan['frame'] + 1) / (PERIOD * self.scanner.profile['hz']))
-            if not self.returns:
-                return self._stop('no_scan')
-        if not self.returns:
+    def command(self, packet: SensorPacket):
+        if self.mode is None:
             return STOP
-        # A close-contact veto covers sparse beams and the minimum range.
-        # No object identities or motion histories enter the map or route.
-        for adr, clearance in self.clearances:
-            if math.dist(xy, world.data.qpos[adr:adr+2]) < clearance:
-                return self._stop('blocked')
-        if tick >= self.next_follow:
-            self.next_follow = tick + FOLLOW_TICKS
-            self.move = self._follow(xy, tick)
-        # Recheck the proposed direction even between controller updates, e.g.
-        # after a displacement with little residual velocity.
-        if self.move != STOP:
-            r = world.data.xmat[car.body_id]
-            # Keep the same physical preview distance across drive tiers.
-            f, l = self.move[0] / self.translation, self.move[1] / self.translation
-            ahead = xy[0] + .12 * (r[0]*f + r[1]*l), xy[1] + .12 * (r[3]*f + r[4]*l)
-            if not self.grid.free(ahead, static=True):
-                return self._stop('unsafe')
-        if not self.bt or self.state not in ('driving', 'holding'):
-            return self.move
-        self.engagement = self.policy.evaluate(world, SEAT, self.board, self.board.now_s)
-        return self._with_overrides(self.move, decision, self.engagement)
+        if not self.returns or packet.t - self.last_scan > .15:
+            self.move, self.fsm, self.state = STOP, 'recovery', 'no_scan'
+            self.path.clear()
+        elif packet.t >= self.next_follow or packet.xyz is not None:
+            self.next_follow = packet.t + .02
+            self.move = self._follow(packet)
+        return self.move
 
-    @staticmethod
-    def _with_overrides(move, decision, overrides):
-        """Adapt optional simulator fields without mutating the cached chassis command."""
-        active = overrides.get('active', False)
-        if not move[4] and (decision.spin_evade or (active and overrides.get('spin_evade'))):
-            move = (*move[:2], .35, *move[3:])
-        if not active:
-            return move
-        return (*move, overrides.get('feed', False), overrides.get('fire', False),
-                overrides.get('yaw', 0.), overrides.get('pitch', 0.), None,
-                overrides.get('yaw_step', 0.), overrides.get('pitch_step', 0.), 'chassis', False)
+    def _turn(self, target):
+        error = wrap(target-self.pose.yaw)
+        return max(-1., min(1., 2.6*error/self.calibration.max_angular_radps))
 
-    def _follow(self, xy, tick):
-        grid = self.grid
-        if not grid.free(xy):
-            return self._stop('blocked')
-        distance = math.dist(xy, self.goal)
-        if distance <= self.arrival or (self.state == 'holding' and distance < .14):
-            if self.state != 'holding':
+    def _sweep(self):
+        if self.sweep is None:
+            self.sweep = [self.pose.yaw + 1.65, self.pose.yaw - 1.65]
+        if self.sweep:
+            error = wrap(self.sweep[0]-self.pose.yaw)
+            if abs(error) < .09:
+                self.sweep.pop(0)
+        if self.sweep:
+            self.fsm, self.state = 'explore', 'scanning'
+            return 0., 0., self._turn(self.sweep[0]), True, False
+        return None
+
+    def _patrol_goal(self):
+        # Sample the central disc relative to the current approach. Prefer
+        # the next clear sector; never depend on a field waypoint list.
+        angle = bearing(CENTER, self.pose.xy)
+        for i in range(8):
+            a = angle + math.pi/2 + i*math.pi/4
+            goal = (.78*math.cos(a), .78*math.sin(a))
+            if self.grid.free(goal) and math.dist(self.pose.xy, goal) > .5:
+                return goal
+        return CENTER
+
+    def _contest_goal(self):
+        # Contest within the public control area even when the very centre
+        # is occupied. Reacquire the exact point as soon as the rays clear.
+        if self.grid.free(CENTER):
+            return CENTER
+        if self.goal and math.dist(self.goal, CENTER) <= 1. and self.grid.free(self.goal):
+            return self.goal
+        angle = bearing(CENTER, self.pose.xy)
+        for i in range(12):
+            a = angle + i*math.pi/6
+            point = (.9*math.cos(a), .9*math.sin(a))
+            if self.grid.free(point):
+                return point
+        return CENTER
+
+    def _mission(self, packet: SensorPacket):
+        if self.mode == 'supply' or self.returning:
+            return 'supply', self.home
+        if self.mode == 'auto':
+            secure = packet.owner == 'red' and 'blue' not in packet.active
+            urgent = (packet.remaining is not None and packet.remaining < 15 or
+                      packet.scores and packet.scores[0] < packet.scores[1])
+            if not secure or urgent:
+                self.secured = None
+            elif self.secured is None and math.dist(self.pose.xy, CENTER) < .15:
+                self.secured = packet.t
+            if self.secured is None or packet.t - self.secured < 3.:
+                return 'contest', self._contest_goal()
+        if self.mode == 'center':
+            return 'contest', self._contest_goal()
+        if self.goal != CENTER and not self.reached and self.grid.free(self.goal):
+            return 'patrol', self.goal
+        if math.dist(self.pose.xy, CENTER) > .95:
+            return 'patrol', self._contest_goal()
+        return 'patrol', self._patrol_goal()
+
+    def _exit_heading(self, xy):
+        """Look for an observed forward exit if the reverse trail expired."""
+        if len(self.grid.nearby) and self.grid.can_turn(xy):
+            nearest = min(self.grid.nearby, key=lambda p: math.dist(xy, p))
+            away = bearing(nearest, xy)
+            end = xy[0]+.32*math.cos(away), xy[1]+.32*math.sin(away)
+            if self.grid.retreat_clear(xy, end) and self.grid.seen[self.grid.cell(end)]:
+                return away
+        return None
+
+    def _recover(self, now, *, retreat=False):
+        """Turn to observe an escape, backing only along fresh travel history."""
+        self.path.clear()
+        self.state = 'blocked'
+        if self.blocked_since is None:
+            self.blocked_since = now
+            self.block_heading = self.pose.yaw
+        elapsed = now - self.blocked_since
+        self.fsm = 'evade' if elapsed < .7 else 'recovery'
+        xy = self.pose.xy
+        free = self.grid.free(xy)
+        # Finish a viable exit before changing missions. A prolonged
+        # blockage with no exit still requests an automatic return.
+        away = self._exit_heading(xy) if elapsed > 2. and not free else None
+        if away is None and elapsed > 6. and self.mode == 'auto' and math.dist(xy, self.home) > .7:
+            self.returning = True
+        if (retreat or not free or self.grid.clearance < self.grid.radius + .18
+                or self.backoff is not None or elapsed > 1.):
+            if self.backoff is None:
+                for stamp, point in reversed(self.trail):
+                    if now - stamp > 5.:
+                        break
+                    if (.24 < math.dist(point, xy) < .42 and self.grid.retreat_clear(xy, point)
+                            and abs(wrap(bearing(xy, point)-self.pose.yaw)) > 2.65):
+                        self.backoff = point
+                        self.retreat_until = now + 4.
+                        break
+            if self.backoff is not None:
+                gap = math.dist(self.backoff, self.pose.xy)
+                error = wrap(bearing(self.pose.xy, self.backoff)-self.pose.yaw)
+                end = (xy[0]-gap*math.cos(self.pose.yaw), xy[1]-gap*math.sin(self.pose.yaw))
+                if (gap < .075 or now > self.retreat_until or abs(error) <= 2.65
+                        or not self.grid.retreat_clear(xy, end)):
+                    self.backoff = None
+                    return STOP
+                return -min(.22, .18/self.calibration.max_linear_mps), 0., 0., False, False
+        if retreat or not self.grid.can_turn(xy):
+            return STOP
+        if away is not None:
+            # Face the exit and recheck it with the forward scan.
+            error = wrap(away-self.pose.yaw)
+            turn = self._turn(away)
+            if abs(error) > .15:
+                return 0., 0., turn, True, False
+            if (self.grid.clearance > self.grid.radius + .32 and
+                    self.grid.motion.crossing(now, xy, away, .15, self.grid.radius) is None):
+                # On reaching a free cell, count measured forward progress
+                # just as on a planned leg. Yaw alone cannot clear the timer.
+                self.state = 'driving'
+                self.exit_view = wrap(away + math.pi)
+                scale = min(.22, .15/self.calibration.max_linear_mps)
+                return scale*math.cos(error), scale*math.sin(error), turn, True, False
+            return STOP
+        target = self.block_heading + 1.45*math.sin(elapsed*1.1)
+        return 0., 0., self._turn(target), True, False
+
+    def _pass_clear(self, track, now, xy, heading, gap):
+        """Select a short outward tangent only after a slow, observed approach."""
+        if track.lane is None:
+            if math.dist(xy, track.inspect_xy) < .16 or now-track.moving <= .2:
+                return False
+            side = wrap(bearing(xy, track.predict(now))-heading)
+            tangent = heading - math.copysign(.16, side)
+            track.lane = xy[0]+1.25*math.cos(tangent), xy[1]+1.25*math.sin(tangent)
+        # Revalidate the full leg on every control update. A blocked pass
+        # falls back to the regular planner and cannot restart on this track.
+        if (gap > 1. and math.dist(xy, track.lane) > .20
+                and abs(wrap(bearing(xy, track.lane)-heading)) < 1.2
+                and self.grid.segment(xy, track.lane, observed=True)):
+            return True
+        track.monitor = False
+        return False
+
+    def _follow(self, packet: SensorPacket):
+        xy, grid, now = self.pose.xy, self.grid, packet.t
+        # A manual approach may have stopped inside the planner's inflation
+        # margin. Get out on the measured track before spending it on a spin.
+        if not grid.free(xy) or not grid.can_turn(xy) or self.backoff is not None:
+            return self._recover(now)
+        sweep = self._sweep()
+        if sweep:
+            return sweep
+        mission, goal = self._mission(packet)
+        if goal != self.goal:
+            self.goal, self.path = goal, []
+            self.reached = False
+            self.next_plan = 0.
+        self.fsm = mission
+        gap = math.dist(xy, goal)
+        arrival = ARRIVAL
+        if isinstance(self.calibration, MixedDriveCalibration):
+            # Patrol changes direction on the next update without a settling
+            # interval. Leave extra room for accumulated odometry error.
+            arrival = .008 if mission == 'patrol' else .012
+        if gap < arrival or self.reached and gap < .13:
+            if not self.reached:
                 self.arrivals += 1
-            if self.route != 'patrol':
-                return self._stop('holding')
-            self.index = (self.index + 1) % len(self.routes[self.route])
-            self.next_plan = tick
-            return self._stop('planning')
-
-        # Replan on a newly obstructed path. Limit retries for an occupied goal.
+            self.reached = True
+            self.state = 'holding'
+            # Intentional dwell time is not a stalled motion attempt.
+            self.progress = self.blocked_since = self.backoff = None
+            self.path.clear()
+            if self.returning:
+                self.returning = False
+                self.sweep = None
+            return STOP
+        self.reached = False
+        if self.progress is None:
+            self.progress = now, xy
+        elif math.dist(self.progress[1], xy) > .08 and self.state == 'driving':
+            self.progress = now, xy
+            self.blocked_since = None
+        elif now - self.progress[0] > 4. and self.blocked_since is None:
+            self.next_plan = now + 1.5
+            return self._recover(now)
         if self.path and any(not grid.free(p) for p in self.path):
-            self.path = []
-            self.next_plan = tick
+            self.path.clear()
+            self.next_plan = now
+            self.evade_until = now + .6
+        if now >= self.next_plan:
+            self.plans += 1
+            self.path = grid.plan(xy, goal)
+            self.next_plan = now + (.65 if self.path else .25)
         if not self.path:
-            if tick < self.next_plan:
-                return self._stop('blocked')
-            self.path = grid.plan(xy, self.goal)
-            self.next_plan = tick + 150
-            if not self.path:
-                return self._stop('blocked')
-        # A shortcut can bypass the first corner by more than the reach
-        # tolerance. Consume the prefix through the last reached local point.
-        for end in range(min(len(self.path) - 1, WINDOW), 0, -1):
-            if math.dist(xy, self.path[end - 1]) < .15:
-                del self.path[:end]
+            # A forward exit leaves the former blockage behind the LiDAR.
+            # Reobserve it before sweeping around the new travel direction.
+            if self.exit_view is not None and abs(wrap(self.exit_view-self.pose.yaw)) > .10:
+                self.fsm, self.state = 'recovery', 'scanning'
+                return 0., 0., self._turn(self.exit_view), True, False
+            self.exit_view = None
+            return self._recover(now)
+        self.exit_view = None
+        if now < self.evade_until:
+            self.fsm = 'evade'
+        # Consume shortcuts, then choose the furthest visible safe prefix.
+        for i in range(min(len(self.path)-1, 8), 0, -1):
+            if math.dist(xy, self.path[i-1]) < .16:
+                del self.path[:i]
                 break
-        # Only shorten a corner if the whole segment is free after inflation.
-        for waypoint in reversed(self.path[:WINDOW]):
-            gap = math.dist(xy, waypoint)
-            if 0 < gap <= LOOKAHEAD and grid.segment(xy, waypoint):
+        for point in reversed(self.path[:8]):
+            length = math.dist(point, xy)
+            if 0 < length <= LOOKAHEAD and grid.segment(xy, point):
                 break
         else:
-            return self._stop('blocked')
-        rotation = self.world.data.xmat[self.car.body_id].reshape(3, 3)
-        dx, dy = (waypoint[0] - xy[0]) / gap, (waypoint[1] - xy[1]) / gap
-        scale = self.translation * min(.92, distance * 3., gap * 4.)
+            self.next_plan = now
+            return self._recover(now)
+        heading = bearing(xy, point)
+        watch = grid.motion.watch(now, xy, heading)
+        passing = watch is not None and self._pass_clear(watch, now, xy, heading, gap)
+        if passing:
+            heading = bearing(xy, watch.lane)
+        # Align the lens with the path, but resolve translation in chassis axes.
+        offset = self.calibration.sensor_yaw if isinstance(self.calibration, MixedDriveCalibration) else 0.
+        facing = heading - offset
+        travel = wrap(heading-self.pose.yaw)
+        error = wrap(facing-self.pose.yaw)
+        turn = self._turn(facing)
+        cruise = min(.80 if passing else .68, self.calibration.max_linear_mps)
+        conflict = grid.motion.crossing(now, xy, heading, cruise, grid.radius, self.pose.speed)
+        if conflict is not None:
+            if passing:
+                watch.monitor = False
+            if grid.motion.unsafe_stop(now, xy, heading, self.pose.speed, grid.radius):
+                return self._recover(now, retreat=True)
+            self.state, self.fsm = 'blocked', 'evade'
+            self.evade_until = now + .5
+            # Keep the crossing in view while yielding; do not chase a gap
+            # that is closing faster than this chassis can change direction.
+            target = bearing(xy, conflict)
+            if abs(wrap(target-offset-self.pose.yaw)) > .48:
+                return 0., 0., self._turn(target-offset), True, False
+            return STOP
         self.state = 'driving'
-        return (float(scale * (dx * rotation[0, 0] + dy * rotation[1, 0])),
-                float(scale * (dx * rotation[0, 1] + dy * rotation[1, 1])),
-                0., False, False)
+        # Keep the travel vector inside the forward field of view, reserving
+        # room for the swept footprint. Slow down at corners and frontiers.
+        cell = grid.cell(point)
+        clearance_limit = max(0., (grid.clearance-grid.radius-.07)*2.6)
+        if passing and abs(error) < .60:
+            speed = min(cruise, clearance_limit)
+        else:
+            speed = min(.68 if grid.seen[cell] else .36, 1.55*gap, .24 + .28*gap, 1.7*length,
+                        .92/grid.cost[cell], clearance_limit)
+            if watch is not None and watch.monitor and not passing:
+                speed = min(speed, .18)
+                side = wrap(bearing(xy, watch.predict(now))-heading)
+                turn = self._turn(facing + max(-.32, min(.32, side)))
+            if speed <= .001:
+                return self._recover(now)
+            speed *= max(0., 1.-(error/.65)**2)
+        if self.pose.speed > speed + .2:
+            speed *= .5
+        scale = min(1., speed / self.calibration.max_linear_mps)
+        return float(scale*math.cos(travel)), float(scale*math.sin(travel)), turn, True, False

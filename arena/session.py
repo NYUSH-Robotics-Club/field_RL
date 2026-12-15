@@ -12,7 +12,8 @@ from .world import World, PERIOD, FIELDS, STOP, PROFILES
 from .league import duration
 from .rune import rune_display
 from .cart import parse_vehicle
-from .navigation import SEAT as NAV_SEAT, available as has_navigation
+from .nav_adapter import available as has_navigation
+from .nav_packet import SEAT as NAV_SEAT
 from .nav_session import NavigationSlot
 
 LOG = logging.getLogger('room')
@@ -97,6 +98,7 @@ class Room:
             self.vision_seats.clear()
             self.members = dict.fromkeys(self.members, -1)
             self.world = world
+            self.navigation.bind(world)
             self.vehicle_rev.clear()
             self.profile = self.pending_profile
             self.cursor = None
@@ -303,6 +305,7 @@ class Room:
                 self.restore_archive()
             if not rebuild or self.world.vehicles:
                 self.world.reset()
+            self.navigation.bind(self.world)
             self.paused = False
             self.fault = None
             self.controls.clear()
@@ -366,8 +369,7 @@ class Room:
                 moves[seat] = (*STOP, False, False, 0., 0., None, 0., 0., 'chassis', True)
         for _ in range(steps):
             if not self.world.ended:
-                if self.navigation.driver:
-                    moves[NAV_SEAT] = self.navigation.driver.control()
+                moves[NAV_SEAT] = self.navigation.step(self.world, moves[NAV_SEAT])
                 self.world.step(moves)
                 if self.recording and self.world.tick % 16 == 0:
                     self.frames.append(self.world.frame())

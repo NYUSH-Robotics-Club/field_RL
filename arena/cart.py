@@ -5,7 +5,7 @@ A torque acts along one rolling axis, leaving the transverse roller free. This
 approximates an omni wheel without simulating individual rollers or any device.
 Units: m, kg, s, rad. Local +X forward, +Y left, +Z up. Wheel order FL FR RL RR.
 """
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 import json
 from math import cos, hypot, isfinite, radians, sin, sqrt
 from pathlib import Path
@@ -13,19 +13,30 @@ import re
 
 import numpy as np
 
-RADIUS = .07
+from .nav_packet import ChassisCalibration
+
+
+_PROFILE_DIR = Path(__file__).resolve().parents[1] / 'profiles'
+
+
+def load_calibration() -> ChassisCalibration:
+    path = _PROFILE_DIR / 'sample-chassis.json'
+    return ChassisCalibration(**json.loads(path.read_text(encoding='utf-8')))
+
+
+SAMPLE_CHASSIS = load_calibration()
+RADIUS = SAMPLE_CHASSIS.wheel_radius_m
 DX, DY = .195, .165
 CAMERA_POS = (.16, 0., .21)
 CAMERA_PITCH = radians(-8)
 CAMERA_FOV = 65
 # The sample preserves rm-ecat's normalized WASD, Q/E and Shift speed tiers.
-MAX_LINEAR, MAX_ANGULAR = .9, 1.2
+MAX_LINEAR, MAX_ANGULAR = SAMPLE_CHASSIS.max_linear_mps, SAMPLE_CHASSIS.max_angular_radps
 LINEAR_SLEW, ANGULAR_SLEW = 3., 6.
 _CORNERS = ((1, 1), (1, -1), (-1, 1), (-1, -1))
 _AXES = np.asarray([(sx * sy, 1., 0.) for sx, sy in _CORNERS]) / sqrt(2)
 _MIX = np.asarray([(1., -sx * sy, -sy * (DX + DY)) for sx, sy in _CORNERS]) / (RADIUS * sqrt(2))
 PROFILES = ('sample', 'heavy')
-_PROFILE_DIR = Path(__file__).resolve().parents[1] / 'profiles'
 _NAME = re.compile(r'[A-Za-z0-9\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9\u3400-\u4dbf\u4e00-\u9fff ._·-]{0,23}')
 
 
@@ -153,6 +164,9 @@ class Cart:
 
     def __init__(self, model, i: int, profile: str | CartProfile = 'sample'):
         self.profile = _configured(profile)
+        # The normalized drive may have lower limits than the packaged defaults.
+        self.calibration = replace(SAMPLE_CHASSIS, max_linear_mps=self.profile.max_linear_mps,
+                                   max_angular_radps=self.profile.max_angular_radps)
         name = f'cart_{i}'
         self.body_id = model.body(name).id
         self.camera_name = f'{name}_camera'
@@ -171,6 +185,8 @@ class Cart:
         self._slope = _MIX[:, :2] * (.5 * RADIUS ** 2 * mass * -model.opt.gravity[2])
         self._target = np.zeros(3)
         self._time = -1.
+        self.wheel_rates = np.zeros(4)
+        self.gyro_z = 0.
 
     def drive(self, data, forward: float, left: float, turn: float, boost: bool, brake: bool,
               feed: bool = False, fire: bool = False):
@@ -204,7 +220,11 @@ class Cart:
         wheels = data.xmat[self._wheel_bodies].reshape(4, 3, 3)
         axes = np.einsum('ij,ijk->ik', _AXES @ base.T, wheels)
         rates = data.qvel[self._wheel_vels].reshape(4, 4)[:, 1:]
-        error = _MIX @ target - np.einsum('ij,ij->i', rates, axes)
+        # Encoder readings before torque control, and the same body-local
+        # FLU gyro channel as the sample IMU. No chassis linear velocity.
+        self.wheel_rates = np.einsum('ij,ij->i', rates, axes)
+        self.gyro_z = float(data.qvel[self.qvel_adr + 5])
+        error = _MIX @ target - self.wheel_rates
         gravity = self._slope @ base[2, :2]
         limit = self.profile.wheel_torque_nm
         torque = np.clip((.38 if brake else .26) * error + gravity, -limit, limit)

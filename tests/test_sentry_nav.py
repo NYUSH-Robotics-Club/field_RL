@@ -7,11 +7,12 @@ import unittest
 import mujoco as mj
 import numpy as np
 
-from arena import sentry
+from arena import sentry, terrain
 from arena.nav_session import NavigationSlot
-from arena.navigation import Navigator, available
+from arena.nav_adapter import NavigationSensors, available
+from arena.navigation import Navigator
 from arena.session import Room
-from arena.world import PERIOD, STOP, World
+from arena.world import PERIOD, World
 
 
 @unittest.skipUnless(sentry.INSTALLED, 'No local Sentry assembly')
@@ -31,7 +32,7 @@ class SentryNavigation(unittest.TestCase):
     def enable(self, room, mode):
         room.command('driver', dict(type='navigation', seat=0, enabled=True, mode=mode),
                      room.world.tick * PERIOD)
-        return room.navigation.driver
+        return room.navigation.tracker
 
     def test_flat_routes(self):
         self.routes(False)
@@ -60,9 +61,11 @@ class SentryNavigation(unittest.TestCase):
             if w.tick % 50 == 0:
                 room.command('driver', dict(type='input'), now)
             room.advance(now, 1)
-            self.assertIs(room.navigation.driver, nav)
+            self.assertIs(room.navigation.driver.tracker, nav)
             self.assertNotIn(nav.state, ('unsafe', 'stopped', 'no_scan'))
-            self.assertEqual(nav.move[2:4], (0., False))
+            self.assertEqual(len(nav.move), 5)
+            self.assertLessEqual(abs(nav.move[2]), 1.)
+            self.assertLess(math.dist(d.qpos[:2], nav.pose.xy), .065)
             self.assertLessEqual(math.hypot(*nav.move[:2]), .461)
             x, y = d.qpos[:2]
             for sign in (1, -1):
@@ -93,15 +96,20 @@ class SentryNavigation(unittest.TestCase):
             self.assertGreater(nav.returns, 0)
 
         nav = self.enable(room, 'patrol')
-        patrol = [(-4.75, .65), (-4.75, -2.2), (-2., -2.2), (-4.75, .65)]
+        patrol = []
         for _ in range(20500):
             count = nav.arrivals
             advance()
             if nav.arrivals > count:
-                self.assertLess(math.dist(d.qpos[:2], patrol[count]), .025)
-                if nav.arrivals == len(patrol):
+                self.assertAlmostEqual(math.hypot(*nav.goal), .78)
+                self.assertLess(math.dist(d.qpos[:2], nav.goal), .025)
+                if patrol:
+                    self.assertGreater(math.dist(nav.goal, patrol[-1]), .5)
+                patrol.append(nav.goal)
+                if nav.arrivals == 4:
                     break
-        self.assertEqual(nav.arrivals, len(patrol), nav.status())
+        self.assertEqual(nav.arrivals, 4, nav.status())
+        self.assertGreater(nav.pose.matches, 100)
         self.assertFalse(any(warning.number for warning in d.warning))
 
     def test_cad_mount_native_scan_and_driver_override(self):
@@ -109,9 +117,10 @@ class SentryNavigation(unittest.TestCase):
         w = room.world
         nav = self.enable(room, 'hold')
         self.assertEqual(nav.goal, (0., 0.))
-        self.assertIsInstance(nav.car, sentry.SentryCart)
+        self.assertIsInstance(w.carts[0], sentry.SentryCart)
+        room.advance(.1, 50)
         self.assertAlmostEqual(nav.grid.radius, .3607023)
-        sensor = nav.scanner
+        sensor = room.navigation.sensors.scanner
         mount = w.default['odin1']
         self.assertTrue(sensor.live)
         self.assertEqual((sensor.profile['id'], sensor.width, sensor.height, sensor.profile['hz']),
@@ -120,17 +129,16 @@ class SentryNavigation(unittest.TestCase):
         direction = np.empty(3)
         mj.mju_rotVecQuat(direction, np.array([1., 0., 0.]), sensor.mount_q)
         np.testing.assert_allclose(direction, mount['forward'], atol=1e-9)
-        room.advance(.1, 50)
         room.publish()
         state = json.loads(room.packet)['navigation']
-        self.assertEqual((state['mode'], state['state']), ('hold', 'driving'))
+        self.assertEqual((state['mode'], state['state']), ('center', 'scanning'))
         self.assertGreater(state['returns'], 0)
         self.assertGreater(state['occupied'], 0)
-        self.assertEqual(nav.next_scan, 67)
+        self.assertEqual(nav.scans, 2)
         room.command('driver', dict(type='input', l=1.), .11)
         self.assertIsNone(room.navigation.driver)
         room.advance(.12, 100)
-        self.assertGreater(nav.car.vy, .4)
+        self.assertGreater(w.carts[0].vy, .4)
         room.command('driver', dict(type='input'), .3)
         self.enable(room, 'center')
         room.command('driver', dict(type='input', brake=True), .31)
@@ -141,25 +149,25 @@ class SentryNavigation(unittest.TestCase):
         self.assertIsNone(room.navigation.driver)
         self.assertFalse(available(World('ul1', profile='sentry')))
 
-    def test_excluded_regions_and_supply_cell_clearance(self):
-        w = World('ul3', profile='sentry')
-        nav = Navigator(w, 'center')
-        grid = nav.grid
-        # A return on the next vehicle can be 5 cells across and 1 down.
-        # One cell closer is blocked, even at the height of the fixed load.
-        hit = dict(width=1, height=1, origin=[-4.77, 2.59, .38],
-                   world_xyz=[[-5.3, 2.5, .52]])
-        grid.update([hit], 0.)
-        self.assertTrue(grid.free((-4.77, 2.59)))
-        self.assertFalse(grid.free((-4.9, 2.6)))
-        grid.update([], 1.)
-        self.assertTrue(grid.free((-4.9, 2.6)))
-        self.assertNotEqual(nav.control(), STOP)
+    def test_excluded_regions_from_mirrored_scans(self):
+        # The map starts empty. Both mirrored entrances must be discovered
+        # from the CAD-mounted lens without supplying any exclusion polygons.
         for sign in (1, -1):
-            for y in (.8, 3.46):
-                for x in (-3.85, -2.5, -1.15):
-                    point = (sign*x, sign*y)
-                    self.assertFalse(grid.plan(grid.supply, point))
-                    w.data.qpos[:2] = point
-                    self.assertEqual(nav.control(), STOP)
-                    self.assertEqual(nav.state, 'unsafe')
+            class Approach:
+                build = staticmethod(terrain.build)
+
+                @staticmethod
+                def spawns(field):
+                    cars = terrain.spawns(field)
+                    cars[0] = (-4.1*sign, 3.46*sign, .003, .5 + (0 if sign == 1 else math.pi))
+                    return cars
+
+            w = World('ul3', terrain=Approach, profile='sentry')
+            nav = Navigator()
+            grid = nav.grid
+            self.assertFalse(grid.seen.any())
+            nav.control(NavigationSensors(w).read(w))
+            self.assertGreater(grid.overhead.sum(), 4)
+            for point in ((-3.8*sign, 3.46*sign), (-3.5*sign, 2.98*sign)):
+                self.assertFalse(grid.free(point))
+                self.assertFalse(grid.plan(nav.home, point))

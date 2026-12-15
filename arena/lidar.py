@@ -120,6 +120,9 @@ class Scanner:
             raise ValueError('Live scans require a local UL3 sample or sentry world and MuJoCo')
         self.seats = len(world.carts) if live else len(terrain.spawns(self.field))
         self.profile = p = deepcopy(_profile(profile_id, vehicle))
+        if live and vehicle == 'sentry' and profile_id == 'odin1':
+            mount = world.default['odin1']
+            p.update(mount_m=mount['mount_m'], rpy_deg=mount['rpy_deg'])
         if native and not p['native_grid']:
             raise ValueError('No native rectangular grid for this profile')
         if native and (width is not None or height is not None):
@@ -170,6 +173,16 @@ class Scanner:
         pose = self.world.data.qpos[a:a+7].copy()
         return self._scan(seat, self.world.tick*PERIOD, pose[:3], pose[3:], organized, False, for_mapping)
 
+    def scan_local(self, seat) -> np.ndarray:
+        """Live first returns only. Metres from the lens in chassis FLU axes."""
+        self._check(seat)
+        if not self.live:
+            raise ValueError('Local scan requires a live scanner')
+        a = self.world.carts[seat].qpos_adr
+        pose = self.world.data.qpos[a:a+7].copy()
+        return self._scan(seat, self.world.tick*PERIOD, pose[:3], pose[3:],
+                          False, False, local=True)
+
     def scan_pose(self, seat, t, p, q, *, organized=False, binary=False):
         """Return JSON-ready first returns from static geometry, given one vehicle pose."""
         if self.live:
@@ -177,7 +190,7 @@ class Scanner:
         self._check(seat)
         return self._scan(seat, t, p, q, organized, binary)
 
-    def _scan(self, seat, t, p, q, organized, binary, for_mapping=False):
+    def _scan(self, seat, t, p, q, organized, binary, for_mapping=False, *, local=False):
         if not math.isfinite(t) or t < 0:
             raise ValueError('Expected simulation seconds')
         q = _vector(q, 4)
@@ -214,6 +227,11 @@ class Scanner:
             rng = np.random.default_rng([frame, seat, _IDS.index(spec['id'])])
             dist += rng.normal(0., self.sigma, size=n)
             valid &= (dist >= near) & (dist <= far)
+        if local:
+            # Branch before assembling metadata or projecting endpoints.
+            xyz = (self.directions[valid] * dist[valid, None]) @ _rotation(self.mount_q).T
+            xyz.flags.writeable = False
+            return xyz
         result = dict(profile=spec['id'], field=self.field, seat=seat, t=float(t), frame=frame,
                       origin=origin.tolist(), q=sensor_q.tolist(), rays=n, count=int(valid.sum()),
                       width=self.width, height=self.height)

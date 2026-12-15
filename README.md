@@ -8,10 +8,10 @@
 
 使用 `sh start.sh --field ul3 --profile sentry` 进入哨兵训练室。按 **M** 查看四轮转速、舵角和悬挂行程。详见[哨兵模型与验收报告](docs/SENTRY_REPORT.md)。场地菜单可切换到标准样车、重载样车和过洞步兵。
 
-- **[UL3 地面导航](docs/odin1-sentry-nav.md)**　选择哨兵或标准样车的红方 01，按 **C** 打开驾驶席菜单，选择循环巡航、中央驻留或返回补给。空格制动并退出导航。
+- **[UL3 地面导航](docs/odin1-sentry-nav.md)**　哨兵和标准样车红方 01 用单台 Odin1、轮速和陀螺从空图开始定位建图。按 **C** 选择巡航、中央驻留或返回补给。哨兵另有[自主决策 (BT)](docs/sentry-autonomous-decision.md)，标准样车默认「全自主决策」。空格制动，手动驾驶即退出导航。
 - **[UC 能量机关观察窗](docs/uc-rune.md)**　切换到 RMUC 2027，使用标准或重载样车，点击「风车」或按 **B** 查看旋转与灯光，再按 **B** 恢复原视角。观察窗只显示画面和状态。
 
-安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 后，在仓库根目录运行 `sh start.sh`。Windows 可双击 `start.cmd`。首次运行需要下载 Python 3.12 和锁定的依赖。浏览器进入 [本地训练室](http://127.0.0.1:8765/)。默认进入 UL 3V3，房主自动驾驶红方 01。
+安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 后，在仓库根目录运行 `sh start.sh`。Windows 可双击 `start.cmd`。首次运行需要下载 Python 3.12 和锁定的依赖。浏览器进入 [本地训练室](http://127.0.0.1:8765/)。默认进入 UL 3V3，房主自动坐入红方 01。
 
 - **驾驶**　WASD 平移，Q / E 转向，Shift 全速，空格制动。M 查看四个行走电机，O 进入操作手视角。过洞步兵另加 G 供弹、F 发射，方向键转动云台、Z 缩头、X 伸头。
 - **联机**　在可信局域网运行 `sh start.sh --lan`，通过终端生成的带密钥链接加入。已有联想用户服务时，可在 Mac 双击 `connect-pair-mac.command`。
@@ -25,7 +25,7 @@
 
 [电脑端完整指南](docs/desktop.md) · [早期 0.4 验收结果](docs/verification/v04/README.md) · [比赛时钟和控区判定](docs/rules.md) · [相机](docs/camera.md) · [雷达](docs/lidar.md)
 
-- **传感器** 支持两台车同时采集 Odin1 240 × 180 静态场地点云，另有 Odin1 Lite、MID-360 配置。相机页可选 MV-CS060-10UC-PRO 实测内参和两套演示镜头，支持识别测试板与保存原尺寸单帧。控区页可将已判定的控制度记录与录像对照。
+- **传感器** 传感器页支持两台车同时采集 Odin1 240 × 180 静态场地点云，UL3 标准样车和哨兵导航独立使用含移动车辆的实时局部点云，另有 Odin1 Lite、MID-360 配置。相机页可选 MV-CS060-10UC-PRO 实测内参和两套演示镜头，支持识别测试板与保存原尺寸单帧。控区页可将已判定的控制度记录与录像对照。
 - **控制程序** 在标准或重载样车上按 **K** 将底盘 JSON 或组合包应用到本席。可用[离线自检](docs/controller-check.md)验证 128 组按键及制动。[C 板](docs/cboard.md)和 [EtherCAT](docs/ethercat.md) 示例以本地虚拟反馈运行纯运动代码。
 - **只读渲染流**　位于同一房间的 `/render`。未引入外部游戏代码或素材。过洞步兵已有 17 mm 发射机构与击打判伤，官方裁判系统仍未接入。
 

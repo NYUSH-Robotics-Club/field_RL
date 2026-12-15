@@ -1,6 +1,7 @@
 """Deterministic decisions and UL3 simulation contracts."""
 from dataclasses import replace
 import json
+import math
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -10,7 +11,7 @@ from arena import sentry, terrain
 from arena.bt_engine import (Action, Condition, Cooldown, Fallback, Inverter,
                              ReactiveFallback, ReactiveSequence, Sequence, Status)
 from arena.cross_referee import Referee, supply_centers
-from arena.navigation import Navigator
+from arena.nav_session import NavigationSlot, SentryDriver
 from arena.sentry_bt import NullEngagementPolicy, SentryBehaviorTree, SentryBlackboard
 from arena.session import Room
 from arena.world import STOP, World
@@ -164,63 +165,98 @@ class DecisionTests(unittest.TestCase):
 
 @unittest.skipUnless(sentry.INSTALLED and sentry.SHOOTER_INSTALLED, 'Sentry assets missing')
 class AutonomousNavigationTests(unittest.TestCase):
+    def driver(self, w):
+        slot = NavigationSlot()
+        slot.bind(w)
+        return SentryDriver(w, slot.sensors, slot.tracker, 'autonomous')
+
     def test_live_heal_and_return_to_center(self):
-        w = World('ul3', profile='sentry', relief=True)
+        for relief in (False, True):
+            with self.subTest(relief=relief):
+                self.heal_and_resume(relief)
+
+    def heal_and_resume(self, relief):
+        w = World('ul3', profile='sentry', relief=relief)
         ref = w.referee
-        nav = Navigator(w, 'autonomous')
-        self.assertEqual(nav.route, 'center')
-        self.assertEqual(nav.clearances, [])
-        self.assertEqual(nav.grid.supply, ref.supply_centers[0])
+        driver = self.driver(w)
+        nav = driver.tracker
+        self.assertIsInstance(driver.policy, NullEngagementPolicy)
         self.assertTrue(ref.snapshot(0)['in_supply_zone'])
-        for _ in range(800):
-            w.step([nav.control()] + [STOP]*5)
+        radius = w.default['envelope']['conservative']['radius_m']
+
+        def advance():
+            command = driver.control()
+            self.assertEqual(len(command), 5)
+            self.assertEqual(driver.board.pose, (*nav.pose.xy, nav.pose.yaw))
+            self.assertLess(math.dist(w.data.qpos[:2], nav.pose.xy), .065)
+            w.step([command] + [STOP]*5)
+            x, y = w.data.qpos[:2]
+            for sign in (1, -1):
+                dx = max(0., -3.5 - sign*x, sign*x + 1.5)
+                dy = max(0., -1. - sign*y, sign*y - 3.86)
+                self.assertGreater(math.hypot(dx, dy), radius + .09)
+            return command
+
+        for _ in range(3500):
+            advance()
+        self.assertEqual(nav.home, ref.supply_centers[0])
         self.assertFalse(ref.snapshot(0)['in_supply_zone'])
+        self.assertEqual(nav.mode, 'center')
         self.assertEqual(nav.state, 'driving')
-        ref.hp[0] = 160
+        ref.hp[0] = 140
         ref.last_damage_ms[0] = w.tick * 2
-        for _ in range(1500):
-            command = nav.control()
-            self.assertEqual(nav.route, 'supply')
-            self.assertEqual(nav.goal, nav.grid.supply)
+        for _ in range(8000):
+            command = advance()
+            self.assertEqual(driver.bt.root.active_branch, 'retreat_heal')
+            self.assertEqual(nav.mode, 'supply')
+            self.assertEqual(nav.goal, nav.home)
             if nav.state == 'holding':
                 break
-            if ref.snapshot(0)['under_fire'] and nav.state == 'driving':
+            if driver.board.under_fire and nav.state == 'driving':
                 self.assertGreater(command[2], 0.)
-            w.step([command] + [STOP]*5)
         self.assertTrue(ref.snapshot(0)['in_supply_zone'])
         self.assertEqual(nav.state, 'holding')
         for _ in range(3100):
             if ref.hp[0] >= 360:
                 break
-            command = nav.control()
-            self.assertEqual(command, STOP)
-            self.assertEqual(nav.status()['bt_node'], 'hold_supply')
-            w.step([command] + [STOP]*5)
+            self.assertEqual(advance(), STOP)
+            self.assertEqual(driver.bt.root.active_node, 'hold_supply')
         self.assertEqual(ref.hp[0], 360)
-        self.assertNotEqual(nav.control(), STOP)
-        self.assertEqual(nav.route, 'center')
-        self.assertEqual(nav.goal, nav.grid.center)
+        for _ in range(4000):
+            advance()
+            self.assertEqual(nav.mode, 'center')
+            if nav.state == 'driving' and not ref.snapshot(0)['in_supply_zone']:
+                break
+        self.assertEqual(nav.state, 'driving')
+        self.assertFalse(ref.snapshot(0)['in_supply_zone'])
+        self.assertEqual(nav.goal, (0., 0.))
+        self.assertGreater(nav.pose.matches, 100)
         ref.hp[0] = 0.
-        self.assertEqual(nav.control(), STOP)
-        self.assertEqual(nav.status()['bt_branch'], 'stop')
+        self.assertEqual(driver.control(), STOP)
+        self.assertEqual(driver.status()['bt_branch'], 'stop')
         ref.revive(0)
-        self.assertEqual(len(nav.control()), 5)
+        self.assertEqual(len(driver.control()), 5)
         w.league.finished = True
-        self.assertEqual(nav.control(), STOP)
-        self.assertEqual(nav.status()['bt_node'], 'brake')
+        self.assertEqual(driver.control(), STOP)
+        self.assertEqual(driver.status()['bt_node'], 'brake')
 
-    def test_identical_scans_hide_other_cart_pose_changes(self):
+    def test_identical_scans_hide_pose_changes(self):
         w = World('ul3', profile='sentry')
-        nav = Navigator(w, 'autonomous')
-        first = nav.control()
+        driver = self.driver(w)
+        first = driver.control()
         self.assertNotEqual(first, STOP)
-        # Between sensor frames the only new information would be a direct
-        # read of another vehicle's position. A hidden move must have no effect.
+        pose = driver.board.pose
+        # Moving either vehicle between frames must not expose a hidden
+        # position channel to the planner or to the BT blackboard.
         other = w.carts[3].qpos_adr
         w.data.qpos[other:other+2] = w.data.qpos[:2]
-        with patch.object(nav.scanner, 'scan', side_effect=AssertionError('unexpected scan')):
-            self.assertEqual(nav.control(), first)
-        self.assertEqual(nav.route, 'center')
+        with patch.object(driver.sensors.scanner, 'scan_local', side_effect=AssertionError('unexpected scan')):
+            for sign in (1, -1):
+                for y in (.8, 3.46):
+                    w.data.qpos[:2] = (-2.5*sign, y*sign)
+                    self.assertEqual(driver.control(), first)
+                    self.assertEqual(driver.board.pose, pose)
+        self.assertEqual(driver.tracker.mode, 'center')
 
     def test_room_plugin_and_legacy_controls(self):
         policy = Mock()
@@ -253,13 +289,17 @@ class AutonomousNavigationTests(unittest.TestCase):
             room.command('driver', dict(type='input', brake=True), .04)
             self.assertIsNone(room.navigation.driver)
 
-    def test_sample_rejected_and_static_exclusions_preserved(self):
-        with self.assertRaises(ValueError):
-            Navigator(World('ul3'), 'autonomous')
-        w = World('ul3', profile='sentry')
-        nav = Navigator(w, 'autonomous')
-        for sign in (1, -1):
-            for y in (.8, 3.46):
-                w.data.qpos[:2] = (-2.5*sign, y*sign)
-                self.assertEqual(nav.control(), STOP)
-                self.assertEqual(nav.state, 'unsafe')
+    def test_sample_rejects_autonomous_and_keeps_five_controls(self):
+        policy = Mock()
+        with tempfile.TemporaryDirectory() as folder:
+            room = Room('ul3', folder, engagement_policy=policy)
+            room.load()
+            room.command('driver', dict(type='_join'), 0.)
+            room.command('driver', dict(type='seat', i=0), 0.)
+            cmd = dict(type='navigation', seat=0, enabled=True)
+            with self.assertRaises(ValueError):
+                room.command('driver', dict(cmd, mode='autonomous'), 0.)
+            room.command('driver', dict(cmd, mode='auto'), 0.)
+            room.advance(.01, 1)
+            self.assertEqual(len(room.navigation.tracker.move), 5)
+            policy.evaluate.assert_not_called()

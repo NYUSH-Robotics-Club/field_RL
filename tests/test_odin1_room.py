@@ -8,7 +8,7 @@ import unittest
 from aiohttp.test_utils import TestClient, TestServer
 
 from arena.cart import load_profile
-from arena.navigation import Navigator
+from arena.nav_adapter import NavigationSensors
 from arena.session import Room
 from arena.world import World
 from server import application
@@ -45,9 +45,9 @@ class NavigationRoom(unittest.TestCase):
         r.command('host', dict(type='input', brake=True), 0.)
         r.command('observer', dict(type='_quit'), 0.)
         r.advance(.1, 50)
-        self.assertEqual(self.status()['state'], 'driving')
+        self.assertEqual(self.status()['state'], 'scanning')
         r.command('driver', ON | dict(mode='hold'), .1)
-        self.assertEqual(self.status()['mode'], 'hold')
+        self.assertEqual(self.status()['mode'], 'center')
         r.command('driver', OFF, .2)
         r.advance(.4, 300)
         self.assertFalse(self.status()['enabled'])
@@ -66,7 +66,7 @@ class NavigationRoom(unittest.TestCase):
             r.command('driver', dict(type='input'), step*.1)
             r.advance(step*.1, 50)
         self.assertTrue(self.status()['enabled'])
-        self.assertGreater(math.hypot(*r.world.data.qvel[:2]), .3)
+        self.assertGreater(abs(r.world.data.qvel[5]), .3)
         r.advance(1.06, 250)
         self.assertFalse(self.status()['enabled'])
         self.assertLess(math.hypot(*r.world.data.qvel[:2]), .01)
@@ -79,6 +79,72 @@ class NavigationRoom(unittest.TestCase):
         r.command('driver', ON, 8.)
         r.command('driver', dict(type='input'), 8.3)
         self.assertFalse(self.status()['enabled'])
+
+    def test_delay_takeover_reenable_and_reset_track_one_round(self):
+        r = self.room
+        tracker = r.navigation.tracker
+        sensor = r.navigation.sensors
+        for i in range(18):
+            t = .1*i
+            r.command('driver', dict(type='input', f=1., r=.25), t)
+            r.advance(t, 50)
+        r.command('driver', dict(type='input'), 1.8)
+        r.advance(1.8, 80)
+        self.assertIsNone(r.navigation.driver)
+        self.assertGreater(math.dist(tracker.home, tracker.pose.xy), .6)
+        self.assertLess(math.dist(tracker.pose.xy, r.world.data.qpos[:2]), .02)
+        self.assertGreater(tracker.pose.matches, 20)
+        seen = tracker.grid.seen.sum()
+        for i, mode in enumerate(('auto', 'center', 'patrol', 'supply')):
+            t = 2. + i*.1
+            before = tracker.pose.xy
+            r.command('driver', ON | dict(mode=mode), t)
+            self.assertIs(r.navigation.driver, tracker)
+            self.assertEqual(tracker.pose.xy, before)
+            r.advance(t, 50)
+            self.assertLess(math.dist(tracker.pose.xy, r.world.data.qpos[:2]), .02)
+        r.command('driver', dict(type='input', f=.8), 2.4)
+        self.assertIsNone(r.navigation.driver)
+        before = tracker.pose.xy
+        for i in range(10):
+            t = 2.4+i*.1
+            r.command('driver', dict(type='input', f=.8), t)
+            r.advance(t, 50)
+        r.command('driver', dict(type='input'), 3.4)
+        self.assertGreater(math.dist(before, tracker.pose.xy), .2)
+        self.assertGreater(tracker.grid.seen.sum(), seen)
+        self.assertLess(math.dist(tracker.pose.xy, r.world.data.qpos[:2]), .02)
+        r.command('driver', dict(type='navigation', enabled=True, seat=0), 3.4)
+        self.assertIs(r.navigation.driver, tracker)
+        self.assertIs(r.navigation.sensors, sensor)
+        self.assertEqual(self.status()['mode'], 'auto')
+        self.assertEqual(tracker.scans, math.ceil(r.world.tick*15/500))
+        r.command('host', dict(type='reset'), 3.5)
+        self.assertIsNot(r.navigation.tracker, tracker)
+        self.assertEqual(self.status()['seen'], 0)
+
+    def test_missing_encoder_history_disables_only_navigation(self):
+        r = self.room
+        for steps in (0, 50):
+            with self.subTest(observed_steps=steps):
+                r.command('host', dict(type='reset'), 0.)
+                r.command('driver', ON, 0.)
+                if steps:
+                    r.advance(.05, steps)
+                r.world.tick += 100
+                r.advance(.1, 5)
+                self.assertIsNone(r.navigation.tracker)
+                self.assertFalse(self.status()['enabled'])
+                with self.assertRaisesRegex(ValueError, '开局传感器'):
+                    r.command('driver', ON, .11)
+                r.command('driver', dict(type='input', f=.6), .12)
+                r.advance(.15, 50)
+                self.assertGreater(math.hypot(*r.world.data.qvel[:2]), .05)
+                r.command('host', dict(type='reset'), .2)
+                r.command('driver', ON, .21)
+                r.advance(.22, 1)
+                self.assertTrue(self.status()['enabled'])
+                self.assertEqual(r.navigation.tracker.scans, 1)
 
     def test_pause_reset_replay_reload_and_end(self):
         r = self.room
@@ -124,7 +190,7 @@ class NavigationRoom(unittest.TestCase):
             r.command('driver', ON, .2)
         for world in (World('ul1'), World('ul3', profile='heavy')):
             with self.assertRaises(ValueError):
-                Navigator(world, 'hold')
+                NavigationSensors(world)
 
 
 class NavigationSocket(unittest.IsolatedAsyncioTestCase):
@@ -145,8 +211,12 @@ class NavigationSocket(unittest.IsolatedAsyncioTestCase):
                                     return event
                     await receive(lambda e: e.get('navigation', {}).get('state') == 'off')
                     await ws.send_json(dict(type='seat', i=0))
-                    await ws.send_json(ON)
-                    state = await receive(lambda e: e.get('navigation', {}).get('state') == 'driving')
+                    await ws.send_json(dict(type='navigation', seat=0, enabled=True))
+                    state = await receive(lambda e: e.get('navigation', {}).get('state') == 'scanning')
                     self.assertGreater(state['navigation']['returns'], 0)
+                    self.assertEqual(state['navigation']['mode'], 'auto')
+                    self.assertEqual(state['navigation']['fsm'], 'explore')
+                    self.assertGreater(state['navigation']['seen'], 0)
+                    self.assertEqual(len(state['navigation']['pose']), 3)
                     await ws.send_json(OFF)
                     await receive(lambda e: e.get('navigation', {}).get('state') == 'off')
