@@ -203,6 +203,8 @@ class GroundNavigation(unittest.TestCase):
             self.assertLess(min(math.dist(p, block) for p in baseline), .45)
             self.assertTrue(.68 < trace.closest < 1.1, trace.closest)
             print(f'  stopped within 10cm at {first:.2f}s, blocker min {trace.closest:.3f}m')
+        else:
+            print(f'  stopped within 10cm at {first:.2f}s')
         return trace.positions
 
     def test_flat_center_hold_contest_and_crossing(self):
