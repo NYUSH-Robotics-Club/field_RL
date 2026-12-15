@@ -24,6 +24,10 @@ sh start.sh --field ul3 --profile sentry --open
 
 **零作弊范围**　导航核心从空图开始，只能消费观测包。裁判和视线模块能访问仿真场景，其世界坐标不能回流到定位或规划。排查时分别阅读[导航设计](docs/odin1-sentry-nav.md)、[隔离审计](docs/ODIN1_ZERO_CHEAT_REPORT.md)、[自主决策](docs/sentry-autonomous-decision.md)和[哨兵验收报告](docs/SENTRY_REPORT.md)。
 
+## 复现出生点与中央区对抗
+
+[评估器](tools/train_sentry_adversarial.py) 使用混编 UL3 房间，从第一个物理步启用红 01 自主导航。运行 `python -m tools.train_sentry_adversarial --jobs 4` 可逐场输出 JSON，追加 `--sweep` 可比较参数。场景覆盖平地和浮雕出发、双车争点、撤退补给和多种蓝方路线。参阅[基线与对抗结果](docs/sentry-adversarial-report.md)和[回归用例](tests/test_sentry_adversarial.py)。
+
 ## 从仓库根目录复测
 
 ```sh

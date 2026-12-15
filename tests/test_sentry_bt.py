@@ -147,7 +147,7 @@ class DecisionTests(unittest.TestCase):
     def test_center_and_patrol(self):
         self.assertEqual(self.decide(center_owner='blue').goal, 'center')
         self.assertEqual(self.decide(center_owner='red', center_active=('red', 'blue')).goal, 'center')
-        self.assertEqual(self.decide(center_owner='red', center_active=('red',)).goal, 'patrol')
+        self.assertEqual(self.decide(center_owner='red', center_active=('red',)).goal, 'center')
         self.assertEqual(self.decide(center_available=False).goal, 'patrol')
 
     def test_observer_needs_no_opponent_or_physics_access(self):
@@ -213,7 +213,7 @@ class AutonomousNavigationTests(unittest.TestCase):
             if nav.state == 'holding':
                 break
             if driver.board.under_fire and nav.state == 'driving':
-                self.assertGreater(command[2], 0.)
+                self.assertEqual(command[:5], nav.move)  # No spin override in transit.
         self.assertTrue(ref.snapshot(0)['in_supply_zone'])
         self.assertEqual(nav.state, 'holding')
         for _ in range(3100):

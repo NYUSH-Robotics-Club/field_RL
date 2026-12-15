@@ -43,6 +43,8 @@ class GroundMap:
         self.landmarks = np.zeros(shape, bool)
         self.cost = np.ones(shape)
         self.last = 0.
+        self.confirm_isolated = False
+        self.pending = np.zeros(shape, bool)
         self.floor = 0.
         self.clearance = math.inf
         self.nearby = np.empty((0, 2))
@@ -139,7 +141,26 @@ class GroundMap:
         self.odds -= np.clip(self.odds, -dt, dt)
         self.odds[clear] = np.maximum(-1., self.odds[clear]-6.)
         self.odds[index] = np.minimum(18., self.odds[index]+1.8)
+        low = np.zeros_like(through)
+        low[tuple(cells[valid][heights < .21].T)] = True
         occupied = self.odds > .25
+        if self.confirm_isolated:
+            # A tiny airborne cluster may cross the scan in one frame.
+            # Keep raw braking distance, but require another exposure before
+            # changing the route for an unsupported elevated speck. A curb,
+            # vertical face or extended ceiling always blocks immediately.
+            high_hits = np.zeros_like(occupied)
+            high_hits[index] = True
+            high_hits[low] = False
+            floating = np.zeros_like(occupied)
+            for i, j in np.argwhere(high_hits):
+                patch = occupied[max(0, i-2):i+3, max(0, j-2):j+3]
+                if patch.sum() <= 2:
+                    floating[i, j] = True
+            unconfirmed = floating & ~self.pending & (self.odds < 2.)
+            occupied[unconfirmed] = False
+            self.odds[unconfirmed] = 0.
+            self.pending = floating
         # Keep side and rear evidence even as a close return leaves the lens.
         cells_near = (np.argwhere(occupied) - self.size//2)*STEP
         offsets = cells_near - pose.xy
@@ -148,11 +169,9 @@ class GroundMap:
         self.height[index] = -np.inf
         np.maximum.at(self.height, index, heights)
         self.overhead[~occupied] = False
-        low = np.zeros_like(through)
-        low[tuple(cells[valid][heights < .21].T)] = True
         # A single ray skimming a vertical edge can fall in the same cell
         # as a high return. Reserve extra approach space for a supported
-        # ceiling patch only. Isolated points still block the full footprint.
+        # ceiling patch only. Confirmed points block the whole footprint.
         high = through & ~low & (self.height >= .22)
         candidates = np.argwhere(high)
         self.overhead[index] = False
@@ -182,17 +201,33 @@ class GroundMap:
         margin = self.radius + .05
         return self.clearance > margin and all(math.dist(p, xy) > margin for p in self.nearby)
 
-    def retreat_clear(self, xy, end):
+    def clear_to_spin(self, xy, margin):
+        radius = self.radius + margin
+        return (self.clearance > radius and self.free(xy)
+                and all(math.dist(p, xy) > radius for p in self.nearby)
+                and not any(t.moving > self.last - .6 for t in self.motion.tracks))
+
+    def clear_exit(self, xy, end, margin):
+        # The starting cell may overlap the conservative A* fringe. Check
+        # the continuous swept disk instead, ending on observed free floor.
+        return (self.free(end) and self.seen[self.cell(end)]
+                and self.retreat_clear(xy, end, margin)
+                and self.clearance > self.radius + margin)
+
+    def retreat_clear(self, xy, end, margin=.09):
         """Allow leaving inflation, never approach a hazard already inside it."""
         if not self.free(end):
             return False
+        return self.swept_clear(xy, end, margin)
+
+    def swept_clear(self, xy, end, margin):
         delta = np.subtract(end, xy)
         offsets = self.nearby - xy
         approach = offsets @ delta
         fraction = np.clip(approach / max(1e-9, delta @ delta), 0., 1.)
         closest = offsets - fraction[:, None]*delta
         return bool(((approach <= 0.) | ((closest**2).sum(axis=1) >
-                     (self.radius + .09)**2)).all())
+                     (self.radius + margin)**2)).all())
 
     def plan(self, start, goal):
         """Eight neighbours with no diagonal squeezing through blocked cells."""

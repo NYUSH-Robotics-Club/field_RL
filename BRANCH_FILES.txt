@@ -31,6 +31,7 @@ docs/desktop.md
 docs/lidar.md
 docs/odin1-sentry-nav.md
 docs/rules.md
+docs/sentry-adversarial-report.md
 docs/sentry-autonomous-decision.md
 docs/sentry-integration-brief.md
 fields/README.md
@@ -56,6 +57,7 @@ tests/test_odin1_room.py
 tests/test_odin1_trajectory.py
 tests/test_odin1_ui.mjs
 tests/test_odin1_zero_cheat.py
+tests/test_sentry_adversarial.py
 tests/test_sentry_assets.py
 tests/test_sentry_autonomous_combat.py
 tests/test_sentry_bt.py
@@ -68,6 +70,7 @@ tests/test_session.py
 tests/verify_odin1.py
 tools/build_sentry.py
 tools/preview_sentry.py
+tools/train_sentry_adversarial.py
 uv.lock
 web/app.js
 web/arena.js
