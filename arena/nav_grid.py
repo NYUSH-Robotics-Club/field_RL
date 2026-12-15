@@ -61,6 +61,11 @@ class GroundMap:
         self.center = tuple(np.mean(landmarks['center_pad'], axis=0)[:2])
         self.supply = tuple(world.spawns[0][:2])
         self.static = _cost(dist, radius + HALF_CELL + .06)
+        # Prefer clear approaches past the other marked starting bays. This
+        # soft cost uses the field layout only, even when a bay is empty.
+        for sx, sy, *_ in world.spawns[1:]:
+            gap = np.hypot(x - sx, y - sy) - .6
+            self.static += 6. * np.exp(-10. * np.maximum(gap, 0.))
         self.cost = self.static.copy()
         self.expires = np.zeros(self.shape)
         self._known = dist <= HALF_CELL
@@ -97,7 +102,14 @@ class GroundMap:
             origin = np.asarray(sample['origin'])
             # Use only returns at or below the shell top for free-space
             # evidence. Rays over a low obstacle cannot clear it.
-            low = p[p[:, 2] <= .25]
+            # Bound the free-space sweep to a preview grid. Keep all native
+            # endpoints for marking, including thin obstacles between rays.
+            low = p
+            sx, sy = math.ceil(sample['width'] / 40), math.ceil(sample['height'] / 30)
+            if sx > 1 or sy > 1:
+                row, col = np.divmod(sample['ray_index'], sample['width'])
+                low = p[(row % sy == sy//2) & (col % sx == sx//2)]
+            low = low[low[:, 2] <= .25]
             if len(low):
                 delta = low - origin
                 length = np.linalg.norm(delta[:, :2], axis=1)

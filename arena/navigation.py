@@ -12,9 +12,10 @@ from .world import PERIOD, STOP
 
 SEAT = 0
 MODES = ('patrol', 'hold', 'supply')
-SCAN_TICKS = 50
 FOLLOW_TICKS = 10
-ARRIVAL = .09
+ARRIVAL = .05
+LOOKAHEAD = .32
+WINDOW = 6
 
 
 def available(world):
@@ -63,9 +64,7 @@ class Navigator:
         self.last_tick = world.tick - 1
         self.round = world.league
         self.next_scan = self.next_plan = self.next_follow = world.tick
-        # Three simulated Odin1 views cover lateral and reverse holonomic travel.
-        self.scanners = [Scanner(world, live=True, mount_m=(0, 0, .24), rpy_deg=(0, 0, yaw),
-                                 width=36, height=15, noise=False) for yaw in (0, 120, -120)]
+        self.scanner = Scanner(world, 'odin1', live=True, native=True, noise=False)
         self.returns = 0
 
     @property
@@ -109,10 +108,11 @@ class Navigator:
             return self._stop('unsafe')
         xy = tuple(pos[:2])
         if tick >= self.next_scan:
-            scans = [s.scan(SEAT) for s in self.scanners]
-            self.returns = sum(s['count'] for s in scans)
-            self.grid.update(scans, tick * PERIOD)
-            self.next_scan = tick + SCAN_TICKS
+            scan = self.scanner.scan(SEAT, for_mapping=True)
+            self.returns = scan['count']
+            self.grid.update([scan], tick * PERIOD)
+            # Anchor to the sensor clock. A 15 Hz frame spans 33 or 34 steps.
+            self.next_scan = math.ceil((scan['frame'] + 1) / (PERIOD * self.scanner.profile['hz']))
             if not self.returns:
                 return self._stop('no_scan')
         if not self.returns:
@@ -160,12 +160,16 @@ class Navigator:
             self.next_plan = tick + 150
             if not self.path:
                 return self._stop('blocked')
-        while len(self.path) > 1 and math.dist(xy, self.path[0]) < .15:
-            self.path.pop(0)
+        # A shortcut can bypass the first corner by more than the reach
+        # tolerance. Consume the prefix through the last reached local point.
+        for end in range(min(len(self.path) - 1, WINDOW), 0, -1):
+            if math.dist(xy, self.path[end - 1]) < .15:
+                del self.path[:end]
+                break
         # Only shorten a corner if the whole segment is free after inflation.
-        for waypoint in reversed(self.path[:6]):
+        for waypoint in reversed(self.path[:WINDOW]):
             gap = math.dist(xy, waypoint)
-            if 0 < gap <= .55 and grid.segment(xy, waypoint):
+            if 0 < gap <= LOOKAHEAD and grid.segment(xy, waypoint):
                 break
         else:
             return self._stop('blocked')

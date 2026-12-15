@@ -2,6 +2,7 @@
 import json
 import math
 import unittest
+from unittest.mock import patch
 
 import mujoco as mj
 import numpy as np
@@ -34,6 +35,9 @@ class LiveLidar(unittest.TestCase):
         sample = s.scan(0, organized=True)
         self.assertEqual(json.loads(json.dumps(sample, allow_nan=False)), sample)
         self.assertEqual(sample, s.scan(0, organized=True))
+        mapping = s.scan(0, for_mapping=True)
+        for field in ('ray_index', 'world_xyz'):
+            np.testing.assert_array_equal(mapping[field], sample[field])
         self.assertEqual(sample['range_mm'], [1730])
         self.assertEqual(sample['ray_index'], [0])
         np.testing.assert_allclose(sample['range_m'], [1.73])
@@ -95,6 +99,82 @@ class LiveLidar(unittest.TestCase):
 
 
 class GroundNavigation(unittest.TestCase):
+    def test_one_fixed_forward_odin_at_sensor_cadence(self):
+        world = World('ul3')
+        with patch('arena.navigation.Scanner', wraps=Scanner) as make:
+            nav = Navigator(world, 'hold')
+            self.assertEqual(make.call_count, 1)
+        s = nav.scanner
+        self.assertTrue(s.live)
+        self.assertEqual((s.profile['id'], s.width, s.height), ('odin1', 240, 180))
+        np.testing.assert_allclose(s.offset, [.185, 0, .24])
+        np.testing.assert_allclose(s.mount_q, [1., 0., 0., 0.])
+        x, y, z = s.directions.T
+        np.testing.assert_allclose(np.degrees(np.arctan2(y, x)).reshape(180, 240)[0],
+                                   np.arange(59.75, -60, -.5))
+        np.testing.assert_allclose(np.degrees(np.arcsin(z)).reshape(180, 240)[:, 0],
+                                   np.arange(44.75, -45, -.5))
+        calls = []
+        scan = Scanner.scan
+
+        def record(sensor, seat, **options):
+            self.assertIs(sensor, s)
+            self.assertEqual(seat, 0)
+            sample = scan(sensor, seat, **options)
+            calls.append((world.tick, sample['frame'], sample['count']))
+            if world.tick == 0:
+                np.testing.assert_allclose(sample['origin'], [-4.75, 2.535, world.data.qpos[2]+.24])
+                self.assertTrue(np.all(sample['world_xyz'][:, 1] < sample['origin'][1]))
+            return sample
+
+        with patch.object(Scanner, 'scan', record):
+            for _ in range(101):
+                command = nav.control()
+                self.assertEqual(nav.returns, calls[-1][2])
+                world.step([command] + [STOP]*5)
+        self.assertEqual([(tick, frame) for tick, frame, _ in calls],
+                         [(0, 0), (34, 1), (67, 2), (100, 3)])
+
+    def test_shortcut_advances_past_bypassed_corner(self):
+        world = World('ul3')
+        place(world, 0, -5.399, .501)
+        nav = Navigator(world, 'hold')
+        # The sixth point has been reached without passing within 15 cm of
+        # the first. A stale prefix used to keep this entire window frozen.
+        prefix = [(-5.1, 1.), (-5.2, .9), (-5.3, .8), (-5.4, .7), (-5.4, .6)]
+        tail = nav.grid.plan((-5.4, .5), nav.goal)
+        self.assertTrue(tail)
+        nav.path = prefix + tail
+        command = nav.control()
+        self.assertLess(len(nav.path), len(tail))
+        self.assertGreater(math.hypot(*command[:2]), .5)
+
+    def test_hold_after_temporary_obstacle_clears(self):
+        world = World('ul3')
+        nav = Navigator(world, 'hold')
+        other = world.carts[4].qpos_adr
+        roots = world.model.body_rootid[world.model.geom_bodyid]
+        closest = math.inf
+        for step in range(22500):
+            if step == 1800:
+                place(world, 4, -4.7, -.1)
+            elif step == 4100:
+                place(world, 4, 5.55, -2.72)
+            world.step([nav.control()] + [STOP]*5)
+            p = world.data.qpos
+            self.assertTrue(nav.grid.free(p[:2], static=True))
+            closest = min(closest, math.dist(p[:2], p[other:other+2]))
+            for a, b in roots[world.data.contact.geom]:
+                if a and b:
+                    self.assertNotIn(nav.car.body_id, (a, b))
+            if nav.state == 'holding':
+                break
+        self.assertGreater(step, 4100)
+        self.assertGreater(closest, .68)
+        self.assertLess(closest, 1.2)
+        self.assertEqual((nav.state, nav.arrivals), ('holding', 1))
+        self.assertLess(math.dist(p[:2], (0., 0.)), .1)
+
     def test_exclusions_in_plan_and_each_step(self):
         world = World('ul3')
         nav = Navigator(world, 'hold')
@@ -153,7 +233,7 @@ class GroundNavigation(unittest.TestCase):
         self.assertEqual(nav.control(), STOP)
         self.assertEqual(nav.state, 'blocked')
         nav = Navigator(world, 'patrol')
-        nav.scanners = [ray(world, max_m=.05)]
+        nav.scanner = ray(world, max_m=.05)
         self.assertEqual(nav.control(), STOP)
         self.assertEqual(nav.state, 'no_scan')
 

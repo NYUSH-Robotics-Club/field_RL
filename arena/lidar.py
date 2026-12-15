@@ -153,14 +153,16 @@ class Scanner:
         if type(seat) is not int or not 0 <= seat < self.seats:
             raise ValueError('Invalid lidar seat')
 
-    def scan(self, seat, *, organized=False):
-        """Read a local World at rest between physics steps."""
+    def scan(self, seat, *, organized=False, for_mapping=False):
+        """Read a local World. Mapping uses live NumPy points without JSON packing."""
         self._check(seat)
         if self.world is None:
             raise ValueError('Use scan_pose for detached snapshots')
+        if for_mapping and (not self.live or organized):
+            raise ValueError('Mapping requires a live unorganized scan')
         a = self.world.carts[seat].qpos_adr
         pose = self.world.data.qpos[a:a+7].copy()
-        return self._scan(seat, self.world.tick*PERIOD, pose[:3], pose[3:], organized, False)
+        return self._scan(seat, self.world.tick*PERIOD, pose[:3], pose[3:], organized, False, for_mapping)
 
     def scan_pose(self, seat, t, p, q, *, organized=False, binary=False):
         """Return JSON-ready first returns from static geometry, given one vehicle pose."""
@@ -169,7 +171,7 @@ class Scanner:
         self._check(seat)
         return self._scan(seat, t, p, q, organized, binary)
 
-    def _scan(self, seat, t, p, q, organized, binary):
+    def _scan(self, seat, t, p, q, organized, binary, for_mapping=False):
         if not math.isfinite(t) or t < 0:
             raise ValueError('Expected simulation seconds')
         q = _vector(q, 4)
@@ -214,12 +216,16 @@ class Scanner:
                 raise ValueError('uint16 radial range exceeded')
             result.update(hfov=spec['hfov'], vfov=spec['vfov'], bottom_deg=spec['bottom_deg'])
             return result, np.rint(1000*np.where(valid, dist, 0)).astype('<u2').tobytes()
+        if self.live:
+            indices = np.flatnonzero(valid)
+            points = origin + vec.reshape(-1, 3)[indices] * dist[indices, None]
+            if for_mapping:
+                return dict(result, ray_index=indices, world_xyz=points)
+            # Aligned compact arrays, without object identities or associations.
+            result.update(ray_index=indices.tolist(), range_m=dist[indices].tolist(),
+                          world_xyz=points.tolist())
         xyz = self.directions[valid] * dist[valid, None]
         result['xyz'] = xyz.round(5).ravel().tolist()
-        if self.live:
-            # Aligned compact arrays, without object identities or associations.
-            result.update(ray_index=np.flatnonzero(valid).tolist(), range_m=dist[valid].tolist(),
-                          world_xyz=(origin + vec.reshape(-1, 3)[valid] * dist[valid, None]).tolist())
         if organized:
             # Radial depth, not distance along the forward axis. 0 means no return.
             result['range_mm'] = np.rint(1000*np.where(valid, dist, 0)).astype(np.int32).tolist()
