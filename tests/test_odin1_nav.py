@@ -147,11 +147,11 @@ class LiveLidar(unittest.TestCase):
             spawns = staticmethod(terrain.spawns)
 
             @staticmethod
-            def build(field, bodies):
+            def build(field, bodies, **options):
                 bodies = bodies.replace('size=".27 .155 .055"', 'size=".32 .18 .055"', 1)
                 bodies += ('<body pos="-4.75 0 .18"><geom type="box" '
                            'name="cad_block" size=".2 .18 .18"/></body>')
-                return terrain.build(field, bodies)
+                return terrain.build(field, bodies, **options)
 
         calibration = replace(SAMPLE_CHASSIS, footprint_radius_m=.38)
         with patch('arena.cart.SAMPLE_CHASSIS', calibration):

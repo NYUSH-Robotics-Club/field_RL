@@ -1,15 +1,17 @@
-# RM Sim 2027 · V1.1
+# RM Sim 2027 · V1.2
 
 **NYUSH Robotics Club** · [快速开始](#快速开始) · [部署和回滚](deploy/README.md) · [队员连接指南](deploy/client/README.md) · [第一代历史版本](docs/generation-1.md)
 
-## V1.1 版本说明
+## V1.2 版本说明
 
-Git 标签 `v1.1`，应用版本 `1.1.0`。在仓库根目录执行 `sh start.sh --field ul3 --profile mixed --open` 即可进入混编训练室。仿真运行在 MuJoCo 中，浏览器负责交互和绘制，不连接实车。
+应用版本 **1.2.0**，Git 标签 `v1.2`。MuJoCo 在服务端推进比赛，浏览器用 WebGL 显示同一个房间。仿真不连接实车或裁判硬件。
 
-- **三车型混编**　每队依次为哨兵、过洞步兵、重载样车。可以按席位替换车型，红蓝双方可独立编排。录像按完整阵容区分，继续支持读取 0.5.0 录像。
-- **哨兵与导航**　加入哨兵 CAD、底盘、云台和发射机构仿真。UL3 红方 01 支持行为树决策与补给区恢复。Odin1 导航从空图开始，只读本车观测。裁判和视线判定独立于导航。
-- **过洞步兵与视觉**　修复伸缩姿态边界和连续切换问题。UC 场地支持过洞步兵模拟相机与大能量机关交互，标准和重载样车可打开观察窗。
-- **部署**　提供 Ubuntu 用户服务、Mac 本地服务和远程浏览器连接指南。服务配置和录像保存在版本目录外。
+- **三车型混编**　UL3 默认每队一台哨兵、一台过洞步兵和一台重载样车。两队可独立换车。按场地和阵容保存录像，兼容 `0.4.0`、`0.5.0` 和 `1.1.0` 的控区回放。
+- **[RMUL 2027 单局规则](docs/rmul-2027-rules.md)**　覆盖 UL3 控区、角色、补给、判罚和结算，以及 UL1 单挑。UL3 全队共享金币，可按角色购买额度。金币买活和战亡后仅靠底盘低速返航是仿真扩展。战亡或停用时装甲灯熄灭。
+- **[Odin1 导航](docs/ODIN1_ZERO_CHEAT_REPORT.md)**　从空图开始，仅用本车观测。全分辨率射线并行计算，建图减少临时分配。物理目标为 500 Hz，雷达以 15 Hz 扫描。红方 01 哨兵的行为树负责出发、争夺控区和返航，见[对抗训练记录](docs/sentry-adversarial-report.md)。
+- **[操作手视觉](docs/camera.md)**　每席的 `ArmorVisionSystem` 用标定相机的 RGB 图像识别装甲，卡尔曼跟踪不读取目标真值。HUD 显示检测、估计和预测。哨兵和过洞步兵均支持装甲辅瞄与 [UC 能量机关跟踪](docs/uc-rune.md)。
+- **[多人训练室](docs/multiplayer-access.md)**　支持带密钥的局域网邀请、远程连接和延迟诊断。[部署目录](deploy/README.md) 提供 Ubuntu 服务、Mac 本地服务及浏览器连接配置。
+- **[性能与 UE 评估](docs/perf-and-ue-evaluation.md)**　同机短测中混编手动驾驶从 258 Hz 提升至约 499 Hz。并发负载会影响持续吞吐量。报告包含[原始数据](docs/verification/perf/)和保留 Three.js 的依据。
 
 ![UL3 混编阵容](docs/screenshots/sentry/ul3-mixed-fleet.png)
 
@@ -17,33 +19,39 @@ Git 标签 `v1.1`，应用版本 `1.1.0`。在仓库根目录执行 `sh start.sh
 
 | 模块 | 入口与职责 | 延伸阅读 |
 |---|---|---|
-| 核心仿真与物理引擎 | [世界步进](arena/world.py)、[地形](arena/terrain.py)、[比赛计分](arena/league.py)、[房间与录像](arena/session.py)、[HTTP 与 WebSocket](server.py) | [比赛规则](docs/rules.md) |
+| 核心仿真与物理引擎 | [世界步进](arena/world.py)、[地形](arena/terrain.py)、[控区计分](arena/league.py)、[RMUL 裁判与金币](arena/rmul.py)、[房间与录像](arena/session.py)、[HTTP 与 WebSocket](server.py) | [比赛规则](docs/rules.md) |
 | 哨兵底盘、云台、发射机构与自主决策 | [sentry.py](arena/sentry.py)、[sentry_gimbal.py](arena/sentry_gimbal.py)、[bt_engine.py](arena/bt_engine.py)、[sentry_bt.py](arena/sentry_bt.py)、[sentry_engage.py](arena/sentry_engage.py) | [自主决策](docs/sentry-autonomous-decision.md) · [验收报告](docs/SENTRY_REPORT.md) |
 | Odin1 激光雷达与零作弊导航 | [lidar.py](arena/lidar.py)、[arena/nav_*.py](arena/) 负责观测、定位、建图与房间接入，[navigation.py](arena/navigation.py) 负责导航 | [传感器边界与路线测试](docs/odin1-sentry-nav.md) |
 | 过洞步兵控制与裁判系统 | [cross.py](arena/cross.py)、[cross_motion.py](arena/cross_motion.py)、[cross_gimbal.py](arena/cross_gimbal.py)、[cross_shooter.py](arena/cross_shooter.py)、[cross_referee.py](arena/cross_referee.py)、[cross_native.py](arena/cross_native.py) | [底盘运动](docs/cross-motion.md) |
-| 相机视觉与能量机关 | [cross_vision.py](arena/cross_vision.py)、[rune.py](arena/rune.py)、[rune.js](web/rune.js)、[rune-view.js](web/rune-view.js) | [UC 能量机关](docs/uc-rune.md) · [相机](docs/camera.md) |
-| Web 前端、3D 渲染、混编阵容与操作手 HUD | [web/](web/) 中的 [arena.js](web/arena.js)、[vehicles.js](web/vehicles.js)、[app.js](web/app.js)、[operator.js](web/operator.js) | [桌面指南](docs/desktop.md) |
+| 相机视觉与能量机关 | [装甲识别与跟踪](arena/armor_vision.py)、[相机标定](arena/camera_config.py)、[cross_vision.py](arena/cross_vision.py)、[rune.py](arena/rune.py)、[rune.js](web/rune.js)、[rune-view.js](web/rune-view.js) | [UC 能量机关](docs/uc-rune.md) · [相机](docs/camera.md) |
+| Web 前端、3D 渲染、混编阵容与操作手 HUD | [web/](web/) 中的 [arena.js](web/arena.js)、[vehicles.js](web/vehicles.js)、[app.js](web/app.js)、[operator.js](web/operator.js)、[team-ui.js](web/team-ui.js) | [桌面指南](docs/desktop.md) |
 | 服务器与客户端部署配置 | [deploy/server/](deploy/server/) 提供 systemd 服务与发布脚本，[deploy/client/](deploy/client/) 提供 macOS 启动器与 launchd 模板 | [部署和回滚](deploy/README.md) |
 | 工程文档与自动化测试 | [docs/](docs/) 存放设计和验收记录，[tests/](tests/) 包含 Python、Node.js 及浏览器回归 | [复测](#复测) |
 
-三个专题分支均从同一版本创建，保留完整运行环境。切换到 `infantry`（哨兵与导航）、`vision`（视觉）或 `cross_tunnel`（过洞步兵）后，先读根目录的 `BRANCH_README.md`。
+### 维护中的专题分支
+
+三个分支都能独立运行完整的 V1.2。切换后先读根目录的 `BRANCH_README.md`，再按 `BRANCH_FILES.txt` 查找相关文件。
+
+| 分支 | 维护范围 | 重点验证 |
+|---|---|---|
+| `infantry` | 哨兵、Odin1、行为树与 RMUL 补给 | 观测隔离、扫描一致性、对抗训练与返航 |
+| `vision` | 标定 RGB、卡尔曼跟踪、操作手 HUD 与 UC 机关 | 零真值审计、分席显示、双面三档亮度 |
+| `cross_tunnel` | 过洞步兵、伸缩姿态、原生运动库与固件建议 | 姿态压力、战亡熄灯、低速返航和视觉联动 |
 
 **新克隆的资源**　[local-models/](local-models/) 按白名单跟踪 CrossTunnel 运行资源、原生库以及哨兵的 `sentry.glb`、`sentry-model.json`、`sentry-budget.json` 和 `sentry-upper-geometry.json`。UL3 混编无需自行导出 CAD。UC 首次使用会从 GitHub 下载约 34 MiB 的参考几何并校验，缓存、原始 STEP、录像及测试输出留在本地。离线前可按[部署指南](deploy/README.md)预取。
 
 ## 快速开始
 
-运行 `sh start.sh --field ul3 --profile mixed` 进入[混编战队](docs/screenshots/sentry/ul3-mixed-fleet.png)。红蓝双方的 01、02、03 号车依次为哨兵、过洞步兵、重载样车。房主可在左上角场地菜单更改车位，取消「双方同阵容」可分别设置红蓝两队。点击「应用阵容」会重新开局并释放驾驶席。点击「混编战队」可恢复默认阵容，也可切换到任一单一车型。
+安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 后，在仓库根目录执行下列命令。首次启动需要联网安装 Python 3.12 和锁定依赖。
 
-按 **C** 查看各席车型和驾驶状态。按 **M** 查看当前哨兵或过洞步兵的轮端遥测，驾驶标准或重载样车时打开本席车辆导入窗口。混编录像按场地和完整阵容分别保存。详见[哨兵模型与验收报告](docs/SENTRY_REPORT.md)。
+```sh
+sh start.sh --field ul3 --profile mixed --open
+```
 
-- **[UL3 地面导航](docs/odin1-sentry-nav.md)**　哨兵和标准样车红方 01 用单台 Odin1、轮速和陀螺从空图开始定位建图。按 **C** 选择巡航、中央驻留或返回补给。哨兵另有[自主决策 (BT)](docs/sentry-autonomous-decision.md)，标准样车默认「全自主决策」。空格制动，手动驾驶即退出导航。
-- **[UC 能量机关观察窗](docs/uc-rune.md)**　切换到 RMUC 2027，使用标准或重载样车，点击「风车」或按 **B** 查看旋转与灯光，再按 **B** 恢复原视角。观察窗只显示画面和状态。
-
-安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 后，在仓库根目录运行 `sh start.sh`。Windows 可双击 `start.cmd`。首次运行需要下载 Python 3.12 和锁定的依赖。浏览器进入 [本地训练室](http://127.0.0.1:8765/)。默认进入 UL 3V3，房主自动坐入红方 01。
-
-- **驾驶**　WASD 平移，Q / E 转向，Shift 全速，空格制动。M 查看四个行走电机，O 进入操作手视角。过洞步兵另加 G 供弹、F 发射，方向键转动云台、Z 缩头、X 伸头。
-- **联机**　在可信局域网运行 `sh start.sh --lan`，通过终端生成的带密钥链接加入。已有联想用户服务时，可在 Mac 双击 `connect-pair-mac.command`。
-- **车型**　过洞步兵使用从 STEP 提取的底盘与四路独立轮端反馈。车顶观察舱已按模型包移除，改为按原车 CAD 渲染。发射机构、装甲模块与击打判伤已实现，见[发射机构与判伤](docs/cross-shooter.md)；云台三轴电机、伸缩姿态与操作见[云台](docs/cross-gimbal.md)。标准或重载样车席位可以单独导入 JSON。
+1. 浏览器打开[本地训练室](http://127.0.0.1:8765/)。若 8765 已有服务，可在命令末尾加 `--port 8766`。第一位加入者是房主，默认坐入红方 01。
+2. 按 **C** 查看驾驶席与导航选项。更换阵容会重开并释放席位。用 **WASD** 移动，**Q / E** 转向，空格制动。按 **O** 进入操作手界面。
+3. 在 UC 场地按 **B** 打开或关闭机关观察窗。哨兵和过洞步兵驾驶席还可按 **U** 切换跟踪。
+4. 多人开房可追加 `--lan`，仅向队员私发完整邀请链接。已有 `--lan-key-file` 的服务沿用原配置。远程接入和故障排查见[连接指南](docs/multiplayer-access.md)。
 
 [第一代版本说明和实测数据](docs/generation-1.md) · [C++ 行走代码](docs/cross-motion.md) · [发射机构与判伤](docs/cross-shooter.md) · [云台](docs/cross-gimbal.md) · [质量来源](docs/mass-sources.md) · [底盘提取](docs/cad-extract.md)
 
@@ -53,7 +61,7 @@ Git 标签 `v1.1`，应用版本 `1.1.0`。在仓库根目录执行 `sh start.sh
 
 [电脑端完整指南](docs/desktop.md) · [早期 0.4 验收结果](docs/verification/v04/README.md) · [比赛时钟和控区判定](docs/rules.md) · [相机](docs/camera.md) · [雷达](docs/lidar.md)
 
-- **传感器** 传感器页支持两台车同时采集 Odin1 240 × 180 静态场地点云，UL3 标准样车和哨兵导航独立使用含移动车辆的实时局部点云，另有 Odin1 Lite、MID-360 配置。相机页可选 MV-CS060-10UC-PRO 实测内参和两套演示镜头，支持识别测试板与保存原尺寸单帧。控区页可将已判定的控制度记录与录像对照。
+- **传感器** 传感器页支持两台车同时采集 Odin1 240 × 180 静态场地点云，UL3 标准样车和哨兵导航独立使用含移动车辆的实时局部点云，另有 Odin1 Lite、MID-360 配置。相机页可选 MV-CS060-10UC-PRO 实测内参和两套演示镜头，全部车型另有 [Hikvision 外部预设](docs/camera.md#hikvision-外部预设)，支持识别测试板与保存原尺寸单帧。控区页可将已判定的控制度记录与录像对照。
 - **控制程序** 在标准或重载样车上按 **K** 将底盘 JSON 或组合包应用到本席。可用[离线自检](docs/controller-check.md)验证 128 组按键及制动。[C 板](docs/cboard.md)和 [EtherCAT](docs/ethercat.md) 示例以本地虚拟反馈运行纯运动代码。
 - **只读渲染流**　位于同一房间的 `/render`。未引入外部游戏代码或素材。过洞步兵已有 17 mm 发射机构与击打判伤，官方裁判系统仍未接入。
 
@@ -74,7 +82,9 @@ Git 标签 `v1.1`，应用版本 `1.1.0`。在仓库根目录执行 `sh start.sh
 | Q、E | 左转和右转 |
 | Shift、空格 | 按住加速、制动 |
 | V、鼠标拖动、滚轮 | 切换跟随、车载、全场，拖动观察，跟随视角调整距离。双击恢复默认 |
-| O、Esc | 进入操作手视角、返回。U 开关队内状态图层 |
+| O、Esc | 进入操作手视角、返回。U 在 RMUC 云台驾驶席切换「视觉打符」，其他情况下开关队内状态图层 |
+| N、J | [操作手视角](docs/screenshots/sentry/ul3-operator-armor-vision.png)中，N 开关装甲视觉。驾驶哨兵或过洞步兵时，J 切换辅瞄状态，两种车型共用仿真辅瞄。退出视角后 J 恢复补给兑换 |
+| T、H | UL3 正赛中按提示购买额度或用队伍金币买活，桌面和操作手界面均可用 |
 | K | 在普通驾驶视角打开本席车辆，选择示例、导入组合包或离线自检 |
 | C、U、F | 选择驾驶席、切换队内状态图层、全屏 |
 | G、F | 过洞步兵：供弹、发射。驾驶视角下 F 发射，非驾驶视角下 F 全屏 |
@@ -83,7 +93,7 @@ Git 标签 `v1.1`，应用版本 `1.1.0`。在仓库根目录执行 `sh start.sh
 | 左上角场地菜单 | 切换场地、全场车型或自定义阵容。会重置全场并释放席位 |
 | 回放 | 回看、拖动时间轴、下载 JSON。退出后恢复录制现场。每个场地和车型组合在 recordings 中保留最近一段，下一段会覆盖该组合的旧录像 |
 
-**正赛计时**按 UL 3V3 五分钟、UL 1V1 两分钟、UC 七分钟倒数。UL 3V3 从 600 比 600 开始，红方高地、中央、蓝方高地各自计算占领进度，控区每秒扣减对方控制度。UL 1V1 和 UC 仅计时。没有人工增减分入口。详见[手册页码和范围](docs/rules.md)。
+**正赛计时**按 UL 3V3 五分钟、UL 1V1 两分钟、UC 七分钟倒数。过洞步兵、哨兵和含这两类车任一车型的混编房间使用 [RMUL 2027 单局裁判](docs/rmul-2027-rules.md)。UL3 双方各有 600 控制度，计入控区与战亡扣分。驾驶席编号保持不变，HUD 另列竞赛角色及编号。场地菜单可预选下局步兵性能，补给区按 **J** 兑换一组允许发弹量。UL1 结算伤害回血和同血量判胜。混编时按席位分配角色，过洞步兵和标准样车按步兵结算，重载样车按重装结算。全场只有样车时仅练习时钟和控区。UC 保留原规则。
 
 **自由训练**在左上角场地菜单选择，正向计时，不自动结束。UL 3V3 分别累加双方持有各区的总秒数。可开启荧光运动球碰撞实验，观察落地、车体推动和场地接触，在「传感器 → 控区」查看最近接触。切换计时模式会重置车辆位置和控区进度，保留席位和底盘配置。回到正赛计时自动移除运动球。自由训练单段录像满 7 分钟保存，训练继续。无驾驶席时物理暂停。
 
@@ -91,12 +101,12 @@ Git 标签 `v1.1`，应用版本 `1.1.0`。在仓库根目录执行 `sh start.sh
 
 ## 第二个房间和维护
 
-当前用户服务默认只接受本机连接。使用 `deploy/peer.sh` 后还允许一台指定的私网工作站。地址授权保存在用户的运行目录，退出该用户的所有会话后失效。只在可信网络使用。以下命令在联想的项目目录运行。
+新安装的用户服务默认只接受本机连接。已配置密钥的房间请按[多人连接指南](docs/multiplayer-access.md)验证身份。使用 `deploy/peer.sh` 后还允许一台指定的私网工作站。地址授权保存在用户的运行目录，退出该用户的所有会话后失效。只在可信网络使用。以下命令在联想的项目目录运行。
 
 | 目的 | 命令 |
 |---|---|
 | 查看运行状态 | `systemctl --user status rm-sim` |
-| 本机健康检查 | `wget -qO- http://127.0.0.1:8765/api/status` |
+| 本机健康检查（无密钥） | `wget -qO- http://127.0.0.1:8765/api/status` |
 | 查看日志 | `journalctl --user -u rm-sim -n 50` |
 | 切回仅联想本机访问 | `sh deploy/peer.sh --local` |
 | 停止本局服务 | `systemctl --user stop rm-sim` |
@@ -112,7 +122,7 @@ Git 标签 `v1.1`，应用版本 `1.1.0`。在仓库根目录执行 `sh start.sh
 - 普通车载相机垂直视场角 65°。操作手相机使用海康标定内参和居中裁切，两者的样车安装俯角均为 8°。首版使用 Three.js 0.180.0 和 [本地依赖](web/vendor/LICENSE)。未接入 UE5。Mac 测试截图采用无独显的软件渲染，截图中的 FPS 不代表联想的显卡。
 - 车载状态图层沿用现有 referee_task.c 的状态坐标和功率条布局。POWER 为样车驱动机械输出相对 80 W 的估算比例，标为 SIM。ESTOP 为 N/A。没有接入官方裁判系统。当前手感没有用实车日志校准。
 - 过洞步兵另有一块发射机构面板，显示拨弹转速、摩擦轮转速、链速、出膛速度、热量与锁定状态，以及最近的命中记录。判伤按 2027 规则手册的固定伤害与有效检测速度实现，详见[发射机构与判伤](docs/cross-shooter.md)。同一面板的「云台」区块显示姿态、故障与三轴码值、目标码和力矩，详见[云台](docs/cross-gimbal.md)。
-- 服务端物理步长 2 ms，客户端每秒约接收 30 帧状态，浏览器独立插值。WASD、Q/E、Shift 对照底盘代码中的基础移动表达式，未移植整套固件。
+- 服务端物理步长 2 ms，浏览器对收到的房间状态独立插值。WASD、Q/E、Shift 对照底盘代码中的基础移动表达式，未移植整套固件。
 
 ## 复测
 
@@ -125,6 +135,8 @@ uv sync --locked --python 3.12
 python -B -m unittest tests/test_mixed_fleet.py tests/test_odin1_zero_cheat.py
 python -B -c 'from tools.scene import reference; reference()'
 ```
+
+安装 Node.js、Playwright 和 Chrome 后，在已激活的 Python 环境中运行 `python -m tools.check_live_ui`。脚本为完整 Node 测试创建临时回环房间，使用独立录像目录。可用 `NODE` 指定 Node 可执行文件。用 `python -m tools.perf_room --profiles mixed --modes manual auto` 复测物理频率。
 
 下表按 Linux 路径列出，Mac 替换为 `.venv-Darwin/bin/python`。
 

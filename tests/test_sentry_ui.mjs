@@ -15,6 +15,7 @@ const hooks=registerHooks({
   }
 });
 const {Arena,teams}=await import('../web/arena.js');
+const {operatorProjector}=await import('../web/operator.js');
 const {GLTFLoader}=await import('../web/vendor/GLTFLoader.js');
 const T=await import('three');
 hooks.deregister();
@@ -26,6 +27,21 @@ const V=T.Vector3,Z=new V(0,0,1);
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' vs '+b);
 const vec=(a,b)=>near(a.distanceTo(b),0);
 const rotation=(obj,q)=>near(obj.getWorldQuaternion(new T.Quaternion()).angleTo(q),0);
+
+test('operator projection uses the display lens, current eye and viewport',()=>{
+  for(const [width,height,fov] of [[1600,900,62],[900,900,62],[520,800,48]]){
+    const camera=new T.PerspectiveCamera(fov,width/height,.026,150);
+    camera.position.set(3,4,2);
+    camera.updateMatrixWorld();
+    const eye=[1,0,0,3.1,0,1,0,4,0,0,1,2];
+    const project=operatorProjector(camera,eye,width,height);
+    const [x,y]=project([.1,.1,-2]);
+    const scale=height/(2*Math.tan(fov*Math.PI/360));
+    near(x,width/2+.1*scale);
+    near(y,height/2-.05*scale);
+    assert.equal(project([0,0,1]),null);
+  }
+});
 
 async function scene(t,software=false){
   const context={fillRect(){},fillText(){},createRadialGradient:()=>({addColorStop(){}})};
@@ -130,6 +146,27 @@ test('a late GLB cannot replace a newer field or leak resources',async t=>{
   assert.equal(dispose.mock.callCount(),1);
   assert.equal(arena.profile,'sample');
   assert.equal(arena.sentry,null);
+});
+
+test('remote poses absorb bursts, hold at the newest sample and reset with the round',async t=>{
+  let now=1000;
+  t.mock.method(performance,'now',()=>now);
+  const {arena,state,draw}=await scene(t);
+  const remote=arena.cars[1];
+  let last=1;
+  for(const gap of [16,16,32,1,2,30,15,16,16]){
+    now+=gap;state.t+=.016;
+    state.cars[1].p[0]=1+state.t;
+    arena.update(state);draw();
+    assert.ok(remote.position.x>=last&&remote.position.x<=1+state.t);
+    if(gap===2)assert.ok(remote.position.x<1+state.t-.016);
+    last=remote.position.x;
+  }
+  now+=130;draw();
+  near(remote.position.x,1+state.t);
+  state.roundId=2;state.cars[1].p[0]=1;state.t+=.016;
+  arena.update(state);draw();
+  near(remote.position.x,1);
 });
 
 test('measured travel, offset steering and spin interpolate on the chassis clock',async t=>{
@@ -291,7 +328,7 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   assert.equal(await q('#sentryWheels tbody tr').count(),4);
   await q('#sentryCombat').waitFor();
   const telemetry=await q('#sentryCombat').innerText();
-  assert.match(telemetry,/血量 400\/400 · 弹量 750\/750 · 热量 0\/240/);
+  assert.match(telemetry,/血量 400\/400 · 弹量 750\/750 · 热量 0\/260/);
   assert.match(telemetry,/云台 Y -?\d+\.\d° \/ P -?\d+\.\d°/);
   await click('#seatBtn');
   for(const [mode,label] of [['center','中央驻留'],['patrol','巡航'],['supply','返回补给'],
@@ -328,7 +365,8 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   }
   assert.equal(await q('[data-ref=hp]').innerText(),'400 / 400');
   assert.equal(await q('[data-ref=ammo]').innerText(),'750 / 750');
-  assert.equal(await q('[data-ref=heat]').innerText(),'0 / 240');
+  assert.equal(await q('[data-ref=heat]').innerText(),'0 / 260');
+  assert.match(await q('[data-ref=round]').innerText(),/^哨兵 7 · 200 金币/);
   assert.match(await q('[data-ref=watts]').innerText(),/^\d+\.\d \/ 100 W$/);
   assert.match(await q('[data-ref=buffer]').innerText(),/^\d+\.\d \/ 60 J$/);
   await page.keyboard.press('Escape');
@@ -338,7 +376,10 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   await page.keyboard.press('Escape');
   assert.ok(inputs.some(msg=>msg.f===1&&msg.frame==='chassis'));
   assert.ok(inputs.some(msg=>msg.brake&&msg.frame==='turret'));
-  for(const {f,l,r,boost,brake,frame,...rest} of inputs){
+  let previous=0;
+  for(const {f,l,r,boost,brake,frame,inSeq,...rest} of inputs){
+    assert.ok(Number.isSafeInteger(inSeq)&&inSeq>previous);
+    previous=inSeq;
     assert.ok([f,l,r].every(Number.isFinite));
     assert.equal(typeof boost,'boolean');
     assert.equal(typeof brake,'boolean');
@@ -354,6 +395,28 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   await click('#field');await click('[data-profile=sentry]');
   await waitText('confirmTitle','哨兵');await click('#apply');await ready('哨兵');
   assert.equal(requests.length,2);
+  const calibration=async()=>{
+    const response=await page.request.get(new URL('/api/camera-profile',url).href);
+    const preset=await response.json();
+    assert.equal(preset.id,'hikvision');
+    assert.ok(!('source' in preset || 'metadata' in preset));
+    await click('#sensorsBtn');
+    await click('[data-page=vision]');
+    await q('#lens').selectOption('hikvision');
+    await waitText('visionInfo',preset.width/preset.scale+'×'+preset.height/preset.scale+' · 标记 ID 42');
+    await click('#closeLab');
+  };
+  await calibration();
+  await click('#field');await click('[data-profile=cross]');await click('#apply');
+  await ready('过洞步兵');
+  await calibration();
+  await waitText('roundStatus','步兵 3 · 200 金币');
+  await page.keyboard.press('j');
+  await waitText('roundStatus','步兵 3 · 190 金币');
+  await click('#field');await click('[data-choice="power burst"]');
+  await q('[data-choice="power burst"][aria-pressed=true]').waitFor();
+  // The following host-handoff scenario shares this disposable room.
+  await click('[data-profile=sentry]');await click('#apply');await ready('哨兵');
   assert.deepEqual(errors,[]);
 });
 

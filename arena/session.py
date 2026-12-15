@@ -1,5 +1,6 @@
 """One authoritative timeline. Commands arrive from the network via a bounded queue."""
 from bisect import bisect_right
+from collections.abc import Callable
 from hashlib import sha256
 import json
 import logging
@@ -9,17 +10,21 @@ from pathlib import Path
 import threading
 import time
 from .world import World, PERIOD, FIELDS, STOP, PROFILES, lineup
-from .league import duration
+from .league import AMMO_LOT, duration
+from .rmul import infantry
 from .rune import rune_display
 from .cart import parse_vehicle
+from .armor_vision import ArmorVisionSystem
+from .sentry_engage import VisionEngagementPolicy
 from .nav_adapter import available as has_navigation
 from .nav_packet import SEAT as NAV_SEAT
 from .nav_session import NavigationSlot
 
 LOG = logging.getLogger('room')
-VERSION = "1.1.0"
-CONTROL_ZONE_VERSIONS = (VERSION, "0.5.0", "0.4.0")
+VERSION = "1.2.0"
+CONTROL_ZONE_VERSIONS = (VERSION, "1.1.0", "0.5.0", "0.4.0")
 FRAME_PERIOD = 1 / 60
+AssistHook = Callable[[World, int, ArmorVisionSystem, tuple, float], tuple]
 
 
 def scalar(value, low=-1, high=1):
@@ -30,6 +35,7 @@ def scalar(value, low=-1, high=1):
 
 class Room:
     def __init__(self, first, folder, factory=World, profile='sample', *, engagement_policy=None,
+                 assist_hook: AssistHook | None = None,
                  seat_profiles: list[str] | tuple[str, ...] | None = None):
         self.factory = factory
         self.folder = Path(folder)
@@ -47,9 +53,20 @@ class Room:
         self.members = {}
         self.default_policy = engagement_policy is None
         self.navigation = NavigationSlot(engagement_policy)
+        # Offline stepping retains full sensor histories for deterministic analysis.
+        self.realtime = False
+        self.input_seq = {}
         self.controls = {}
         self.step_deltas = {}
         self.vision_seats = set()
+        if assist_hook is None:
+            from .sentry_engage import universal_armor_assist
+            assist_hook = universal_armor_assist
+        self.assist_hook = assist_hook
+        self.armor_assist_seats = set()
+        self.armor_subscribers = {}  # seat -> set of connections, including spectators
+        self.armor_visions = {}      # seat -> camera, or None after a failed start
+        self.next_performance = {}
         self.paused = False
         self.recording = False
         self.frames = []
@@ -80,15 +97,96 @@ class Room:
             extra += '-' + sha256(key.encode()).hexdigest()[:16]
         return self.folder / (self.world.field + '-' + self.profile + extra + '-latest.json')
 
+    def close_vision(self):
+        """Release GL contexts on the same thread that rendered them."""
+        self.armor_subscribers.clear()
+        self.armor_assist_seats.clear()
+        self._trim_armor(close_policy=True)
+
+    def _trim_armor(self, *, close_policy=False):
+        policy = self.navigation.engagement_policy
+        for seat in self.armor_visions.keys() - self.armor_subscribers.keys() - self.armor_assist_seats:
+            camera = self.armor_visions.pop(seat)
+            if camera is not None and camera is not getattr(policy, '_vision', None):
+                camera.close()
+        # Keep the autonomous camera alive when its last viewer leaves.
+        if (isinstance(policy, VisionEngagementPolicy) and NAV_SEAT not in self.armor_visions
+                and (close_policy or getattr(self.navigation.driver, 'policy', None) is not policy)):
+            policy.close()
+
+    def _leave_armor(self, uid, seat):
+        self.armor_assist_seats.discard(seat)
+        for i, viewers in list(self.armor_subscribers.items()):
+            viewers.discard(uid)
+            if not viewers:
+                del self.armor_subscribers[i]
+        self._trim_armor()
+
+    def _armor_command(self, uid, msg):
+        driven = self.members[uid]
+        seat = msg.get('seat', driven)
+        enabled = msg.get('enabled')
+        if type(seat) is not int or not 0 <= seat < len(self.world.carts):
+            raise ValueError('无效驾驶席')
+        if type(enabled) is not bool:
+            raise ValueError('请指定视觉开关')
+        if enabled and (self.cursor is not None or self.pending or self.loading):
+            raise ValueError('请在现场启用视觉')
+        if msg['type'] == 'armorAssist':
+            if (seat != driven or self.world.seat_profiles[seat] not in ('sentry', 'cross')
+                    or self.world.carts[seat].gimbal is None):
+                raise ValueError('视觉辅瞄仅限本人驾驶的云台车辆')
+            if enabled:
+                self.armor_assist_seats.add(seat)
+            else:
+                self.armor_assist_seats.discard(seat)
+        elif enabled:
+            self.armor_subscribers.setdefault(seat, set()).add(uid)
+        elif seat in self.armor_subscribers:
+            self.armor_subscribers[seat].discard(uid)
+            if not self.armor_subscribers[seat]:
+                del self.armor_subscribers[seat]
+        self._trim_armor()
+
+    def _armor_camera(self, seat):
+        if seat not in self.armor_visions:
+            policy = getattr(self.navigation.driver, 'policy', self.navigation.engagement_policy)
+            # Use the policy's lazy factory in either activation order. A later
+            # autonomous lease will inherit the existing Operator View camera.
+            if (seat == NAV_SEAT and self.world.profile == 'sentry' and self.world.field == 'ul3'
+                    and isinstance(policy, VisionEngagementPolicy)):
+                camera = policy._vision or policy._ensure_vision(self.world, seat)
+            else:
+                camera = self.world.carts[seat].armor_vision(self.world.teams[seat])
+            self.armor_visions[seat] = camera
+        return self.armor_visions[seat]
+
+    def _update_armor(self, seats, now_s, *, frozen_wall_s=None):
+        for seat in seats:
+            try:
+                camera = self._armor_camera(seat)
+                # The driver may have run the same camera on this physics tick.
+                if camera is not None and (frozen_wall_s is not None or camera.last_update_s != now_s):
+                    camera.update(self.world.data, now_s, frozen_wall_s=frozen_wall_s)
+            except Exception:
+                LOG.exception('Operator camera unavailable for seat %d', seat)
+                camera = self.armor_visions.get(seat)
+                if camera is not None:
+                    if camera is getattr(self.navigation.engagement_policy, '_vision', None):
+                        self.navigation.engagement_policy.close()
+                    else:
+                        camera.close()
+                self.armor_visions[seat] = None
+
     def bind_navigation(self):
         # The default policy also caches time-dependent state across ticks.
         if self.default_policy:
-            from .sentry_engage import VisionEngagementPolicy
             self.navigation.engagement_policy = VisionEngagementPolicy()
         self.navigation.bind(self.world)
 
     def load(self):
         self.navigation.cancel()
+        self.close_vision()
         requested = self.pending
         self.pending = None
         self.loading = requested
@@ -109,11 +207,11 @@ class Room:
         else:
             self.finish_record()
             self.fault = None
-            self.controls.clear()
-            self.step_deltas.clear()
+            self.clear_inputs()
             self.vision_seats.clear()
             self.members = dict.fromkeys(self.members, -1)
             self.world = world
+            self.next_performance.clear()
             self.bind_navigation()
             self.vehicle_rev.clear()
             self.profile = self.pending_profile
@@ -192,9 +290,9 @@ class Room:
             self.cursor = None
             self.paused = self.original_pause
         self.navigation.cancel()
-        self.controls.clear()
-        self.step_deltas.clear()
+        self.clear_inputs()
         self.vision_seats.clear()
+        self.close_vision()
 
     def rebuild_world(self, free, ball):
         options = dict(seat_profiles=self.world.seat_profiles) if self.profile == 'mixed' else {}
@@ -210,6 +308,13 @@ class Room:
                 candidate.set_heat_mode(self.world.referee.heat_mode)
         return candidate
 
+    def clear_inputs(self, uid=None):
+        for values in (self.controls, self.step_deltas, self.input_seq):
+            if uid is None:
+                values.clear()
+            else:
+                values.pop(uid, None)
+
     def command(self, uid, msg, when):
         op = msg.get("type")
         if op == "_join":
@@ -220,10 +325,11 @@ class Room:
             if old_seat >= 0:
                 self.vision_seats.discard(old_seat)
             self.navigation.cancel(uid)
+            self._leave_armor(uid, old_seat)
+            self.next_performance.pop(uid, None)
             self.members.pop(uid, None)
             self.vehicle_edits.pop(uid, None)
-            self.controls.pop(uid, None)
-            self.step_deltas.pop(uid, None)
+            self.clear_inputs(uid)
             if not self.members:
                 self.finish_record()
                 self.replay(False)
@@ -236,18 +342,20 @@ class Room:
             return
         if op == 'navigation':
             return self.navigation.command(self, uid, msg, when)
+        if op in ('armorVision', 'armorAssist'):
+            return self._armor_command(uid, msg)
         if op == 'vision':
             seat = self.members[uid]
             if seat < 0:
                 raise ValueError('请先选择驾驶席')
             if self.cursor is not None:
                 raise ValueError('请先退出回放')
-            if self.world.seat_profiles[seat] != 'cross' or self.world.rune is None:
-                raise ValueError('仅 RMUC 场地过洞步兵支持一键能量机关视觉识别')
-            want = msg.get('enabled')
-            if want is None:
-                want = seat not in self.vision_seats
-            if bool(want):
+            if not self.world.supports_rune_vision(seat):
+                raise ValueError('能量机关视觉仅限 RMUC 场地的云台车辆')
+            want = msg.get('enabled', seat not in self.vision_seats)
+            if type(want) is not bool:
+                raise ValueError('请指定视觉开关')
+            if want:
                 self.vision_seats.add(seat)
             else:
                 self.vision_seats.discard(seat)
@@ -260,10 +368,44 @@ class Room:
                 raise ValueError('该驾驶席已有人')
             if self.members[uid] >= 0 and self.members[uid] != i:
                 self.vision_seats.discard(self.members[uid])
+            if self.members[uid] != i:
+                self.next_performance.pop(uid, None)
+                self._leave_armor(uid, self.members[uid])
             self.members[uid] = i
             self.navigation.check(self, when)
-            self.controls.pop(uid, None)
-            self.step_deltas.pop(uid, None)
+            self.clear_inputs(uid)
+            return
+        if op in ('buyRevive', 'buyAmmo'):
+            w, own = self.world, self.members[uid]
+            seat = msg.get('seat', own)
+            if (not w.match or w.match.duel or own < 0 or type(seat) is not int
+                    or not 0 <= seat < len(w.carts) or w.teams[seat] != w.teams[own]
+                    or (seat != own and (op != 'buyRevive' or uid != next(iter(self.members))))):
+                raise ValueError('仅限 UL3 正赛本席购买，房主可为己方买活')
+            if (self.cursor is not None or self.pending or self.loading or self.fault
+                    or self.paused or w.ended):
+                raise ValueError('请在比赛运行时购买')
+            if op == 'buyRevive':
+                w.referee.buy_revive(seat, w.teams[own], w.match.now)
+            else:
+                w.referee.buy_ammo(seat, w.teams[own], msg.get('amount', AMMO_LOT), w.match.now)
+            return
+        if op in ('exchange', 'performance'):
+            seat = self.members[uid]
+            match = self.world.match
+            if (not match or match.duel or seat < 0 or self.cursor is not None
+                    or self.pending is not None or type(msg.get('seat')) is not int or msg['seat'] != seat):
+                raise ValueError('仅限当前 UL3 正赛驾驶席')
+            if op == 'exchange':
+                if self.world.ended or self.paused:
+                    raise ValueError('请在比赛运行时兑换')
+                match.exchange(seat, msg.get('lots'))
+            else:
+                if match.seats[seat].stats.role != 'infantry':
+                    raise ValueError('请先选择步兵席位')
+                choice = msg.get('chassis'), msg.get('launcher')
+                infantry(*choice)  # Validate now, commit at the next round boundary.
+                self.next_performance[uid] = choice
             return
         if op == 'vehicle':
             i = self.members[uid]
@@ -278,8 +420,7 @@ class Room:
             if when - self.vehicle_edits.get(uid, -10.) < .6:
                 raise ValueError('请稍后再切换底盘')
             self.vehicle_edits[uid] = when
-            self.controls.pop(uid, None)
-            self.step_deltas.pop(uid, None)
+            self.clear_inputs(uid)
             self.world.set_vehicle(i, cfg)
             self.navigation.cancel(uid)
             self.serial += 1
@@ -288,6 +429,9 @@ class Room:
             return
         if op == 'input':
             if self.members[uid] >= 0 and self.cursor is None and not self.paused:
+                seq = msg.get('inSeq')
+                if seq is not None and (type(seq) is not int or not 0 <= seq < 2**53):
+                    raise ValueError('输入序号无效')
                 axes = tuple(scalar(msg.get(k,0)) for k in ('f','l','r'))
                 posture = msg.get('posture')
                 if posture not in (None, 'extend', 'retract'):
@@ -301,7 +445,7 @@ class Room:
                 self.controls[uid] = (when, (*axes, msg.get('boost') is True, msg.get('brake') is True,
                                             msg.get('feed') is True, msg.get('fire') is True,
                                             scalar(msg.get('yaw',0)), scalar(msg.get('pitch',0)),
-                                            posture), frame)
+                                            posture), frame, seq)
                 if self.members[uid] == NAV_SEAT:
                     self.navigation.input(uid, when, self.controls[uid][1])
                 if ys or ps:
@@ -353,12 +497,15 @@ class Room:
                 except Exception:
                     LOG.exception('In-place reset failed, rebuilding world')
                     self.world = self.rebuild_world(free, ball)
+            if self.next_performance and self.world.match:
+                for driver, choice in self.next_performance.items():
+                    self.world.match.select(self.members[driver], *choice)
+            self.next_performance.clear()
             self.bind_navigation()
             self.round_id += 1
             self.paused = False
             self.fault = None
-            self.controls.clear()
-            self.step_deltas.clear()
+            self.clear_inputs()
         elif op == 'relief' and self.world.field == 'ul3' and type(msg.get('value')) is bool:
             self.pending_relief = value
             self.pending_seats = self.world.seat_profiles if self.profile == 'mixed' else None
@@ -394,8 +541,7 @@ class Room:
             if self.cursor is not None and not value and self.cursor >= self.timestamps[-1]:
                 self.cursor = 0.
             self.paused = value
-            self.controls.clear()
-            self.step_deltas.clear()
+            self.clear_inputs()
         elif op == 'record':
             self.start_record() if value else self.finish_record()
         elif op == 'replay':
@@ -409,14 +555,18 @@ class Room:
 
     def advance(self, now, steps):
         self.navigation.check(self, now)
-        if self.paused or self.fault or self.pending or self.loading or not self.members or not self.world:
+        if self.fault or self.pending or self.loading or not self.members or not self.world:
             return
         if self.cursor is not None:
+            if self.paused:
+                return
             self.cursor = min(self.timestamps[-1], self.cursor + steps*PERIOD)
             if self.cursor >= self.timestamps[-1]:
                 self.paused = True
             return
-        if not self.navigation.driver and not any(s >= 0 for s in self.members.values()):
+        if self.paused or (not self.navigation.driver and not any(s >= 0 for s in self.members.values())):
+            if self.armor_subscribers:
+                self._update_armor(self.armor_subscribers, self.world.tick * PERIOD, frozen_wall_s=now)
             return
         # None is an unoccupied seat. An occupied seat with expired input brakes.
         moves = [None if self.free else STOP] * len(self.world.carts)
@@ -427,8 +577,10 @@ class Room:
             ys, ps = self.step_deltas.pop(uid, (0., 0.))
             vis = seat in self.vision_seats
             if uid in self.controls:
-                when, values, frame = self.controls[uid]
+                when, values, frame, seq = self.controls[uid]
                 if now-when < .25:
+                    if steps > 0 and not self.world.ended and not (seat == NAV_SEAT and self.navigation.driver):
+                        self.input_seq[uid] = seq
                     if (ys or ps or frame != 'chassis' or vis) and steps > 0:
                         moves[seat] = (*values, ys / steps, ps / steps, frame, vis)
                     else:
@@ -437,10 +589,19 @@ class Room:
                     moves[seat] = (*STOP, False, False, 0., 0., None, 0., 0., 'chassis', True)
             elif vis:
                 moves[seat] = (*STOP, False, False, 0., 0., None, 0., 0., 'chassis', True)
+        seats = self.armor_subscribers.keys() | self.armor_assist_seats
         for _ in range(steps):
             if not self.world.ended:
-                moves[NAV_SEAT] = self.navigation.step(self.world, moves[NAV_SEAT])
-                self.world.step(moves)
+                controls = moves.copy()
+                controls[NAV_SEAT] = self.navigation.step(self.world, moves[NAV_SEAT], realtime=self.realtime)
+                if seats:
+                    now_s = self.world.tick * PERIOD
+                    self._update_armor(seats, now_s)
+                    for seat in self.armor_assist_seats:
+                        vision = self.armor_visions[seat]
+                        if self.assist_hook is not None and vision is not None:
+                            controls[seat] = self.assist_hook(self.world, seat, vision, controls[seat], now_s)
+                self.world.step(controls)
                 if self.recording and self.world.tick % 16 == 0:
                     self.frames.append(self.world.frame())
                     # Bound memory even when a free session runs all day.
@@ -451,8 +612,7 @@ class Room:
                 self.navigation.cancel()
                 self.paused = True
                 self.finish_record()
-                self.controls.clear()
-                self.step_deltas.clear()
+                self.clear_inputs()
                 break
 
     def publish(self):
@@ -492,10 +652,29 @@ class Room:
                        mode='replay' if self.cursor is not None else ('record' if self.recording else 'drive'),
                        replayTime=round(self.cursor or 0.,3), hasReplay=self.archive is not None,
                        replayDuration=self.timestamps[-1] if self.cursor is not None else 0.,
-                       cars=[dict(c, profile=self.world.seat_profiles[c['i']], driver=drivers.get(c['i'])) for c in frame['cars']])
+                       cars=[dict(c, profile=self.world.seat_profiles[c['i']], driver=drivers.get(c['i']),
+                                  inputSeq=self.input_seq.get(drivers.get(c['i']))) for c in frame['cars']])
         if payload['ready'] and not self.loading:
+            if self.cursor is None:
+                for seat in self.armor_subscribers.keys() | self.armor_assist_seats:
+                    camera = self.armor_visions.get(seat)
+                    if camera is not None:
+                        snapshot = camera.hud_snapshot()
+                    else:
+                        snapshot = dict(meta=dict(enabled=True, ready=False, renderer_ok=False,
+                                                  profile=self.world.seat_profiles[seat],
+                                                  failed=seat in self.armor_visions),
+                                        detections=[], track=dict(valid=False))
+                    snapshot['assist'] = seat in self.armor_assist_seats
+                    payload['cars'][seat]['armorVision'] = snapshot
+            if self.cursor is None and self.next_performance:
+                payload['nextPerformance'] = {self.members[k]: v for k, v in self.next_performance.items()}
             if self.world and getattr(self.world, 'rune', None) is not None and self.cursor is None:
                 payload['powerRune'] = self.world.rune.state()
+                # The requested switch is independent of any tracker telemetry.
+                for car in payload['cars']:
+                    if self.world.supports_rune_vision(car['i']):
+                        car['runeVision'] = car['i'] in self.vision_seats
             else:
                 payload['powerRune'] = rune_display(payload['field'], self.world.profile, frame['t'])
             if has_navigation(self.world):
@@ -506,8 +685,7 @@ class Room:
     def fail(self, message):
         LOG.exception("Room suspended")
         self.navigation.cancel()
-        self.controls.clear()
-        self.step_deltas.clear()
+        self.clear_inputs()
         self.fault = message
         self.paused = True
         self.loading = None
@@ -515,6 +693,7 @@ class Room:
         self.publish()
 
     def run(self):
+        self.realtime = True
         last = freq = broadcast = time.monotonic()
         ticks = 0
         try:
@@ -578,4 +757,7 @@ class Room:
                     self.stop.wait(delay)
         finally:
             self.navigation.cancel()
-            self.finish_record()
+            try:
+                self.finish_record()
+            finally:
+                self.close_vision()

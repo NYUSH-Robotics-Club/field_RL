@@ -42,6 +42,14 @@
     <div class="time"><b id="clock">--:--</b><span id="phase">准备中</span></div>
     <div class="score blue"><strong id="blue">—</strong><span>蓝方</span></div>
   </div>
+  <section id="matchShop" aria-label="己方金币与补给" hidden>
+    <div class="purchases">
+      <span>己方 <b id="teamGold"></b> 金</span>
+      <button id="buyAmmo" type="button" aria-keyshortcuts="T" disabled><kbd>T</kbd><span>买弹</span></button>
+      <button id="buyRevive" type="button" aria-keyshortcuts="H" disabled><kbd>H</kbd><span>金币买活</span></button>
+    </div>
+    <div id="defeatNotice" role="status" hidden></div>
+  </section>
   <div id="telemetry" class="slab">
     <div id="sentryDrive" hidden>
       <section id="sentryPanel" hidden>
@@ -58,13 +66,14 @@
       </button>
     </div>
     <div class="tele-head"><span id="carTag">观战</span><span id="carMode">待命</span></div>
+    <div id="roundStatus" hidden></div>
     <div class="reading"><div><b id="speed">0.00</b><small>m/s</small></div><div class="yaw"><span>角速度</span><div><strong id="yaw">0.00</strong> rad/s</div></div></div>
     <div class="output"><svg><use href="#bolt"/></svg><span>驱动输出</span><div class="meter"><div id="power"></div></div><span id="pct">0%</span></div>
   </div>
   <div id="radar" class="slab"><div class="map-caption"><strong id="scoreMetric">场地概览</strong><span id="count"></span></div><canvas id="mini" width="480" height="300"></canvas></div>
   <div id="views" role="group" aria-label="相机视角"><button id="operatorBtn" title="选手端视角 (O)">操作手 <kbd>O</kbd></button><button data-camera="1">车载</button><button class="selected" data-camera="0">跟随</button><button data-camera="2">全场</button>
     <button id="runeBtn" aria-pressed="false" aria-controls="runePanel" aria-keyshortcuts="B" title="车载视角与能量机关特写 (B)" hidden>风车 <kbd>B</kbd></button>
-    <button id="visionBtn" aria-pressed="false" aria-keyshortcuts="U" title="一键开启能量机关视觉识别与自动跟踪击打 (U)" hidden>视觉打符 <kbd>U</kbd></button>
+    <button id="visionBtn" aria-pressed="false" aria-keyshortcuts="U" title="切换能量机关视觉 (U)" hidden><span id="visionLabel">视觉打符</span> <kbd>U</kbd></button>
   </div>
   <aside id="runePanel" aria-label="能量机关观察窗" hidden>
     <div id="runeFeed"></div>
@@ -119,6 +128,16 @@
     <button data-timing="free">自由训练<small>不限时</small></button>
   </div>
   <button id="practiceBall" hidden>荧光运动球碰撞实验 <small id="ballState">关闭</small></button>
+  <div id="roundOptions" hidden>
+    <button id="exchange">兑换 <small id="exchangeLabel"></small></button>
+    <div id="performance" hidden>
+      <h2>下局步兵性能 · 重置后生效</h2>
+      <button data-choice="hp cooling">血量 / 冷却 <small>默认</small></button>
+      <button data-choice="hp burst">血量 / 爆发</button>
+      <button data-choice="power cooling">功率 / 冷却</button>
+      <button data-choice="power burst">功率 / 爆发</button>
+    </div>
+  </div>
   <div id="crossTraining" hidden>
     <div role="group" aria-label="靶车模式">
       <span>靶车</span>
@@ -156,18 +175,26 @@
   <p id="fieldNote">切换场地或车型将重置本局进度和驾驶席。</p>
 </section>
 <section class="menu" id="seats" hidden>
+  <button id="copyInvite" type="button" hidden>复制邀请链接<small>仅分享给队员</small></button>
+  <p id="inviteNote" hidden></p>
   <h2>选择驾驶席</h2>
   <div id="cars"></div>
   <button id="spectate"><svg><use href="#eye"/></svg>离席观战</button>
   <p id="seatNote">空闲席位可直接驾驶。点击眼睛图标可观战指定车辆。</p>
 </section>
+<dialog id="invite" aria-labelledby="inviteTitle">
+  <div><h2 id="inviteTitle">复制邀请链接</h2><button aria-label="关闭" data-close><svg><use href="#close"/></svg></button></div>
+  <p>按 Ctrl+C 或 ⌘C 复制。链接含房间密钥，请仅发送给队员。</p>
+  <input id="inviteURL" type="text" aria-label="邀请链接" readonly>
+</dialog>
 <dialog id="guide">
   <div><h2>操作指南</h2><button aria-label="关闭" data-close><svg><use href="#close"/></svg></button></div>
   <dl>
    <dt class="import-only">导入车辆</dt><dd class="import-only">K 打开本席车辆，选择运动定义或 C/C++ 组合包。组合包可以先离线自检，再应用到本席。</dd>
    <dt class="sentry-only" hidden>哨兵</dt><dd class="sentry-only" hidden>M 查看四轮实测数据。左前、右后为舵轮，右前、左后为全向轮。</dd>
    <dt class="nav-only" hidden>地面导航</dt><dd class="nav-only" hidden>UL 3V3 红方 01 驾驶员按 C 选择 Odin1 导航模式。哨兵房主换车或观战后仍可按 C 管理红方 01。驾驶红方 01 时按移动键或空格即可接管。</dd>
-   <dt>操作手</dt><dd>O 进入或离开固定车载视角，Esc 返回。U 叠加队内状态，F 切换全屏。</dd>
+   <dt>操作手</dt><dd>O 进入或离开固定车载视角，Esc 返回。RMUC 云台驾驶席按 U 切换视觉打符，哨兵仅记录开关状态。其他席位按 U 叠加队内状态。F 切换全屏。</dd>
+   <dt>装甲视觉</dt><dd>操作手视角按 N 开关检测框和 200 毫秒预测标记。驾驶哨兵或过洞步兵时，J 只切换辅瞄状态，暂不控制云台。</dd>
    <dt>驾驶</dt><dd>W / S 前进后退　A / D 左右平移</dd>
    <dt>转向</dt><dd>Q / E 车体向左或向右旋转</dd>
    <dt>速度</dt><dd>按住 Shift 加速，空格刹车</dd>
@@ -179,9 +206,10 @@
    <dt class="import-only">控制程序</dt><dd class="import-only">选择本席车辆，导入底盘 JSON、组合包或本地 .wasm。切换席位或窗口失焦后恢复标准驾驶。</dd>
    <dt>主控</dt><dd>房主可在任意席位或观战时重置本局。多窗口时请在标有「房主」的窗口操作。P 暂停或继续，R 开始或结束录制。</dd>
   </dl>
-  <p>车载视角默认显示队内状态图层。在任一视角按 U 可切换。点击场地名称可查看或切换样车配置。</p>
+  <p>车载视角默认显示队内状态图层。未启用视觉打符按钮时，按 U 可切换图层。点击场地名称可查看或切换样车配置。</p>
   <p>在场地菜单选择正赛计时或自由训练。UL 3V3 设红方高地、中央和蓝方高地三个控制区。小地图箭头表示车头方向。首个连接的客户端获得主控权。</p>
-  <p>UL 3V3 按控制区模拟控制度变化。自由训练只统计控区时长。UL 1V1、UC 暂只计时，不裁定胜负。</p>
+  <p>正赛使用过洞步兵或哨兵车型时，UL 3V3 按控制度、攻击伤害、剩余血量判胜，UL 1V1 按步兵赛规则结算。UL 3V3 在场地菜单选择下局步兵性能，桌面按 J 兑换一组。自由训练只统计控区时长。UC 仅计时。</p>
+  <p>UL 3V3 正赛中，步兵激活己方补给区后按 T 花 10 金买 10 发。仿真扩展允许阵亡后按 H 用己方金币跳过读条，每剩余 1 秒收 10 金，不足 1 秒向上取整。也可低速驶回己方补给区复活。两种视角均可操作。</p>
 </dialog>
 <dialog id="confirm">
   <h2 id="confirmTitle">重置本局？</h2>

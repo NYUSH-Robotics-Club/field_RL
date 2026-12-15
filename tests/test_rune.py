@@ -1,4 +1,4 @@
-"""Passive UC display tests. Real UC worlds use the local reference cache."""
+"""UC display and per-seat switch tests. Real UC worlds use the local reference cache."""
 import asyncio
 import json
 import tempfile
@@ -16,6 +16,61 @@ cached = unittest.skipUnless((PROJECT / '.cache' / (REVISION + '.zip')).is_file(
 
 
 class DisplayTest(unittest.TestCase):
+    @cached
+    def test_uc_vision_switch_follows_the_driver_across_lineups(self):
+        # A passive first seat must not suppress a later seat's interactive rune.
+        custom = ('sample', 'sentry', 'heavy', 'cross', 'sample') * 2
+        for profile, seats in [('sentry', None), ('cross', None), ('mixed', None), ('mixed', custom)]:
+            with self.subTest(profile=profile, seats=seats), tempfile.TemporaryDirectory() as tmp:
+                room = Room('uc', tmp, profile=profile, seat_profiles=seats)
+                room.load()
+                self.assertIsNone(room.fault)
+                self.assertIsNotNone(room.world.rune)
+
+                def command(op, **params):
+                    room.command('driver', dict(type=op, **params), 0.)
+
+                def snapshot():
+                    room.publish()
+                    packet = json.loads(room.packet)
+                    self.assertTrue(packet['powerRune']['interactive'])
+                    return packet['cars']
+
+                command('_join')
+                with self.assertRaises(ValueError):
+                    command('vision', enabled=True)
+                for seat, kind in enumerate(room.world.seat_profiles):
+                    command('seat', i=seat)
+                    self.assertFalse(room.vision_seats)
+                    if kind in ('sample', 'heavy'):
+                        with self.assertRaises(ValueError):
+                            command('vision', enabled=True)
+                        self.assertNotIn('runeVision', snapshot()[seat])
+                        continue
+                    self.assertIs(room.world.carts[seat].rune, room.world.rune)
+                    command('vision', enabled=True)
+                    room.advance(.01, 1)
+                    cars = snapshot()
+                    self.assertEqual(room.vision_seats, {seat})
+                    self.assertEqual([c['i'] for c in cars if c.get('runeVision')], [seat])
+                    self.assertIn('gimbal', cars[seat]['drive'])
+                    command('vision', enabled=False)
+                    self.assertFalse(snapshot()[seat]['runeVision'])
+                    command('vision', enabled=True)
+                command('_quit')
+                self.assertFalse(room.vision_seats)
+
+    def test_non_uc_rejects_rune_vision_even_for_gimbals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            room = Room('ul3', tmp, profile='mixed')
+            room.load()
+            room.command('driver', dict(type='_join'), 0.)
+            for i in (0, 1):
+                room.command('driver', dict(type='seat', i=i), 0.)
+                with self.assertRaises(ValueError):
+                    room.command('driver', dict(type='vision', enabled=True), 0.)
+            self.assertFalse(room.vision_seats)
+
     def test_sequence_and_scope(self):
         first = rune_display('uc', 'sample', 0)
         self.assertEqual(first, rune_display('uc', 'heavy', 1.498))

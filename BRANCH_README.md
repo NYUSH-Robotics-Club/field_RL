@@ -1,11 +1,13 @@
-# vision · 相机、UC 大能量机关与哨兵感知
+# vision · 标定 RGB、操作手 HUD 与 UC 大能量机关
 
-本分支保留 [V1.1](README.md) 的服务端、Web 客户端和模型。[BRANCH_FILES.txt](BRANCH_FILES.txt) 列出了本专题的源码、资源、文档和回归测试，路径均相对仓库根目录。
+本分支保留 [V1.2（1.2.0）](README.md) 的服务端、Web 客户端和模型。[BRANCH_FILES.txt](BRANCH_FILES.txt) 列出了本专题的源码、资源、文档和回归测试，路径均相对仓库根目录。
 
 ## 先看哪条路径
 
 | 场景 | 从仓库根目录启动 | 观察内容 |
 |---|---|---|
+| UL3 混编 | `sh start.sh --field ul3 --profile mixed --open` | 按 **O** 进入操作手视角，按 **N** 切换本席检测框与卡尔曼预测 |
+| UC 混编 | `sh start.sh --field uc --profile mixed --open` | 红蓝双方的哨兵与过洞步兵均可切换机关跟踪 |
 | UC 标准样车 | `sh start.sh --field uc --profile sample --open` | 按 **B** 查看观察窗、灯光和仿真时钟 |
 | UC 过洞步兵 | `sh start.sh --field uc --profile cross --open` | 对照车载模拟相机、机关状态与客户端显示 |
 | UL3 哨兵 | `sh start.sh --field ul3 --profile sentry --open` | 检查可见性、遮挡与决策遥测 |
@@ -18,10 +20,12 @@
 |---|---|
 | 相机参数与画面 | [catalog.json](profiles/camera/catalog.json) 与 [camera.js](web/camera.js) 保存相机配置，[arena.js](web/arena.js) 绘制场景，[operator.js](web/operator.js) 负责操作手视图。[相机说明](docs/camera.md) 记录内参与标定板范围 |
 | UC 机关状态 | [rune.py](arena/rune.py) 维护机关时间与显示状态，[world.py](arena/world.py) 更新仿真帧。[terrain.py](arena/terrain.py) 和 [scene.py](tools/scene.py) 加载已校验的 UC 几何 |
-| 上层模拟感知 | [cross_vision.py](arena/cross_vision.py) 表达车载虚拟相机观测和视觉状态，使用仿真场景信息。与浏览器标定板的图像检测分开测试 |
+| 装甲识别 | [相机标定](arena/camera_config.py) 和 [检测器配置](profiles/armor-detector.json) 供 [ArmorVisionSystem](arena/armor_vision.py) 使用。检测输入为本车 RGB 图像，卡尔曼滤波只接收观测结果。战亡熄灯和复活重获由[操作手测试](tests/test_operator_vision.py)验证 |
+| 分席 HUD | [房间](arena/session.py) 按席位管理订阅和驾驶权限。[操作手界面](web/operator.js) 为四种车型显示检测、估计与预测。哨兵和过洞步兵驾驶员可用 **J** 切换本席装甲辅瞄，在 UC 用 **U** 切换机关跟踪 |
+| UC 模拟感知 | [cross_vision.py](arena/cross_vision.py) 表达车载虚拟相机观测和视觉状态，使用仿真场景信息。与浏览器标定板的图像检测分开测试 |
 | 下层接口 | [cross_gimbal.py](arena/cross_gimbal.py) 定义姿态控制和绝对目标接口。[cross.py](arena/cross.py) 负责仿真车辆集成。接口对应关系见 [UC 说明](docs/uc-rune.md) |
 | 客户端同步 | [session.py](arena/session.py) 处理席位状态，[server.py](server.py) 提供 `/ws` 和 `/api/status`。[app.js](web/app.js) 接收帧，[rune.js](web/rune.js) 更新三维旋转与灯光，[rune-view.js](web/rune-view.js) 和 [rune.css](web/rune.css) 管理观察窗 |
-| 哨兵视线 | [sentry_engage.py](arena/sentry_engage.py) 用仿真视场与遮挡做可见性判断，[nav_session.py](arena/nav_session.py) 和 [sentry_bt.py](arena/sentry_bt.py) 负责决策接入。视线判定不属于 Odin1 定位输入，详见[自主决策](docs/sentry-autonomous-decision.md) |
+| 哨兵视线 | [sentry_engage.py](arena/sentry_engage.py) 使用标定 RGB 检测与跟踪结果，[nav_session.py](arena/nav_session.py) 和 [sentry_bt.py](arena/sentry_bt.py) 负责决策接入。视线判定不属于 Odin1 定位输入，详见[自主决策](docs/sentry-autonomous-decision.md) |
 
 ## 复测
 
@@ -32,13 +36,17 @@ export UV_PROJECT_ENVIRONMENT=".venv-$(uname -s)"
 uv sync --locked --python 3.12
 . "$UV_PROJECT_ENVIRONMENT/bin/activate"
 python -B -c 'from tools.scene import reference; reference()'
+python -m unittest -v tests.test_armor_vision tests.test_armor_vision_zero_cheat tests.test_camera_config
+python -m unittest -v tests.test_operator_vision tests.test_universal_aim_and_rune
+# 需 Node.js、Playwright 和 Chrome，含分席 HUD 与混编 UC 的现场测试
+python -m tools.check_live_ui
 python -B -m unittest -v tests.test_cross_rune_vision tests.test_rune tests.test_sentry_autonomous_combat
 python -B -m unittest -v tests.test_camera tests.test_depth tests.test_cross_gimbal
 ```
 
 - [交互机关](tests/test_cross_rune_vision.py) 检查动态状态、房间消息与帧数据。[观察窗](tests/test_rune.py) 检查灯序、暂停、重开、录像以及 HTTP 和 WebSocket 的一致性。
 - [哨兵感知](tests/test_sentry_autonomous_combat.py) 检查遮挡和补给驻留时的行为。[相机参数](tests/test_camera.py) 检查前端与配置文件的一致性。
-- [机关浏览器回归](tests/test_rune_browser.py) 与 [标定板浏览器回归](tests/test_camera_browser.py) 是独立入口。前者自建临时房间，后者离线加载页面。可用下列命令运行，Playwright 仅用于测试。
+- [机关浏览器回归](tests/test_rune_browser.py) 与 [标定板浏览器回归](tests/test_camera_browser.py) 是独立入口。前者自建临时房间，逐一检查三份模型的正反两面及暗、亮、激活三档亮度，后者离线加载页面。可用下列命令运行，Playwright 仅用于测试。
 
 ```sh
 uv run --locked --with playwright python -m playwright install chromium

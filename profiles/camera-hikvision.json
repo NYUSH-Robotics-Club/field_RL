@@ -1,0 +1,25 @@
+{
+  "metadata": {
+    "model": "Hikrobot MV-CA016-10UC",
+    "calibrated": false,
+    "reference": "crosstunnel-infantry@828d42885556acfbd530a345ff9c9a01de331af1/tools/windows/operator_config.example.json",
+    "reference_stream": "640x480 at 15 fps is a V4L2 transport example. No measured Hikvision camera matrix, distortion, timing or mount survey was found.",
+    "sensor": "1440x1080, IMX273, 3.45 um pixels. https://www.rmaelectronics.com/content/HikRobot/CameraDatasheets/MV-CA016-10UMUC.pdf#page=2",
+    "intrinsics": "Nominal 6 mm lens divided by 0.00345 mm pixel pitch. Principal point at image centre. Ideal lens with unmeasured distortion set to zero.",
+    "timing_noise": "Simulation assumptions for preview cadence, processing delay and noise, independent of the sensor maximum frame rate.",
+    "mounts": "Relative to each existing simulator camera frame. Identity corrections, no physical measurements."
+  },
+  "width": 1440,
+  "height": 1080,
+  "intrinsics": {"fx": 1739.130434782609, "fy": 1739.130434782609, "cx": 720, "cy": 540},
+  "distortion": {"k1": 0, "k2": 0, "p1": 0, "p2": 0, "k3": 0},
+  "fps": 30,
+  "latency_ms": 33,
+  "noise": {"pixel_std": 0, "range_std_m": 0},
+  "mounts": {
+    "sentry": {"translation_m": [0, 0, 0], "rpy_deg": [0, 0, 0]},
+    "cross": {"translation_m": [0, 0, 0], "rpy_deg": [0, 0, 0]},
+    "sample": {"translation_m": [0, 0, 0], "rpy_deg": [0, 0, 0]},
+    "heavy": {"translation_m": [0, 0, 0], "rpy_deg": [0, 0, 0]}
+  }
+}

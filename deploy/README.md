@@ -1,13 +1,13 @@
-# RM Sim V1.1 部署与回滚
+# RM Sim V1.2 部署与回滚
 
-只参加训练的队员可直接看[浏览器连接和 Mac 启动](client/README.md)。同一间房只启动一个服务。所有队员通过浏览器加入，房主切换场地或阵容会重开本局。更新前先保存需要保留的录像，通知已入座的队员退出。
+多人开房、免 SSH 邀请和 HTTPS 代理请看[多人训练室连接指南](../docs/multiplayer-access.md)。只参加训练的队员也可以看[浏览器连接和 Mac 启动](client/README.md)。同一间房只启动一个服务。所有队员通过浏览器加入，房主切换场地或阵容会重开本局。更新前先保存需要保留的录像，通知已入座的队员退出。
 
 ## Ubuntu 用户服务
 
 在有用户级 systemd 会话的 Ubuntu 主机上，以普通用户操作。需要 Git、Bash、tar、curl、flock、python3、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和可用的 EGL 运行环境。以下命令适用于新安装。已有仓库直接在其根目录运行最后一行，脚本发布本地 **HEAD** 的已提交文件。
 
 ```sh
-git clone --branch v1.1 https://github.com/NYUSH-Robotics-Club/filed_RL.git ~/rm-sim
+git clone --branch v1.2 https://github.com/NYUSH-Robotics-Club/field_RL.git ~/rm-sim
 cd ~/rm-sim
 bash deploy/server/deploy-ubuntu.sh
 ```

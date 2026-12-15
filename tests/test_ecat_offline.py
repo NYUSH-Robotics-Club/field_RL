@@ -1,4 +1,5 @@
 """Independent C cycle tests and native/WebAssembly checks of the motion example."""
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import shutil
@@ -155,7 +156,7 @@ class OfflineCycles(unittest.TestCase):
 # Pure kinematics from the historical basic_move subtree. No project startup code.
 # Pinned to NYUSH-Robotics-Club/crosstunnel-infantry commit
 # 828d42885556acfbd530a345ff9c9a01de331af1.
-LEGACY = CONTROL.parents[2] / 'rm-ecat/EcatV2_Master/src/application/basic_move/native/upstream'
+LEGACY = Path(os.environ.get('RM_REFERENCE_ROOT', CONTROL.parents[2])) / 'rm-ecat/EcatV2_Master/src/application/basic_move/native/upstream'
 BLOBS = {
     'adapters/chassis/omni_chassis_strategy.c':'ef9ec55e34012cb546c70d4fe1efd9850545f557',
     'adapters/chassis/mecanum_chassis_strategy.c':'16f346fac770014ba75fc6983af468f27d8980fc',

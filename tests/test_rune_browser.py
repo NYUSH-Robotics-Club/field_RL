@@ -30,6 +30,8 @@ MESH_CHECK = """async name => {
   checkLights([.85,.055,.85,.055,.055]);
   update({t:0,powerRune:{panels:[true,true,true,true,true]}});
   checkLights([.85,.85,.85,.85,.85]);
+  update({t:0,powerRune:{interactive:true,activeIndex:2,panels:[true,false,false,true,false]}});
+  checkLights([.85,.055,1.35,.85,.055]);
   update({t:0,powerRune:{interactive:true,activeIndex:1,panels:[true,false,false,false,false]}});
   checkLights([.85,1.35,.055,.055,.055]);
   display(.5);

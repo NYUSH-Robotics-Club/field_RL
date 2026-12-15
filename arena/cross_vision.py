@@ -163,27 +163,38 @@ class RuneVisionTracker:
         rx, ry, rz = float(rel_head[0]), float(rel_head[1]), float(rel_head[2])
         delta_yaw_joint = atan2(ry, rx)
         delta_elev = atan2(rz, max(1e-6, hypot(rx, ry)))
-        # small pitch joint axis is +Y (+q_small pitches muzzle DOWN), so +delta_elev -> -delta_q_small.
-        delta_small_joint = -delta_elev
+        if 'small' in getattr(cart, 'gimbal_axes', {}):
+            # CrossTunnel 3-axis gimbal in continuous motor coordinates.
+            delta_small_joint = -delta_elev
+            yaw_axis = cart.gimbal_axes['yaw']
+            small_axis = cart.gimbal_axes['small']
+            yaw_fb = cart.gimbal.feedback['yaw'].position
+            small_fb = cart.gimbal.feedback['small'].position
+            big_fb = cart.gimbal.feedback['big'].position
 
-        yaw_axis = cart.gimbal_axes['yaw']
-        small_axis = cart.gimbal_axes['small']
-        yaw_fb = cart.gimbal.feedback['yaw'].position
-        small_fb = cart.gimbal.feedback['small'].position
-        big_fb = cart.gimbal.feedback['big'].position
+            yaw_err = yaw_axis['direction'] * delta_yaw_joint * yaw_axis['reduction']
+            aim_yaw = yaw_fb + yaw_err
 
-        # Continuous motor coordinates matching crosstunnel-infantry InfantryAim.
-        yaw_err = yaw_axis['direction'] * delta_yaw_joint * yaw_axis['reduction']
-        aim_yaw = yaw_fb + yaw_err
-
-        pitch_err = small_axis['direction'] * delta_small_joint * small_axis['reduction']
-        small_raw_des = small_fb + pitch_err
-        cfg = cart.gimbal.c
-        p = cfg.posture
-        upper = max(cross_gimbal.small_upper_at(cfg, big_fb), p.small_vision_max)
-        lo, hi = cross_gimbal.small_buffered_bounds(cfg, p.small_manual_min, upper, big_fb)
-        aim_pitch = cross_gimbal.clamp(small_raw_des, lo, hi)
-        reachable = (small_raw_des >= lo - 0.04) and (small_raw_des <= hi + 0.04)
+            pitch_err = small_axis['direction'] * delta_small_joint * small_axis['reduction']
+            small_raw_des = small_fb + pitch_err
+            cfg = cart.gimbal.c
+            p = cfg.posture
+            upper = max(cross_gimbal.small_upper_at(cfg, big_fb), p.small_vision_max)
+            lo, hi = cross_gimbal.small_buffered_bounds(cfg, p.small_manual_min, upper, big_fb)
+            aim_pitch = cross_gimbal.clamp(small_raw_des, lo, hi)
+            reachable = (small_raw_des >= lo - 0.04) and (small_raw_des <= hi + 0.04)
+        else:
+            # 2-axis gimbal (e.g. Sentry: +yaw CCW, +pitch muzzle UP).
+            yaw_fb = cart.gimbal.feedback['yaw'].position
+            pitch_fb = cart.gimbal.feedback['pitch'].position
+            yaw_err = _wrap_pi(delta_yaw_joint)
+            aim_yaw = _wrap_pi(yaw_fb + yaw_err)
+            pitch_err = delta_elev
+            raw_pitch = pitch_fb + pitch_err
+            lo = float(getattr(cart.gimbal, 'pitch_min', -0.35))
+            hi = float(getattr(cart.gimbal, 'pitch_vision_max', 0.72))
+            aim_pitch = max(lo, min(hi, raw_pitch))
+            reachable = (raw_pitch >= lo - 0.04) and (raw_pitch <= hi + 0.04)
 
         aligned = abs(yaw_err) <= 0.032 and abs(pitch_err) <= 0.030 and reachable and in_fov and dist <= 14.0
         state = TARGET_READY if aligned else TARGET_CONVERGING
@@ -221,9 +232,13 @@ class RuneVisionTracker:
         # feed shots smoothly when locked on (READY) with a brief cadence so we hit
         # cleanly without dumping the entire magazine before flight completes.
         yaw_fb = cart.gimbal.feedback['yaw'].position
-        small_fb = cart.gimbal.feedback['small'].position
-        yaw_err = t.aim_yaw - yaw_fb
-        pitch_err = t.aim_pitch - small_fb
+        if 'small' in cart.gimbal.feedback:
+            pitch_fb = cart.gimbal.feedback['small'].position
+            yaw_err = t.aim_yaw - yaw_fb
+        else:
+            pitch_fb = cart.gimbal.feedback['pitch'].position
+            yaw_err = _wrap_pi(t.aim_yaw - yaw_fb)
+        pitch_err = t.aim_pitch - pitch_fb
         ready = (t.target_state == TARGET_READY
                  and abs(yaw_err) <= 0.035 and abs(pitch_err) <= 0.032
                  and t.reachable)

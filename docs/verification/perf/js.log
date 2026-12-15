@@ -1,0 +1,50 @@
+✔ desktop input polls every 16 ms without forcing inactive controls (1.962625ms)
+✔ team numbering, respawn and power readings (0.242542ms)
+✔ world meshes, team paint and reload remain independent of the renderer (16.903667ms)
+✔ articulated turret hierarchy, launcher head mount, and head-mounted FPV camera (7.733291ms)
+✔ splitUpperMesh matches Python 1:1 on real cross.glb and assembly load fails loudly (129.459916ms)
+✔ actual UL3 scene uses one CAD mesh per part and stays inside its draw budget (441.49825ms)
+ℹ full vertices=20735 triangles=49045
+ℹ mid vertices=9998 triangles=23174
+ℹ lite vertices=4459 triangles=9948
+ℹ view 0 triangles before frustum culling=135160
+ℹ view 1 triangles before frustum culling=138284
+ℹ view 2 triangles before frustum culling=64495
+ℹ UL3 view 0 with all transient meshes=144544
+ℹ UL3 view 1 with all transient meshes=147500
+ℹ UL3 view 2 with all transient meshes=73879
+✔ operator projection, horizon and articulated poses use one presentation clock (2.2595ms)
+✔ draw keeps the last valid pose for partial cars and updates other cars (0.275375ms)
+Task exception was never retrieved
+future: <Task finished name='Task-419' coro=<WebSocketWriter._send_compressed_frame_async_locked() done, defined at ./.venv-Darwin/lib/python3.12/site-packages/aiohttp/_websocket/writer.py:226> exception=ClientConnectionResetError('Cannot write to closing transport')>
+Traceback (most recent call last):
+  File "./.venv-Darwin/lib/python3.12/site-packages/aiohttp/_websocket/writer.py", line 247, in _send_compressed_frame_async_locked
+    self._write_websocket_frame(
+  File "./.venv-Darwin/lib/python3.12/site-packages/aiohttp/_websocket/writer.py", line 158, in _write_websocket_frame
+    raise ClientConnectionResetError("Cannot write to closing transport")
+aiohttp.client_exceptions.ClientConnectionResetError: Cannot write to closing transport
+✔ focused and controlled seats do not inherit the primary chassis (1.000541ms)
+✔ live mixed UL3 models, controls, HUD, mirrored and independent slots (40266.333792ms)
+✔ default, mode change, telemetry, observer and replay guards (1.560709ms)
+✔ live seat menu, telemetry, manual takeover and disable (24621.164458ms)
+✔ the recorded decision controls the result label (0.425292ms)
+✔ formal status distinguishes roles, bonuses and independent sanctions (0.647875ms)
+✔ CAD order, signed wheel units and HUD names (1.200875ms)
+✔ one GLB, shared detail levels and release on profile change (157.557417ms)
+ℹ full, mid, lite triangles per car 54766, 21537, 10203
+✔ a late GLB cannot replace a newer field or leak resources (66.949042ms)
+✔ measured travel, offset steering and spin interpolate on the chassis clock (39.493625ms)
+✔ Odin1 requires the advertised UL3 red 01 driver and a live session (0.546333ms)
+✔ autonomous mode is sentry-only and reports the current branch (0.340792ms)
+✔ desktop manual takeover, operator HUD and switching profiles (9003.5475ms)
+✔ host operates Red 01 from Blue or spectator without changing the manual HUD (0.608209ms)
+✔ Sentry host drives Blue, retakes Red, resets and hands off to the next tab (15539.189375ms)
+✔ mixed seats share active CAD buffers and release both assets exactly once (585.360708ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 40354.708542

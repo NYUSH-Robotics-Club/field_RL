@@ -1,11 +1,11 @@
 # 2027 赛制时钟与 UL 3V3 控区练习
 
-`arena/league.py` 实现比赛阶段的时长和 UL 3V3 的控区积分子集。下列页码均为中文手册 PDF 阅读器页码，比纸面页码大 1。采用 2026 年 10 月 15 日的 V1.0.0 版本。
+`arena/league.py` 与 [单局裁判](rmul-2027-rules.md) 共同结算比赛。本文保留独立控区接口和样车练习说明。下列页码均为中文手册 PDF 阅读器页码，比纸面页码大 1。采用 2026 年 10 月 15 日的 V1.0.0 版本。
 
 | 场地 | 比赛阶段 | 本模块计算的内容 | 官方依据 |
 | --- | ---: | --- | --- |
-| UL 1V1 | 120 秒 | 时长 | [RMUL 第 41 页](https://hz-rm-bbs-web-prod.oss-cn-hangzhou.aliyuncs.com/7d9d3af15fb94e9a9b29589a40dba80c1792049408959/RoboMaster%202027%20%E6%9C%BA%E7%94%B2%E5%A4%A7%E5%B8%88%E9%AB%98%E6%A0%A1%E8%81%94%E7%9B%9F%E8%B5%9B%E6%AF%94%E8%B5%9B%E8%A7%84%E5%88%99%E6%89%8B%E5%86%8C%20V1.0.0%EF%BC%8820261015%EF%BC%89.pdf#page=41) |
-| UL 3V3 | 300 秒 | 时长、三处控制区和控区产生的控制度变化 | [RMUL 第 17 页](https://hz-rm-bbs-web-prod.oss-cn-hangzhou.aliyuncs.com/7d9d3af15fb94e9a9b29589a40dba80c1792049408959/RoboMaster%202027%20%E6%9C%BA%E7%94%B2%E5%A4%A7%E5%B8%88%E9%AB%98%E6%A0%A1%E8%81%94%E7%9B%9F%E8%B5%9B%E6%AF%94%E8%B5%9B%E8%A7%84%E5%88%99%E6%89%8B%E5%86%8C%20V1.0.0%EF%BC%8820261015%EF%BC%89.pdf#page=17) |
+| UL 1V1 | 120 秒 | 时长、步兵裁判与判胜 | [RMUL 第 41 页](https://hz-rm-bbs-web-prod.oss-cn-hangzhou.aliyuncs.com/7d9d3af15fb94e9a9b29589a40dba80c1792049408959/RoboMaster%202027%20%E6%9C%BA%E7%94%B2%E5%A4%A7%E5%B8%88%E9%AB%98%E6%A0%A1%E8%81%94%E7%9B%9F%E8%B5%9B%E6%AF%94%E8%B5%9B%E8%A7%84%E5%88%99%E6%89%8B%E5%86%8C%20V1.0.0%EF%BC%8820261015%EF%BC%89.pdf#page=41) |
+| UL 3V3 | 300 秒 | 时长、控区、经济、战亡与判胜 | [RMUL 第 17 页](https://hz-rm-bbs-web-prod.oss-cn-hangzhou.aliyuncs.com/7d9d3af15fb94e9a9b29589a40dba80c1792049408959/RoboMaster%202027%20%E6%9C%BA%E7%94%B2%E5%A4%A7%E5%B8%88%E9%AB%98%E6%A0%A1%E8%81%94%E7%9B%9F%E8%B5%9B%E6%AF%94%E8%B5%9B%E8%A7%84%E5%88%99%E6%89%8B%E5%86%8C%20V1.0.0%EF%BC%8820261015%EF%BC%89.pdf#page=17) |
 | UC | 420 秒 | 时长 | [RMUC 第 13 页](https://hz-rm-bbs-web-prod.oss-cn-hangzhou.aliyuncs.com/451e5737ba5d4463909a3013456a4e551792055647969/RoboMaster%202027%20%E6%9C%BA%E7%94%B2%E5%A4%A7%E5%B8%88%E8%B6%85%E7%BA%A7%E5%AF%B9%E6%8A%97%E8%B5%9B%E6%AF%94%E8%B5%9B%E8%A7%84%E5%88%99%E6%89%8B%E5%86%8CV1.0.0%EF%BC%8820261015%EF%BC%89.pdf#page=13) |
 
 ## 三处控制区
@@ -34,7 +34,7 @@
 
 **结算约定**　手册未指定整秒内的处理次序。仿真先结算刚过去一秒的控制权，再改变占领进度。连续单方激活时，第 5 秒取得控制权，第 6 秒首次扣减。失去控制权的当秒仍结算刚持有的一秒。每秒依据该秒结尾的激活状态更新进度，不计算秒内占用比例。
 
-**范围**　仅计算占区带来的扣减。其他比赛事件造成的扣减、控制度差触发的附加效果和同分后的其他判胜依据均未纳入。控制度相同时 `winner` 返回 `None`，不据此宣告官方平局。`finished` 仅表示控制度归零造成的提前结束，正常倒计时由房间管理。UL 1V1 与 UC 的控制区列表和控制度字典均为空。
+**接口范围**　仅向 `League.step` 传入位置时，`League.winner` 只能比较控制度。完整单局由 `World` 接入战亡和分差增益，使用 `World.result` 结算判胜依据，快照的 `resultReason` 可用于录像。UL 1V1 与 UC 无控制区。含过洞步兵或哨兵的阵容全场使用 UL 专用裁判，包括混编中的样车席位。全场只有样车时没有生命值与经济裁判。
 
 ## 自由训练与调用方式
 
