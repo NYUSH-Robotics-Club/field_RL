@@ -10,6 +10,7 @@ import threading
 import time
 from .world import World, PERIOD, FIELDS, STOP
 from .league import duration
+from .rune import rune_display
 from .cart import parse_vehicle
 from .cross import ROOM_PROFILES as PROFILES
 
@@ -365,6 +366,8 @@ class Room:
                        replayTime=round(self.cursor or 0.,3), hasReplay=self.archive is not None,
                        replayDuration=self.timestamps[-1] if self.cursor is not None else 0.,
                        cars=[dict(c, driver=drivers.get(c['i'])) for c in frame['cars']])
+        if payload['ready'] and not self.loading:
+            payload['powerRune'] = rune_display(payload['field'], self.profile, frame['t'])
         self.packet = json.dumps(payload, ensure_ascii=False, separators=(',',':'), allow_nan=False)
 
     def run(self):

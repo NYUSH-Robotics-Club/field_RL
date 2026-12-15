@@ -5,6 +5,8 @@ import {updateTeamUI} from './team-ui.js';
 import {mountLab,startControlLoop} from './lab.js';
 import {mountOperator} from './operator.js';
 import {cameraProfiles} from './camera.js';
+import {mountRuneView} from './rune-view.js';
+let runeView;
 let lab,opHud,operating=false,lastCamera=0,latency=null,rateFPS=0,activePing=null;
 const $=id=>document.getElementById(id), all=selector=>document.querySelectorAll(selector);
 const timecode=value=>[Math.floor(value/60),Math.floor(value%60)].map(n=>String(n).padStart(2,'0')).join(':');
@@ -125,12 +127,13 @@ function seats(s){
   $('spectate').hidden=watching()||mine<0;
   set('seatNote',watching()?'选择一台车切换录像视角。':'点击空闲席位驾驶。点击眼睛图标离席并观战指定车辆。');
 }
-function camera(n){arena.setView(n);all('[data-camera]').forEach(el=>el.classList.toggle('selected',+el.dataset.camera===n))}
+function camera(n){runeView?.close(false);arena.setView(n);all('[data-camera]').forEach(el=>el.classList.toggle('selected',+el.dataset.camera===n))}
 all('[data-camera]').forEach(el=>el.onclick=()=>camera(+el.dataset.camera));
 function cockpit(on){
   if(on===operating||on&&(!loaded||!state?.ready||state.loading||!online()))return;
   menus();releasePointer();
   if(on){
+    runeView.close();
     lastCamera=arena.view;
     if(!$('instruments').hidden)$('closeLab').click();
     if(mine>=0&&!watching())focus=mine;
@@ -200,6 +203,7 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();if(!e.repeat)press(e.code,true);return;
   }
   if(e.repeat)return;
+  if(e.code==='KeyB'&&!operating&&!blocked()&&loaded)runeView.toggle();
   if(e.code==='KeyO'&&!blocked()){e.preventDefault();cockpit(!operating);return}
   if(operating&&['KeyC','KeyV','Slash'].includes(e.code))return;
   switch(e.code){
@@ -367,11 +371,13 @@ async function accept(s){
     updateMenus(s);
   }
   if(!s.ready||s.loading){
+    runeView.update(null);
     if(operating)cockpit(false);
     if(!old?.loading&&old?.ready)release();
     banner(s.loading?'正在载入场地':'场地不可用',s.error||fields[s.loading]?.[2]||'请稍候');return;
   }
   if(changed||arena.field!==s.field||((!loaded||failed)&&old?.loading)){
+    runeView.update(null);
     if(operating)cockpit(false);
     loaded=false;failed=false;autoseat=true;waitingSeat=-1;mine=-1;focus=0;release();menus();set('fieldName',fields[s.field][2]);
     banner('正在加载赛场模型',fields[s.field][2]);
@@ -401,9 +407,10 @@ async function accept(s){
     if(mine>=0&&!watching())focus=mine;
   }
   if(focus>=s.cars.length)focus=0;
-  arena.update(s);lab?.vehicleTick();hud(s);
+  arena.update(s);runeView.update(s);lab?.vehicleTick();hud(s);
 }
 function lock(){
+  runeView.update(null);
   for(const b of ['field','seatBtn','resume','pauseBtn','resetBtn','record','replay'])$(b).disabled=true;
 }
 setInterval(()=>{
@@ -440,13 +447,16 @@ function animate(now){
   // Drop obsolete interpolation frames instead of replaying a slow GPU's backlog.
   if(newest){const packet=newest;newest=null;accept(packet)}
   try{
-    if(loaded&&state?.ready&&!state.loading&&!document.querySelector('dialog[open]')){arena.draw(state,focus,(now-last)/1000);lab.draw(now);frames++}
+    if(loaded&&state?.ready&&!state.loading&&!document.querySelector('dialog[open]')){
+      arena.draw(state,focus,(now-last)/1000);runeView.draw();lab.draw(now);frames++;
+    }
   }catch(error){console.error('render frame error',error)}
   if(now-interval>=800){rateFPS=Math.round(frames*1000/(now-interval));set('fps',rateFPS+' FPS');interval=now;frames=0}
   last=now;
 }
 try{
   arena=new Arena($('track'));
+  runeView=mountRuneView(arena,camera);
   opHud=mountOperator({arena,onExit:()=>cockpit(false)});
   lab=mountLab({arena,getState:()=>state,getSeat:()=>mine,getFocus:()=>focus,getKey:()=>key,
     isAdmin:()=>admin,isActive:active,release,toast,send,menus});

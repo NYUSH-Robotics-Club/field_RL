@@ -125,6 +125,7 @@ def application(room, key="", open_url=None, peer=None):
         p = json.loads(room.packet)
         ok = engine.is_alive() and p["ready"] and not p["error"]
         return web.json_response(dict(ok=ok, version=VERSION, field=p["field"], profile=p["profile"], loading=p["loading"],
+                                      powerRune=p.get("powerRune"), paused=p["paused"],
                                       clients=len(clients), cars=len(p["cars"]), chassis=p.get("chassis"), hz=p["hz"],
                                       free=p["free"],duration=p["duration"],t=p["t"], mode=p["mode"], error=p["error"]),status=200 if ok else 503)
 
@@ -151,7 +152,7 @@ def application(room, key="", open_url=None, peer=None):
         else:
             if name not in ('index.html','match.js','app.js','arena.js','style.css','team-ui.js','operator.js','operator.css','cockpit.css','vehicles.js',
                           'lab.js','lab.css','cross.js','cross.css','cabin.js','comparison.js','drive-worker.js','camera.js','vendor/aruco/aruco.js','vendor/aruco/LICENSE.txt',
-                          'team.wasm','comfort.wasm',
+                          'rune.js','rune-view.js','rune.css','team.wasm','comfort.wasm',
                           'vendor/three.module.js','vendor/three.core.js',
                           'vendor/GLTFLoader.js','vendor/BufferGeometryUtils.js','vendor/LICENSE'):
                 raise web.HTTPNotFound()
