@@ -33,7 +33,7 @@ SLOT = set('''room.controls room.controls.get room.controls.pop room.cursor room
     room.loading room.members room.members.get room.paused room.pending room.step_deltas
     room.step_deltas.pop room.stop room.stop.is_set room.world room.world.ended msg.get
     world.league world.tick self.bind self.cancel self.driver self.driver.disable self.last
-    self.owner self.round self.sensors self.sensors.read self.tracker self.tracker.control
+    self.owner self.round self.next_tick self.sensors self.sensors.read self.tracker self.tracker.control
     self.tracker.enable self.tracker.status'''.split())
 
 

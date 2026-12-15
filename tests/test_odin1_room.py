@@ -123,6 +123,29 @@ class NavigationRoom(unittest.TestCase):
         self.assertIsNot(r.navigation.tracker, tracker)
         self.assertEqual(self.status()['seen'], 0)
 
+    def test_missing_encoder_history_disables_only_navigation(self):
+        r = self.room
+        for steps in (0, 50):
+            with self.subTest(observed_steps=steps):
+                r.command('host', dict(type='reset'), 0.)
+                r.command('driver', ON, 0.)
+                if steps:
+                    r.advance(.05, steps)
+                r.world.tick += 100
+                r.advance(.1, 5)
+                self.assertIsNone(r.navigation.tracker)
+                self.assertFalse(self.status()['enabled'])
+                with self.assertRaisesRegex(ValueError, '开局传感器'):
+                    r.command('driver', ON, .11)
+                r.command('driver', dict(type='input', f=.6), .12)
+                r.advance(.15, 50)
+                self.assertGreater(math.hypot(*r.world.data.qvel[:2]), .05)
+                r.command('host', dict(type='reset'), .2)
+                r.command('driver', ON, .21)
+                r.advance(.22, 1)
+                self.assertTrue(self.status()['enabled'])
+                self.assertEqual(r.navigation.tracker.scans, 1)
+
     def test_pause_reset_replay_reload_and_end(self):
         r = self.room
         for msg in (dict(type='pause', value=True), dict(type='reset'),

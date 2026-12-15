@@ -8,6 +8,7 @@ class NavigationSlot:
     def __init__(self):
         self.owner = self.driver = None
         self.last = 0.
+        self.next_tick = 0
         self.sensors = self.tracker = self.round = None
 
     def bind(self, world):
@@ -16,8 +17,14 @@ class NavigationSlot:
         if world.league is not self.round:
             self.cancel()
             self.round = world.league
+            self.next_tick = 0
             self.sensors = self.tracker = None
-        if self.sensors is None and available(world) and world.tick == 0:
+        elif self.tracker is not None and world.tick != self.next_tick:
+            # A time jump lost encoder samples, possibly even the opening
+            # placement. Leave manual controls alone until the next round.
+            self.cancel()
+            self.sensors = self.tracker = None
+        if self.sensors is None and available(world) and self.next_tick == world.tick == 0:
             self.sensors = NavigationSensors(world)
             self.tracker = Navigator()
 
@@ -25,6 +32,7 @@ class NavigationSlot:
         if self.tracker is None:
             return manual
         command = self.tracker.control(self.sensors.read(world))
+        self.next_tick += 1
         return command if self.driver else manual
 
     def cancel(self, uid=None):
