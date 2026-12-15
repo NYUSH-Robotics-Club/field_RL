@@ -32,7 +32,7 @@ class SentryDriver:
         if self.bt:
             result.update(enabled=True, mode='autonomous', bt_goal=self.bt.decision.goal,
                           bt_branch=self.bt.root.active_branch, bt_node=self.bt.root.active_node,
-                          spin_evade=self.bt.decision.spin_evade,
+                          spin_evade=self.engagement.get('spinning', False),
                           engagement_active=self.engagement.get('active', False))
             if self.board is not None:
                 result.update(bt_state=self.bt.status.name)
@@ -53,27 +53,29 @@ class SentryDriver:
             nav.state = 'inactive' if live else 'stopped'
             return STOP
         if nav.mode != decision.goal:
-            nav.enable(decision.goal)
+            nav.enable(decision.goal, autonomous=True)
         if decision.hold:
             if nav.state != 'holding':
                 nav.arrivals += 1
             nav.state, nav.fsm, nav.move = 'holding', 'supply', STOP
             nav.path.clear()
             self.engagement = self.policy.evaluate(self.world, SEAT, self.board, packet.t)
-            return self._with_overrides(STOP, decision, self.engagement)
+            return self._with_overrides(STOP, self.engagement)
         move = nav.command(packet)
         if nav.state not in ('scanning', 'driving', 'holding') or nav.fsm in ('evade', 'recovery'):
             return move
         self.engagement = self.policy.evaluate(self.world, SEAT, self.board, packet.t)
-        return self._with_overrides(move, decision, self.engagement)
+        # Chassis yaw remains navigation-owned throughout transit. The
+        # optional policy cannot promote a request to a steering command.
+        if nav.state == 'holding' and nav.fsm == 'defend' and decision.spin_evade:
+            self.engagement = dict(self.engagement, spinning=True)
+            move = (0., 0., .35, True, False)
+        return self._with_overrides(move, self.engagement)
 
     @staticmethod
-    def _with_overrides(move, decision, overrides):
+    def _with_overrides(move, overrides):
         """Adapt optional policy fields without mutating the cached chassis command."""
-        active = overrides.get('active', False)
-        if not move[4] and (decision.spin_evade or (active and overrides.get('spin_evade'))):
-            move = (*move[:2], .35, *move[3:])
-        if not active:
+        if not overrides.get('active', False):
             return move
         return (*move, overrides.get('feed', False), overrides.get('fire', False),
                 overrides.get('yaw', 0.), overrides.get('pitch', 0.), None,

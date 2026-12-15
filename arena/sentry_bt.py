@@ -63,7 +63,9 @@ class Decision:
 class SentryBehaviorTree:
     """One retreat latch per navigation lease. Reconsider priority on every tick."""
 
-    def __init__(self):
+    def __init__(self, retreat=.40, resume=.90):
+        self.retreat = retreat
+        self.resume = resume
         self.retreating = False
         self.decision = Decision(None)
         self.root = ReactiveFallback('sentry',
@@ -83,16 +85,16 @@ class SentryBehaviorTree:
             Action('patrol', self._patrol))
 
     def _needs_supply(self, board):
-        if board.hp_ratio <= .40 or board.ammo == 0:
+        if board.hp_ratio <= self.retreat or board.ammo == 0:
             self.retreating = True
-        elif board.hp_ratio >= .90:
+        elif board.hp_ratio >= self.resume:
             self.retreating = False
         return self.retreating
 
     @staticmethod
     def _needs_center(board):
-        return board.center_available and (
-            board.center_owner != board.team or any(t != board.team for t in board.center_active))
+        # Keep the same lease during capture, ownership and contention.
+        return board.center_available
 
     def _stop(self, board):
         self.retreating = False
@@ -108,7 +110,7 @@ class SentryBehaviorTree:
         return Status.RUNNING
 
     def _center(self, board):
-        self.decision = Decision('center')
+        self.decision = Decision('center', spin_evade=board.under_fire)
         return Status.RUNNING
 
     def _patrol(self, board):

@@ -1,6 +1,7 @@
 """UL3 ground navigation from detached sensor packets."""
 import math
 
+from .nav_motion import ProgressWatch
 from .nav_grid import GroundMap
 from .nav_localization import Localizer, wrap
 from .nav_packet import MODES, SEAT, STOP, MixedDriveCalibration, SensorPacket
@@ -19,6 +20,11 @@ class Navigator:
     """One continuous observer per round, independent of driving authority."""
 
     def __init__(self):
+        self.cruise_limit = 1.10
+        self.rotation_limit = 4.6
+        self.exit_margin = .060
+        self.hold_offset = 1.05
+        self.spin_margin = .50
         self.pose = Localizer()
         self.grid = GroundMap()
         self.home = self.calibration = None
@@ -28,12 +34,14 @@ class Navigator:
         self.disable()
 
     def disable(self):
+        self.grid.confirm_isolated = False
+        self.grid.pending.fill(False)
         self.mode = self.goal = None
         self.state = self.fsm = 'off'
         self.path = []
         self.move = STOP
 
-    def enable(self, mode='auto'):
+    def enable(self, mode='auto', *, autonomous=False):
         if mode == 'hold':
             mode = 'center'
         if mode not in MODES:
@@ -45,7 +53,11 @@ class Navigator:
         self.move = STOP
         self.goal = self.home if mode == 'supply' else CENTER
         self.next_plan = self.next_follow = 0.
-        self.sweep = None
+        self.grid.confirm_isolated = autonomous
+        self.autonomous = autonomous
+        self.watch = ProgressWatch()
+        self.escape = self.slide = None
+        self.sweep = [] if autonomous else None
         self.exit_view = None
         self.blocked_since = self.secured = self.backoff = None
         self.returning = False
@@ -83,6 +95,7 @@ class Navigator:
         self.pose.predict(packet)
         if self.home is None:
             self.home = self.pose.xy
+            self.initial_heading = self.pose.yaw
         if packet.xyz is not None:
             self.returns = len(packet.xyz)
             self.last_scan = packet.t
@@ -146,6 +159,109 @@ class Navigator:
                 return point
         return CENTER
 
+    def _defense_goal(self, packet):
+        # A moving return over the origin must not toggle the destination
+        # at scan rate. Commit to an accessible pocket within the zone.
+        xy = self.pose.xy
+        if self.goal != CENTER and self.grid.free(self.goal):
+            return self.goal
+        if self.grid.free(CENTER) and 'blue' not in packet.active:
+            return CENTER
+        angle = bearing(CENTER, xy)
+        candidates = []
+        for i in range(16):
+            a = angle + i*math.pi/8
+            pt = self.hold_offset*math.cos(a), self.hold_offset*math.sin(a)
+            if self.grid.free(pt):
+                candidates.append(pt)
+        return min(candidates, key=lambda p: math.dist(xy, p) + .3*self.grid.cost[self.grid.cell(p)],
+                   default=CENTER)
+
+    def _escape_leg(self, now, heading, departing=False):
+        """Commit to a short verified translation. Never rotate to find a gap."""
+        xy, grid = self.pose.xy, self.grid
+        if self.escape is None:
+            for i in range(24):
+                a = heading + ((i+1)//2)*(-1)**i*math.pi/12
+                point = xy[0]+.62*math.cos(a), xy[1]+.62*math.sin(a)
+                if grid.clear_exit(xy, point, self.exit_margin):
+                    self.escape = point
+                    break
+        self.path.clear()
+        self.next_plan = now
+        self.state, self.fsm = 'blocked', 'recovery'
+        if self.escape is None:
+            return STOP
+        if math.dist(xy, self.escape) < .11:
+            self.escape = None
+            self.watch = ProgressWatch()
+            return STOP
+        heading = bearing(xy, self.escape)
+        speed = .62 if departing else .38
+        if (not grid.clear_exit(xy, self.escape, self.exit_margin)
+                or grid.motion.crossing(now, xy, heading, speed, grid.radius) is not None):
+            self.escape = None
+            return STOP
+        travel = wrap(heading-self.pose.yaw)
+        scale = speed/self.calibration.max_linear_mps
+        self.state = 'driving'
+        if departing:
+            self.fsm = 'explore'
+        return scale*math.cos(travel), scale*math.sin(travel), 0., True, False
+
+    def _dock(self, xy):
+        # A* can only approach the outer edge of a tightly parked bay.
+        # Finish the last few centimetres on the measured swept footprint.
+        a = self.initial_heading
+        end = self.home[0]+.30*math.cos(a), self.home[1]+.30*math.sin(a)
+        if (self.grid.clearance < self.grid.radius + self.exit_margin
+                or self.grid.motion.incoming(self.pose.t, xy) is not None
+                or not self.grid.swept_clear(xy, end, self.exit_margin)):
+            return None
+        self.fsm, self.state = 'supply', 'driving'
+        travel = wrap(bearing(xy, end)-self.pose.yaw)
+        speed = .24/self.calibration.max_linear_mps
+        return speed*math.cos(travel), speed*math.sin(travel), 0., True, False
+
+    def _sidestep(self, xy, now):
+        # A moving obstacle can hit even a stopped chassis. Compare short
+        # clear translations against its predicted path, favouring the zone.
+        grid = self.grid
+        if self.slide is None:
+            track = grid.motion.incoming(now, xy)
+            if track is None:
+                return None
+            best = .68
+            for i in range(24):
+                a = i*math.pi/12
+                end = xy[0]+1.40*math.cos(a), xy[1]+1.40*math.sin(a)
+                if max(map(abs, end)) > 1.46 or not grid.segment(xy, end):
+                    continue
+                # Project a 1 m/s slide followed by a stop at the endpoint.
+                samples = (j*.2 for j in range(1, 10))
+                separation = min(math.dist(track.predict(now+dt),
+                                           (xy[0]+min(dt, 1.40)*math.cos(a),
+                                            xy[1]+min(dt, 1.40)*math.sin(a)))
+                                 for dt in samples)
+                score = separation - .15*math.hypot(*end)
+                if score > best:
+                    self.slide, best = end, score
+        if self.slide is None:
+            return None
+        gap = math.dist(xy, self.slide)
+        if gap < .12 or not grid.segment(xy, self.slide):
+            if gap < .12:
+                self.goal = self.slide
+                self.reached = False
+            self.slide = None
+            self.next_plan = now
+            return None
+        self.path.clear()
+        self.fsm, self.state = 'evade', 'driving'
+        travel = wrap(bearing(xy, self.slide)-self.pose.yaw)
+        scale = min(1., gap*3.)/self.calibration.max_linear_mps
+        return scale*math.cos(travel), scale*math.sin(travel), 0., True, False
+
     def _mission(self, packet: SensorPacket):
         if self.mode == 'supply' or self.returning:
             return 'supply', self.home
@@ -159,6 +275,8 @@ class Navigator:
                 self.secured = packet.t
             if self.secured is None or packet.t - self.secured < 3.:
                 return 'contest', self._contest_goal()
+        if self.autonomous and self.mode == 'center':
+            return 'contest', self._defense_goal(packet)
         if self.mode == 'center':
             return 'contest', self._contest_goal()
         if self.goal != CENTER and not self.reached and self.grid.free(self.goal):
@@ -252,6 +370,27 @@ class Navigator:
 
     def _follow(self, packet: SensorPacket):
         xy, grid, now = self.pose.xy, self.grid, packet.t
+        if self.autonomous:
+            departing = self.mode == 'center' and math.dist(xy, self.home) < .48
+            stalled = self.watch.update(now, xy, self.pose.yaw, self.rotation_limit)
+            if grid.clearance <= grid.radius + .07 and not stalled:
+                self.state, self.fsm = 'blocked', 'evade'
+                return STOP
+            if self.mode == 'supply' and math.dist(xy, self.home) < .78:
+                dock = self._dock(xy)
+                if dock:
+                    return dock
+            if self.mode == 'center' and math.hypot(*xy) < 2.:
+                slide = self._sidestep(xy, now)
+                if slide:
+                    return slide
+            if (self.mode == 'center' and stalled and max(map(abs, xy)) < 1.24
+                    and grid.free(xy) and grid.can_turn(xy)):
+                self.goal = xy
+                self.escape = None
+            elif self.escape or departing or stalled:
+                heading = self.initial_heading if departing else bearing(xy, self.goal)
+                return self._escape_leg(now, heading, departing)
         # A manual approach may have stopped inside the planner's inflation
         # margin. Get out on the measured track before spending it on a spin.
         if not grid.free(xy) or not grid.can_turn(xy) or self.backoff is not None:
@@ -271,11 +410,17 @@ class Navigator:
             # Patrol changes direction on the next update without a settling
             # interval. Leave extra room for accumulated odometry error.
             arrival = .008 if mission == 'patrol' else .012
+        if self.autonomous and mission == 'contest':
+            arrival = .12
         if gap < arrival or self.reached and gap < .13:
             if not self.reached:
                 self.arrivals += 1
             self.reached = True
             self.state = 'holding'
+            if (self.autonomous and mission == 'contest' and math.dist(xy, self.home) > 1.2
+                    and grid.clear_to_spin(xy, self.spin_margin)):
+                self.fsm = 'defend'
+            self.watch = ProgressWatch()
             # Intentional dwell time is not a stalled motion attempt.
             self.progress = self.blocked_since = self.backoff = None
             self.path.clear()
@@ -298,7 +443,18 @@ class Navigator:
             self.evade_until = now + .6
         if now >= self.next_plan:
             self.plans += 1
-            self.path = grid.plan(xy, goal)
+            target = goal
+            if self.autonomous and mission == 'supply':
+                # The referee accepts the supply disk. Aim just inside it
+                # from the entry side if parked neighbours cover its centre.
+                a = self.initial_heading
+                for step in range(12):
+                    offset = .32 + .06*step
+                    approach = goal[0]+offset*math.cos(a), goal[1]+offset*math.sin(a)
+                    if grid.free(approach):
+                        target = approach
+                        break
+            self.path = grid.plan(xy, target)
             self.next_plan = now + (.65 if self.path else .25)
         if not self.path:
             # A forward exit leaves the former blockage behind the LiDAR.
@@ -316,9 +472,10 @@ class Navigator:
             if math.dist(xy, self.path[i-1]) < .16:
                 del self.path[:i]
                 break
+        lookahead = .75 if self.autonomous else LOOKAHEAD
         for point in reversed(self.path[:8]):
             length = math.dist(point, xy)
-            if 0 < length <= LOOKAHEAD and grid.segment(xy, point):
+            if 0 < length <= lookahead and grid.segment(xy, point):
                 break
         else:
             self.next_plan = now
@@ -334,7 +491,8 @@ class Navigator:
         travel = wrap(heading-self.pose.yaw)
         error = wrap(facing-self.pose.yaw)
         turn = self._turn(facing)
-        cruise = min(.80 if passing else .68, self.calibration.max_linear_mps)
+        limit = self.cruise_limit if self.autonomous else .68
+        cruise = min(.80 if passing else limit, self.calibration.max_linear_mps)
         conflict = grid.motion.crossing(now, xy, heading, cruise, grid.radius, self.pose.speed)
         if conflict is not None:
             if passing:
@@ -357,8 +515,8 @@ class Navigator:
         if passing and abs(error) < .60:
             speed = min(cruise, clearance_limit)
         else:
-            speed = min(.68 if grid.seen[cell] else .36, 1.55*gap, .24 + .28*gap, 1.7*length,
-                        .92/grid.cost[cell], clearance_limit)
+            speed = min(limit if grid.seen[cell] else .36, 1.55*gap, .24 + .28*gap, 1.7*length,
+                        (1.16 if self.autonomous else .92)/grid.cost[cell], clearance_limit)
             if watch is not None and watch.monitor and not passing:
                 speed = min(speed, .18)
                 side = wrap(bearing(xy, watch.predict(now))-heading)
