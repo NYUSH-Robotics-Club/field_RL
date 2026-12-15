@@ -340,12 +340,12 @@ class Room:
                 raise ValueError('请先选择驾驶席')
             if self.cursor is not None:
                 raise ValueError('请先退出回放')
-            if self.world.seat_profiles[seat] != 'cross' or self.world.rune is None:
-                raise ValueError('仅 RMUC 场地过洞步兵支持一键能量机关视觉识别')
-            want = msg.get('enabled')
-            if want is None:
-                want = seat not in self.vision_seats
-            if bool(want):
+            if not self.world.supports_rune_vision(seat):
+                raise ValueError('能量机关视觉仅限 RMUC 场地的云台车辆')
+            want = msg.get('enabled', seat not in self.vision_seats)
+            if type(want) is not bool:
+                raise ValueError('请指定视觉开关')
+            if want:
                 self.vision_seats.add(seat)
             else:
                 self.vision_seats.discard(seat)
@@ -645,6 +645,10 @@ class Room:
                 payload['nextPerformance'] = {self.members[k]: v for k, v in self.next_performance.items()}
             if self.world and getattr(self.world, 'rune', None) is not None and self.cursor is None:
                 payload['powerRune'] = self.world.rune.state()
+                # The requested switch is independent of any tracker telemetry.
+                for car in payload['cars']:
+                    if self.world.supports_rune_vision(car['i']):
+                        car['runeVision'] = car['i'] in self.vision_seats
             else:
                 payload['powerRune'] = rune_display(payload['field'], self.world.profile, frame['t'])
             if has_navigation(self.world):

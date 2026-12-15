@@ -13,6 +13,7 @@ import numpy as np
 
 from arena import terrain
 from arena.camera_config import load_camera_config
+from arena.fiducials import led_geom_ids
 from arena.session import Room
 from arena.world import NEUTRAL, PERIOD, STOP, World
 
@@ -61,6 +62,81 @@ class HudAssertions:
 
 
 class OperatorCameras(HudAssertions, unittest.TestCase):
+    def test_real_rgb_loses_unlit_vehicle_then_reacquires_on_revive_and_reset(self):
+        poses = [(0., -1.55, 0., pi/2), (0., 1.55, 0., -pi/2)]
+        field = SimpleNamespace(build=terrain.build, spawns=lambda _: poses)
+        for profile in PROFILES:
+            for target in (0, 1):
+                with self.subTest(profile=profile, target=target):
+                    seats = ['sentry', 'sentry']
+                    seats[target] = profile
+                    w = World('ul3', field, seat_profiles=seats, free=True)
+                    m, observer = w.model, 1-target
+                    ids = led_geom_ids(m, target)
+                    self.assertEqual(len(set(ids)), 8)
+                    lit = m.geom_rgba.copy()
+                    materials = m.geom_matid.copy()
+                    dark = lit.copy()
+                    dark[ids] = [.12, .13, .15, 1.]
+                    with closing(w.carts[observer].armor_vision(
+                            w.teams[observer], camera_config={'latency_ms': 0})) as camera:
+                        self.assertEqual(camera.update(w.data, 0.).raw_detections, 1)
+                        self.assertTrue(camera.last_track.valid)
+                        w.referee.hp[target] = 0.
+                        w.step([STOP, STOP])
+                        self.assertFalse(w.alive(target))
+                        np.testing.assert_array_equal(m.geom_rgba, dark)
+                        np.testing.assert_array_equal(m.mat_emission[m.geom_matid[ids]], 0.)
+                        # Keep the same observer, scene, renderer and filter.
+                        coast = camera.update(w.data, .04)
+                        self.assertEqual(coast.raw_detections, 0)
+                        self.assertEqual(camera.hud_snapshot()['detections'], [])
+                        self.assertTrue(coast.valid)
+                        end = camera.kalman.max_coast_s + .08
+                        self.assertFalse(camera.update(w.data, end).valid)
+                        self.assertFalse(camera.hud_snapshot()['detections'])
+                        w.revive()
+                        np.testing.assert_array_equal(m.geom_rgba, lit)
+                        np.testing.assert_array_equal(m.geom_matid, materials)
+                        track = camera.update(w.data, end + .04)
+                        self.assertTrue(track.valid)
+                        self.assertEqual(track.raw_detections, 1)
+                        w.carts[target].disable(w.data)
+                        np.testing.assert_array_equal(m.geom_rgba, dark)
+                        w.reset()
+                        np.testing.assert_array_equal(m.geom_rgba, lit)
+                        np.testing.assert_array_equal(m.geom_matid, materials)
+                        self.assertEqual(camera.update(w.data, 0.).raw_detections, 1)
+
+    def test_leds_follow_respawn_and_disabled_mixed_seats(self):
+        w = lanes('ul3', seat_profiles=MIXED, free=True)
+        lit = w.model.geom_rgba.copy()
+        w.referee.respawn_delay_s = 2*PERIOD
+        for i in (2, 3):
+            w.referee.hp[i] = 0.
+        w.step([STOP]*6)
+        for i in (2, 3):
+            self.assertFalse(w.alive(i))
+            ids = led_geom_ids(w.model, i)
+            np.testing.assert_allclose(w.model.geom_rgba[ids], [[.12, .13, .15, 1.]] * 8)
+        w.set_vehicle(3, None)
+        w.step([STOP]*6)
+        self.assertTrue(w.alive(2) and w.alive(3))
+        np.testing.assert_array_equal(w.model.geom_rgba, lit)
+
+    def test_match_disables_bars_even_when_offline_seat_has_hp(self):
+        w = lanes('ul3', seat_profiles=MIXED)
+        ids = led_geom_ids(w.model, 3)
+        lit = w.model.geom_rgba[ids].copy()
+        w.match.modules(3, offline=True)
+        w.step([STOP]*6)
+        self.assertGreater(w.referee.hp[3], 0)
+        self.assertFalse(w.alive(3))
+        np.testing.assert_allclose(w.model.geom_rgba[ids], [[.12, .13, .15, 1.]] * 8)
+        w.match.modules(3, offline=False)
+        w.step([STOP]*6)
+        np.testing.assert_array_equal(w.model.geom_rgba[ids], lit)
+
     def test_sample_and_heavy_physics_unchanged(self):
         for profile in ('sample', 'heavy'):
             with self.subTest(profile=profile):

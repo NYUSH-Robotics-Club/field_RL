@@ -281,7 +281,7 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();$('exchange').click();return;
   }
   if(e.code==='KeyB'&&!operating&&!blocked()&&loaded)runeView.toggle();
-  if(e.code==='KeyU'&&!blocked()&&loaded){e.preventDefault();runeView.toggleVision();return}
+  if(e.code==='KeyU'&&!blocked()&&loaded&&runeView.toggleVision()){e.preventDefault();return}
   if(e.code==='KeyO'&&!blocked()){e.preventDefault();cockpit(!operating);return}
   if(operating&&['KeyC','KeyV','Slash'].includes(e.code))return;
   switch(e.code){
@@ -518,7 +518,7 @@ async function accept(s){
     if(mine>=0&&!watching())focus=mine;
   }
   if(focus>=s.cars.length)focus=0;
-  arena.update(s);runeView.update(seatProfile(s,focus)==='sentry'?null:s);lab?.vehicleTick();hud(s);
+  arena.update(s);runeView.update(s,focus);lab?.vehicleTick();hud(s);
 }
 function lock(){
   runeView.update(null);
@@ -570,7 +570,7 @@ function animate(now){
 }
 try{
   arena=new Arena($('track'));
-  runeView=mountRuneView(arena,camera,{send,toast,getSeat:()=>mine});
+  runeView=mountRuneView(arena,camera,{send,getSeat:()=>mine});
   opHud=mountOperator({arena,send,onExit:()=>cockpit(false)});
   lab=mountLab({arena,getState:()=>state,getSeat:()=>mine,getFocus:()=>focus,getKey:()=>key,
     isAdmin:()=>admin,isActive:active,release,toast,send,menus});

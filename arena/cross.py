@@ -12,7 +12,7 @@ import mujoco as mj
 import numpy as np
 
 from . import cross_gimbal
-from .fiducials import MARKER_ASSET, cross_markers
+from .fiducials import MARKER_ASSET, cross_markers, led_geom_ids, set_fiducial_lit
 from .cart import CAMERA_POS, CAMERA_PITCH, CAMERA_FOV, PROFILES
 from .cross_motion import WHEELS, MAX_EFFORT, SOURCE_REVISION
 from .cross_vision import RuneVisionTracker
@@ -540,7 +540,7 @@ class CrossCart:
         from .armor_vision import ArmorVisionSystem
         return ArmorVisionSystem(self.model, self.index, team, profile='cross', **options)
 
-    def __init__(self, model, i, spec, shooter=None, gimbal=None):
+    def __init__(self, model, i, spec, shooter=None, gimbal=None, *, team=0):
         from .cross_native import new_controller
         from .cross_shooter import build_controller
         self.controller = new_controller()
@@ -549,6 +549,8 @@ class CrossCart:
         name = f'cart_{i}'
         self.camera_name = name+'_camera'
         self.model = model
+        self.team = team
+        self.led_geom_ids = led_geom_ids(model, i)
         self.body_id = model.body(name).id
         root = model.joint(name+'_root')
         self.qpos_adr = int(root.qposadr[0])
@@ -666,6 +668,7 @@ class CrossCart:
 
     def enable(self):
         if self.disabled:
+            set_fiducial_lit(self.model, self.led_geom_ids, True, self.team)
             self.model.dof_damping[self.brake_dofs] = self.running_damping
             self.model.jnt_stiffness[self.brake_joints] = self.running_springs
             self.model.qpos_spring[self.brake_angles] = self.running_refs
@@ -674,6 +677,7 @@ class CrossCart:
     def disable(self, data):
         """Remove drive effort without freezing passive dynamics or airborne rounds."""
         if not self.disabled:
+            set_fiducial_lit(self.model, self.led_geom_ids, False, self.team)
             self.controller.reset()
             self.command = self.controller.step(self.dt, 0., 0., 0., False, True,
                                                 data.actuator_velocity[self.motors])

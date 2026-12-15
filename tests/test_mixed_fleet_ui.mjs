@@ -31,7 +31,7 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
   page.setDefaultTimeout(25000);
   const info=await (await page.request.get(new URL('/api/status',url).href)).json();
   assert.deepEqual([info.clients,info.field,info.profile,info.seatProfiles],[0,'ul3','mixed',preset]);
-  const errors=[],inputs=[],assets=[];
+  const errors=[],inputs=[],assets=[],runeSwitches=[];
   let state;
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
@@ -42,6 +42,7 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
     ws.on('framesent',({payload})=>{
       const msg=JSON.parse(payload);
       if(msg.type==='input')inputs.push(msg);
+      if(msg.type==='vision')runeSwitches.push(msg);
     });
     ws.on('framereceived',({payload})=>{
       const msg=JSON.parse(payload);
@@ -185,4 +186,68 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
   assert.deepEqual(await models(),preset);
   assert.equal(assets.filter(path=>path.endsWith('cross.glb')).length,1);
   assert.deepEqual(errors,[]);
+
+  await t.test('UC inset and driver-only U switch on both teams and uniform rooms',async()=>{
+    async function change(selector){
+      await click('#field');await click(selector);await click('#apply');
+      await q(selector+'.active').waitFor({state:'attached'});
+      await q('#runeBtn').waitFor();
+      await q('#visionBtn:enabled').waitFor();
+      assert.ok(state.powerRune.interactive);
+      await press('b');
+      await q('#runePanel').waitFor();
+      assert.match(await q('#runeLights').innerText(),/命中 .*激活/);
+      const first=await q('#runeFeed').screenshot();
+      const time=await q('#runeClock').textContent();
+      await page.waitForFunction(t=>document.querySelector('#runeClock').textContent!==t,time);
+      assert.notDeepEqual(await q('#runeFeed').screenshot(),first);
+      await click('#runeBtn');
+      await q('#runePanel').waitFor({state:'hidden'});
+    }
+    async function toggle(i){
+      const count=runeSwitches.length;
+      await press('u');
+      await q('#visionBtn[aria-pressed=true]').waitFor();
+      assert.equal(state.cars[i].runeVision,true);
+      if(state.cars[i].profile==='sentry'){
+        assert.equal(await q('#visionLabel').innerText(),'视觉打符 ON');
+        if(state.profile==='mixed'){
+          const initial=page.viewportSize();
+          for(const width of [320,1024]){
+            await page.setViewportSize({width,height:768});
+            const bar=await q('#views').boundingBox(),score=await q('.scoreboard').boundingBox();
+            assert.ok(bar.x>=0&&bar.x+bar.width<=width&&bar.y>=score.y+score.height);
+          }
+          await page.setViewportSize(initial);
+        }
+      }else{
+        await q('#visionLabel').filter({hasText:/搜寻|跟踪|锁定/}).waitFor();
+      }
+      await click('#visionBtn');
+      await q('#visionBtn[aria-pressed=false]').waitFor();
+      assert.equal(state.cars[i].runeVision,false);
+      assert.deepEqual(runeSwitches.slice(count),[true,false].map(enabled=>({type:'vision',enabled})));
+    }
+    await change('[data-field=uc]');
+    await toggle(0);
+    await seat(9,'蓝方 05 · 过洞步兵');
+    await toggle(9);
+    await seat(7,'蓝方 03 · 重载样车');
+    const count=runeSwitches.length;
+    await q('#visionBtn').waitFor({state:'hidden'});
+    await press('u');
+    await q('#teamUI').waitFor();
+    await click('#seatBtn');
+    await click('#cars .row:nth-child(6) button:last-child');
+    await q('#seatLabel').filter({hasText:'观战'}).waitFor();
+    await q('#visionBtn:disabled').waitFor();
+    await press('u');
+    assert.equal(runeSwitches.length,count);
+    for(const profile of ['sentry','cross']){
+      await change('[data-profile='+profile+']');
+      assert.equal(state.profile,profile);
+      await toggle(0);
+    }
+    assert.deepEqual(errors,[]);
+  });
 });

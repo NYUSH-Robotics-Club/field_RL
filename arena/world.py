@@ -42,12 +42,12 @@ def configuration(profile):
     return module.definition(), shooter, gimbal
 
 
-def assemble(spawns, profiles, configs):
+def assemble(spawns, profiles, configs, teams):
     """Keep seat order for the body trees and append free bodies after all cars."""
     bodies = [''] * len(spawns)
     pools, assets, contacts, motors = [], [], [], []
     for profile, config in configs.items():
-        seats = [(i, spawn, int(i >= len(spawns)//2)) for i, spawn in enumerate(spawns)
+        seats = [(i, spawn, teams[i]) for i, spawn in enumerate(spawns)
                  if profiles[i] == profile]
         if profile not in CAD:
             for i, spawn, team in seats:
@@ -99,7 +99,8 @@ class World:
             x, y, _, yaw = self.spawns[0]
             self.sample_placement = (x, y, yaw)
         options = dict(relief=True) if self.relief else {}
-        bodies, mechanisms = assemble(self.spawns, self.seat_profiles, self.configs)
+        self.teams = [int(i >= len(self.spawns) // 2) for i in range(len(self.spawns))]
+        bodies, mechanisms = assemble(self.spawns, self.seat_profiles, self.configs, self.teams)
         options['mechanisms'] = mechanisms
         if ball and not self.free:
             raise ValueError('运动球仅适用于自由训练')
@@ -117,11 +118,11 @@ class World:
             cfg, shooter, gimbal = self.configs[p]
             if p in CAD:
                 _, cls = CAD[p]
-                car = cls(self.model, i, cfg, shooter, gimbal)
+                car = cls(self.model, i, cfg, shooter, gimbal, team=self.teams[i])
                 if p not in self.chassis_by_profile:
                     self.chassis_by_profile[p] = car.info(cfg)
             else:
-                car = Cart(self.model, i, cfg)
+                car = Cart(self.model, i, cfg, team=self.teams[i])
             car.profile = p
             self.carts.append(car)
         self.chassis = self.chassis_by_profile.get(self.profile)
@@ -139,8 +140,11 @@ class World:
                 cart.referee = self.referee
                 if self.rune is not None:
                     cart.rune = self.rune
-        self.teams = [int(i >= len(self.carts) // 2) for i in range(len(self.carts))]
         self.reset()
+
+    def supports_rune_vision(self, seat):
+        """UC live controls belong to each fitted gimbal, independent of seat zero."""
+        return self.rune is not None and getattr(self.carts[seat], 'gimbal', None) is not None
 
     def set_vehicle(self, seat, definition):
         """Reconfigure the existing chassis topology without moving any vehicle."""
@@ -170,7 +174,7 @@ class World:
         a = old.qvel_adr
         self.data.qfrc_applied[a:a+22] = 0.
         self.data.qacc_warmstart[a:a+22] = 0.
-        self.carts[seat] = Cart(m, seat, cfg)
+        self.carts[seat] = Cart(m, seat, cfg, team=self.teams[seat])
         self.carts[seat].profile = profile
         self.carts[seat].referee = self.referee
         if not self.alive(seat):
@@ -406,6 +410,11 @@ class World:
                     if hit['hp'] <= 0.:
                         self.carts[hit['target']].disable(data)
                         self.league.clear_seat(hit['target'])
+            # The referee can respawn a vehicle during this very step. Relight
+            # it before the next camera sample, even if the room now pauses.
+            for i, car in enumerate(self.carts):
+                if car.disabled and self.alive(i):
+                    car.enable()
         if self.ball:
             self.ball.step(data, self.tick * PERIOD)
         if self.league.zones and self.tick % 10 == 0:

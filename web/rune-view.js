@@ -1,10 +1,9 @@
 import * as T from 'three';
 
-// Local view only. Reuse the chassis view and draw a fixed spectator inset
-// into the same WebGL canvas. Neither the seat nor the simulation is changed.
+// The inset is local. The separate vision switch belongs to the driver.
 export function mountRuneView(arena,camera,options={}){
   const button=document.getElementById('runeBtn'),panel=document.getElementById('runePanel');
-  const visionBtn=document.getElementById('visionBtn');
+  const visionBtn=document.getElementById('visionBtn'),visionLabel=document.getElementById('visionLabel');
   const feed=document.getElementById('runeFeed'),lights=document.getElementById('runeLights');
   const clock=document.getElementById('runeClock');
   const spectator=new T.PerspectiveCamera(46,1,.1,80);
@@ -28,31 +27,35 @@ export function mountRuneView(arena,camera,options={}){
     button.setAttribute('aria-pressed','true');
   }
   function toggleVision(){
-    if(!visionBtn||visionBtn.hidden||!options.send)return;
-    const seat=options.getSeat?options.getSeat():-1;
-    if(seat<0){options.toast?.('请先选择一个驾驶席');return}
+    if(!visionBtn||visionBtn.hidden||visionBtn.disabled||!options.send)return false;
     options.send('vision',{enabled:!visionOn});
+    return true;
   }
   button.onclick=toggle;
   if(visionBtn)visionBtn.onclick=toggleVision;
-  function update(state){
+  function update(state,focus=options.getSeat?.()){
     const unavailable=!state?.powerRune;
     if(button.hidden!==unavailable)button.hidden=unavailable;
     if(visionBtn){
-      const seat=options.getSeat?options.getSeat():-1;
-      const car=seat>=0?state?.cars?.[seat]:null;
-      const canVision=Boolean(car&&state.powerRune?.interactive&&(car.profile??state.profile)==='cross'&&state.mode!=='replay');
+      const car=state?.cars?.[focus];
+      // Only fitted UC seats receive a boolean from the live room. It also
+      // acknowledges the Sentry switch when there is no tracker telemetry.
+      const canVision=state?.field==='uc'&&state.powerRune?.interactive&&
+        state.mode!=='replay'&&typeof car?.runeVision==='boolean';
       if(visionBtn.hidden!==!canVision)visionBtn.hidden=!canVision;
+      visionBtn.disabled=!canVision||focus!==options.getSeat?.();
       const vis=car?.drive?.vision;
-      visionOn=Boolean(canVision&&vis?.enabled);
+      visionOn=Boolean(canVision&&car.runeVision);
       visionBtn.setAttribute('aria-pressed',visionOn?'true':'false');
       visionBtn.classList.toggle('selected',visionOn);
-      if(visionOn){
-        const tag=vis.state==='ready'?'锁定':vis.state==='converging'?'跟踪':'搜寻';
-        visionBtn.innerHTML='视觉:'+tag+' <kbd>U</kbd>';
-      }else{
-        visionBtn.innerHTML='视觉打符 <kbd>U</kbd>';
+      visionBtn.title=visionBtn.disabled?'仅驾驶员可切换':vis?'切换能量机关视觉 (U)':'仅切换视觉状态，当前未接入跟踪控制 (U)';
+      let label='视觉打符';
+      if(visionOn&&vis?.enabled){
+        label='视觉:'+(vis.state==='ready'?'锁定':vis.state==='converging'?'跟踪':'搜寻');
+      }else if(visionOn){
+        label+=' ON';
       }
+      if(visionLabel.textContent!==label)visionLabel.textContent=label;
     }
     if(unavailable)return close();
     const pr=state.powerRune;

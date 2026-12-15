@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from . import cross, sentry_gimbal
-from .fiducials import MARKER_ASSET, PROXY_ASSET, sentry_markers
+from .fiducials import MARKER_ASSET, PROXY_ASSET, led_geom_ids, sentry_markers, set_fiducial_lit
 from .nav_packet import MixedDriveCalibration, Wheel
 from .cart import CAMERA_FOV, CAMERA_PITCH, CAMERA_POS
 
@@ -415,11 +415,13 @@ class SentryCart:
         from .armor_vision import ArmorVisionSystem
         return ArmorVisionSystem(self.model, self.index, team, profile='sentry', **options)
 
-    def __init__(self, model, i, spec, shooter=None, gimbal=None):
+    def __init__(self, model, i, spec, shooter=None, gimbal=None, *, team=0):
         from .cross_shooter import build_controller as build_shooter
         name = f'cart_{i}'
         self.index = i
         self.model = model
+        self.team = team
+        self.led_geom_ids = led_geom_ids(model, i)
         self.spec = spec
         self.camera_name = name + '_camera'
         self.body_id = model.body(name).id
@@ -582,6 +584,7 @@ class SentryCart:
 
     def enable(self):
         if self.disabled:
+            set_fiducial_lit(self.model, self.led_geom_ids, True, self.team)
             self.model.dof_damping[self.brake_dofs] = self.running_damping
             self.model.jnt_stiffness[self.brake_joints] = self.running_springs
             self.model.qpos_spring[self.brake_angles] = self.running_refs
@@ -589,6 +592,7 @@ class SentryCart:
 
     def disable(self, data):
         if not self.disabled:
+            set_fiducial_lit(self.model, self.led_geom_ids, False, self.team)
             self.vx = self.vy = self.yaw = 0.
             if self.shooter is not None:
                 self.shooter.reset()

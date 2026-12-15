@@ -13,7 +13,7 @@ import re
 
 import numpy as np
 
-from .fiducials import cart_markers
+from .fiducials import cart_markers, led_geom_ids, set_fiducial_lit
 from .nav_packet import ChassisCalibration
 
 
@@ -171,8 +171,10 @@ class Cart:
         from .armor_vision import ArmorVisionSystem
         return ArmorVisionSystem(self.model, self.index, team, profile=self.profile, **options)
 
-    def __init__(self, model, i: int, profile: str | CartProfile = 'sample'):
+    def __init__(self, model, i: int, profile: str | CartProfile = 'sample', *, team=0):
         self.model = model
+        self.team = team
+        self.led_geom_ids = led_geom_ids(model, i)
         self.config = self.profile = _configured(profile)
         # The normalized drive may have lower limits than the packaged defaults.
         self.calibration = replace(SAMPLE_CHASSIS, max_linear_mps=self.profile.max_linear_mps,
@@ -229,12 +231,16 @@ class Cart:
         self._time = -1.
 
     def disable(self, data):
-        self.disabled = True
+        if not self.disabled:
+            set_fiducial_lit(self.model, self.led_geom_ids, False, self.team)
+            self.disabled = True
         self._target.fill(0.)
         data.qfrc_applied[self._wheel_vels] = 0.
 
     def enable(self):
-        self.disabled = False
+        if self.disabled:
+            set_fiducial_lit(self.model, self.led_geom_ids, True, self.team)
+            self.disabled = False
 
     def observe_disabled(self, data):
         self.wheel_rates.fill(0.)

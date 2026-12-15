@@ -2,6 +2,8 @@
 import numpy as np
 
 TEAM_RGBA = ('1 .04 .04 1', '.04 .32 1 1')
+LIT_RGBA = tuple(np.fromstring(color, sep=' ', dtype=np.float32) for color in TEAM_RGBA)
+UNLIT_RGBA = (.12, .13, .15, 1.)
 FRAME_RGBA = '.27 .33 .41 1'
 
 # In MuJoCo, scene queries use material alpha while the RGB renderer honours
@@ -13,6 +15,25 @@ MARKER_ASSET = """<asset>
 # Conversely, keep the original Sentry collision envelope queryable when
 # drawing the more detailed visual panels in its place.
 PROXY_ASSET = '<asset><material name="sentry_proxy" rgba="1 1 1 1"/></asset>'
+
+
+def led_geom_ids(model, i):
+    """Return just the eight side bars, excluding plate backs and glyphs."""
+    try:
+        model.body(f'cart_{i}_markers')
+    except KeyError:
+        # Standalone chassis fixtures can omit the visual-only child body.
+        return np.empty(0, dtype=np.int32)
+    return np.array([model.geom(f'cart_{i}_marker{face}_{side}').id
+                     for face in range(4) for side in ('left', 'right')], dtype=np.int32)
+
+
+def set_fiducial_lit(model, geom_ids, lit: bool, team: int):
+    """Change only these bars. Both materials stay invisible to scene queries."""
+    if not len(geom_ids):
+        return
+    model.geom_rgba[geom_ids] = LIT_RGBA[team] if lit else UNLIT_RGBA
+    model.geom_matid[geom_ids] = model.material('lightbar' if lit else 'decal').id
 
 
 def _vec(values):

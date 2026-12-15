@@ -10,7 +10,7 @@ const ctx=overlay.getContext('2d');
 const white='#fafafa',green='#56fd8c';
 let enabled=true,now=-Infinity,force=false;
 document.addEventListener('keydown',e=>{
-  if(!document.getElementById('visionBtn')?.hidden||e.code!=='KeyU'||e.repeat||e.ctrlKey||e.altKey||e.metaKey||document.querySelector('dialog[open]'))return;
+  if(e.code!=='KeyU'||e.repeat||e.ctrlKey||e.altKey||e.metaKey||document.querySelector('dialog[open],#visionBtn:not([hidden]):enabled'))return;
   if(document.body.classList.contains('operating')){
     document.body.classList.toggle('teamLayer');now=-Infinity;return;
   }

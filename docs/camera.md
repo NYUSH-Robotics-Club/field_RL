@@ -97,6 +97,8 @@ temporary = load_camera_config({'latency_ms': 0}, profile='cross')
 
 ## MuJoCo 离屏图像中的车身标记
 
+车辆阵亡或停用时，仿真器将四面装甲上的八根灯条切换为无自发光的深灰色。复活或重置后恢复队色。识别器只看本车 RGB 图像。相机延迟队列中可能还有熄灯前的画面，最后一次检测后，卡尔曼估计会保留至 `max_coast_s` 超时。
+
 四种车型共用 [RGB 检测与跟踪模块](../arena/armor_vision.py)。四块标记随车身运动，独立子体不参与质量、惯量或接触计算。每个席位都可以用本车的 `cart.armor_vision(team)` 创建实例，红方取 0，蓝方取 1。每个实例持有自己的离屏渲染器，用完后调用 `close()`。
 
 每个仿真步调用 `vision.update(data, now_s)`，时间单位为秒。系统按相机帧率采样，在采集时把测量值转换到世界坐标，等待 `latency_ms` 后按采集时间更新滤波器。输出的 `pos_world` 是当前可见标记中心的估计位置，`vel_world` 是对应的速度。遮挡后 `raw_detections` 可为零，滤波器仍能在 `max_coast_s` 内短时外推。`vision.predict(now_s, dt_ahead)` 返回未来位置和速度，未确认或超时则返回 `None`。重置仿真时调用 `vision.reset()` 清空队列。

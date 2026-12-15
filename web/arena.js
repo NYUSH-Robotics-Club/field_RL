@@ -210,6 +210,7 @@ function robot(c,number,shadowMap){
   base.setTeamPaint=(dead,hit)=>{
     paint.color.set(dead?0x383d46:teams[c.team]);
     paint.emissive.set(!dead&&hit?0xffc68a:0);
+    led.color.set(dead?0x1f2126:teams[c.team]);
   };
   base.cost=0;
   base.traverse(o=>{
@@ -1079,7 +1080,7 @@ export class Arena{
     this.lite=lite;
     Object.assign(this,assets);
     const [w,h]=fields[field];this.hall=stage(w,h);this.world.add(this.hall);this.world.add(model.scene);
-    if(field==='uc'&&(profile==='mixed'||['sample','heavy'].includes(profile)))this.updateRune=mountRune(model.scene);
+    if(field==='uc')this.updateRune=mountRune(model.scene);
     this.ready=true;this.resetEye();return true;
   }
   updateZones(zones){
@@ -1170,7 +1171,8 @@ export class Arena{
       if(!sameFrame||!obj.currPos||obj.missingPose)snapshot(obj,car,this.snap||obj.missingPose,profile==='sentry');
       obj.missingPose=false;
       if(!armed)return;
-      obj.setTeamPaint?.(car.referee?.dead,state.t<this.hitUntil[i]);
+      const ref=car.referee;
+      obj.setTeamPaint?.(ref?.dead||ref?.offline||ref?.ejected,state.t<this.hitUntil[i]);
       if(sameFrame||!obj.syncDrive)return;
       // World-space meshes are shared across successive snapshots, including empty ones.
       const points=car.projectiles||[],ids=car.projectile_ids;
