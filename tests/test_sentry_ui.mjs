@@ -214,6 +214,38 @@ test('Odin1 requires the advertised UL3 red 01 driver and a live session',t=>{
   }
 });
 
+test('autonomous mode is sentry-only and reports the current branch',t=>{
+  const elements={};
+  const panel={querySelector:id=>elements[id]??={}};
+  globalThis.document={createElement:()=>panel,getElementById:()=>({append(){}})};
+  t.after(()=>{delete globalThis.document});
+  const messages=[];
+  const menu=mountNavigation((type,msg)=>messages.push({type,...msg}),()=>{});
+  const navigation={seat:0,enabled:false,mode:null};
+  const state={field:'ul3',profile:'sentry',navigation};
+  const option=elements['option[value="autonomous"]'],mode=elements['#navMode'];
+  menu.update(state,0);
+  assert.match(panel.innerHTML,/自主决策/);
+  assert.ok(!option.hidden&&!option.disabled);
+  mode.value='autonomous';
+  elements['#navEnable'].onclick();
+  assert.deepEqual(messages.pop(),{type:'navigation',seat:0,enabled:true,mode:'autonomous'});
+  Object.assign(navigation,{enabled:true,mode:'autonomous',state:'driving',returns:42,arrivals:0});
+  for(const [bt_branch,label] of [['center','争夺中心'],['patrol','巡逻'],['retreat_heal','返回补给']]){
+    navigation.bt_branch=bt_branch;
+    assert.equal(menu.update(state,0),'自主 · '+label);
+  }
+  Object.assign(navigation,{healing:true,in_supply_zone:true,state:'holding'});
+  assert.equal(menu.update(state,0),'自主 · 基地补血中');
+  assert.match(elements['#navStatus'].textContent,/已驻留 · 回波 42/);
+  menu.update({...state,profile:'sample',navigation:{seat:0,mode:null,enabled:false}},0);
+  assert.ok(option.hidden&&option.disabled);
+  assert.equal(mode.value,'patrol');
+  mode.value='center';
+  elements['#navEnable'].onclick();
+  assert.equal(messages.pop().mode,'hold');
+});
+
 test('desktop manual takeover, operator HUD and switching profiles',{skip:!process.env.SENTRY_URL},async t=>{
   const url=new URL(process.env.SENTRY_URL);
   assert.equal(url.hostname,'127.0.0.1');
@@ -250,7 +282,8 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   assert.match(telemetry,/血量 400\/400 · 弹量 750\/750 · 热量 0\/240/);
   assert.match(telemetry,/云台 Y -?\d+\.\d° \/ P -?\d+\.\d°/);
   await click('#seatBtn');
-  for(const [mode,label] of [['center','中央驻留'],['patrol','巡航'],['supply','返回补给']]){
+  for(const [mode,label] of [['center','中央驻留'],['patrol','巡航'],['supply','返回补给'],
+                             ['autonomous','自主 · 争夺中心']]){
     await q('#navMode').selectOption(mode);
     await click('#navEnable');await waitText('navStatus',label);
     await click('#seatBtn');

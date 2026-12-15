@@ -7,11 +7,12 @@ import numpy as np
 from . import cart, sentry
 from .lidar import Scanner
 from .nav_grid import GroundMap
+from .sentry_bt import NullEngagementPolicy, SentryBehaviorTree, SentryBlackboard
 from .world import PERIOD, STOP
 
 
 SEAT = 0
-MODES = ('patrol', 'center', 'hold', 'supply')
+MODES = ('patrol', 'center', 'hold', 'supply', 'autonomous')
 FOLLOW_TICKS = 10
 ARRIVAL = .05
 LOOKAHEAD = .32
@@ -51,20 +52,26 @@ def footprint(world, car):
 class Navigator:
     """One instance per owner activation. Call control before every physics step."""
 
-    def __init__(self, world, mode):
+    def __init__(self, world, mode, *, engagement_policy=None):
         if isinstance(mode, str):
             mode = mode.lower()
         if not available(world) or mode not in MODES or world.ended:
             raise ValueError('仅 UL3 标准样车或哨兵红方 01 支持地面导航，请检查模式和本局状态')
+        if mode == 'autonomous' and (world.profile != 'sentry' or world.referee is None):
+            raise ValueError('自主决策仅适用于带裁判系统的 UL3 哨兵')
         self.world = world
         self.car = world.carts[SEAT]
-        self.mode = mode
+        self.mode = self.route = mode
+        self.bt = SentryBehaviorTree() if mode == 'autonomous' else None
+        self.policy = engagement_policy if engagement_policy is not None else NullEngagementPolicy()
+        self.engagement = {}
         # Both drives use half speed without boost. Match the sample's m/s.
         self.translation = cart.MAX_LINEAR / sentry.MAX_LINEAR if world.profile == 'sentry' else 1.
         self.arrival = .022 if world.profile == 'sentry' else ARRIVAL
         self.grid = GroundMap(world, footprint(world, self.car))
-        self.clearances = [(c.qpos_adr, self.grid.radius + footprint(world, c) + .04)
-                           for c in world.carts[1:]]
+        # Autonomous mode uses only Odin1 returns for dynamic obstacles.
+        self.clearances = [] if self.bt else [
+            (c.qpos_adr, self.grid.radius + footprint(world, c) + .04) for c in world.carts[1:]]
         self.routes = {'patrol': ((-4.75, .65), (-4.75, -2.2), (-2., -2.2)),
                        'center': (self.grid.center,), 'hold': (self.grid.center,),
                        'supply': (self.grid.supply,)}
@@ -77,15 +84,37 @@ class Navigator:
         self.next_scan = self.next_plan = self.next_follow = world.tick
         self.scanner = Scanner(world, 'odin1', live=True, native=True, noise=False)
         self.returns = 0
+        if self.bt:
+            self._decide()
 
     @property
     def goal(self):
-        return self.routes[self.mode][self.index]
+        return self.routes[self.route][self.index] if self.route else None
 
     def status(self):
-        return dict(seat=SEAT, enabled=True, mode=self.mode, state=self.state, goal=self.goal,
-                    waypoint=self.index, arrivals=self.arrivals, remaining=len(self.path),
-                    returns=self.returns, occupied=int(np.count_nonzero(self.grid.expires)))
+        result = dict(seat=SEAT, enabled=True, mode=self.mode, state=self.state, goal=self.goal,
+                      waypoint=self.index, arrivals=self.arrivals, remaining=len(self.path),
+                      returns=self.returns, occupied=int(np.count_nonzero(self.grid.expires)))
+        if self.bt:
+            result.update(bt_state=self.bt.status.name, bt_branch=self.bt.root.active_branch,
+                          bt_node=self.bt.root.active_node, bt_goal=self.route,
+                          spin_evade=self.bt.decision.spin_evade,
+                          engagement_active=self.engagement.get('active', False))
+        return result
+
+    def _decide(self):
+        world, car = self.world, self.car
+        x, y = world.data.qpos[car.qpos_adr:car.qpos_adr+2]
+        rotation = world.data.xmat[car.body_id]
+        pose = (float(x), float(y), math.atan2(rotation[3], rotation[0]))
+        self.board = SentryBlackboard.observe(world, SEAT, world.tick * PERIOD, self.state, pose)
+        decision = self.bt.tick(self.board)
+        if self.route != decision.goal:
+            self.route = decision.goal
+            self.index = 0
+            self.next_plan = self.next_follow = world.tick
+            self._stop('planning')
+        return decision
 
     def _stop(self, reason):
         self.state = reason
@@ -109,14 +138,25 @@ class Navigator:
     def control(self):
         world, car = self.world, self.car
         tick = world.tick
-        if (self.state == 'stopped' or tick < self.last_tick or self.round is not world.league or world.ended
+        if (self.state == 'stopped' or tick < self.last_tick or self.round is not world.league
                 or world.carts[SEAT] is not car or not available(world)):
             return self._stop('stopped')
         self.last_tick = tick
+        if self.bt:
+            self.engagement = {}
+            decision = self._decide()
+            if decision.goal is None:
+                return self._stop('stopped' if world.ended else 'inactive')
+        elif world.ended:
+            return self._stop('stopped')
         pos = world.data.qpos[car.qpos_adr:car.qpos_adr + 3]
         vel = world.data.qvel[car.qvel_adr:car.qvel_adr + 2]
         if not self._safe(pos, vel):
             return self._stop('unsafe')
+        if self.bt and decision.hold:
+            if self.state != 'holding':
+                self.arrivals += 1
+            return self._stop('holding')
         xy = tuple(pos[:2])
         if tick >= self.next_scan:
             scan = self.scanner.scan(SEAT, for_mapping=True)
@@ -145,7 +185,22 @@ class Navigator:
             ahead = xy[0] + .12 * (r[0]*f + r[1]*l), xy[1] + .12 * (r[3]*f + r[4]*l)
             if not self.grid.free(ahead, static=True):
                 return self._stop('unsafe')
-        return self.move
+        if not self.bt or self.state not in ('driving', 'holding'):
+            return self.move
+        self.engagement = self.policy.evaluate(world, SEAT, self.board, self.board.now_s)
+        return self._with_overrides(self.move, decision, self.engagement)
+
+    @staticmethod
+    def _with_overrides(move, decision, overrides):
+        """Adapt optional simulator fields without mutating the cached chassis command."""
+        active = overrides.get('active', False)
+        if not move[4] and (decision.spin_evade or (active and overrides.get('spin_evade'))):
+            move = (*move[:2], .35, *move[3:])
+        if not active:
+            return move
+        return (*move, overrides.get('feed', False), overrides.get('fire', False),
+                overrides.get('yaw', 0.), overrides.get('pitch', 0.), None,
+                overrides.get('yaw_step', 0.), overrides.get('pitch_step', 0.), 'chassis', False)
 
     def _follow(self, xy, tick):
         grid = self.grid
@@ -155,9 +210,9 @@ class Navigator:
         if distance <= self.arrival or (self.state == 'holding' and distance < .14):
             if self.state != 'holding':
                 self.arrivals += 1
-            if self.mode != 'patrol':
+            if self.route != 'patrol':
                 return self._stop('holding')
-            self.index = (self.index + 1) % len(self.routes[self.mode])
+            self.index = (self.index + 1) % len(self.routes[self.route])
             self.next_plan = tick
             return self._stop('planning')
 

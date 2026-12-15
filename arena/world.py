@@ -72,7 +72,7 @@ class World:
         self.referee = None
         self.rune = None
         if self.shooter:
-            self.referee = Referee(self.shooter, free=free)
+            self.referee = Referee(self.shooter, free=free, relief=self.relief)
             self.referee.bind_field(self.model)
             self.power_limit_w = float(self.shooter['robot']['chassis_power_limit_w'])
             self.power_buffer_max_j = float(self.shooter['robot']['chassis_power_buffer_j'])
@@ -155,6 +155,8 @@ class World:
             self.referee.reset()
             for i, cart in enumerate(self.carts):
                 self.referee.register(i, cart.projectile_type)
+            if self.field == 'ul3':
+                self._update_supply(0)
         if self.rune is not None:
             self.rune.reset()
 
@@ -174,6 +176,10 @@ class World:
     def _occupants(self):
         return [(self.teams[i], *self.data.qpos[c.qpos_adr:c.qpos_adr+2])
                 for i, c in enumerate(self.carts) if self.alive(i)]
+
+    def _update_supply(self, now_ms):
+        positions = (self.data.qpos[c.qpos_adr:c.qpos_adr+2] for c in self.carts)
+        self.referee.update_zones(positions, self.teams, now_ms)
 
     def alive(self, i):
         return self.referee is None or self.referee.hp.get(i, 0.) > 0.
@@ -282,6 +288,8 @@ class World:
                 car = self.carts[i]
                 self.referee.shot(i, car.projectile_type, car.launch_speed, now_ms)
             hits = self.referee.scan(self.model, data, self.carts, self.teams, now_ms)
+            if self.field == 'ul3' and self.tick % 10 == 0:
+                self._update_supply(now_ms)
             for hit in hits:
                 if hit['hp'] <= 0.:
                     self.carts[hit['target']].disable(data)

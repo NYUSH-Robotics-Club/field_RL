@@ -3,7 +3,8 @@ from .navigation import Navigator, SEAT, available
 
 
 class NavigationSlot:
-    def __init__(self):
+    def __init__(self, engagement_policy=None):
+        self.engagement_policy = engagement_policy
         self.owner = self.driver = None
         self.last = 0.
 
@@ -24,7 +25,7 @@ class NavigationSlot:
             previous = room.controls.get(uid)
             if previous and when - previous[0] < .25 and any(previous[1][:5]):
                 raise ValueError('请松开手动驾驶和制动键')
-            self.driver = Navigator(room.world, msg.get('mode'))
+            self.driver = Navigator(room.world, msg.get('mode'), engagement_policy=self.engagement_policy)
             self.owner, self.last = uid, when
         else:
             if self.owner != uid:
@@ -48,7 +49,9 @@ class NavigationSlot:
                             or room.fault or room.world.ended or not available(room.world)):
             self.cancel()
 
-    def status(self):
-        if self.driver:
-            return self.driver.status()
-        return dict(seat=SEAT, enabled=False, mode=None, state='off')
+    def status(self, referee=None):
+        result = (self.driver.status() if self.driver else
+                  dict(seat=SEAT, enabled=False, mode=None, state='off'))
+        if referee is not None:
+            result.update(healing=referee['healing'], in_supply_zone=referee['in_supply_zone'])
+        return result

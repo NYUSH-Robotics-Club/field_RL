@@ -27,7 +27,7 @@ def scalar(value, low=-1, high=1):
 
 
 class Room:
-    def __init__(self, first, folder, factory=World, profile='sample'):
+    def __init__(self, first, folder, factory=World, profile='sample', *, engagement_policy=None):
         self.factory = factory
         self.folder = Path(folder)
         self.folder.mkdir(exist_ok=True, parents=True)
@@ -41,7 +41,7 @@ class Room:
         self.serial = 0
         self.loading = first
         self.members = {}
-        self.navigation = NavigationSlot()
+        self.navigation = NavigationSlot(engagement_policy)
         self.controls = {}
         self.step_deltas = {}
         self.vision_seats = set()
@@ -417,7 +417,8 @@ class Room:
             else:
                 payload['powerRune'] = rune_display(payload['field'], self.profile, frame['t'])
             if has_navigation(self.world):
-                payload['navigation'] = self.navigation.status()
+                own = frame['cars'][NAV_SEAT].get('referee') if self.cursor is None else None
+                payload['navigation'] = self.navigation.status(own)
         self.packet = json.dumps(payload, ensure_ascii=False, separators=(',',':'), allow_nan=False)
 
     def run(self):

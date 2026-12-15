@@ -19,14 +19,27 @@ found by testing the flight segment of the projectile against the armor
 module. The 2027 season gives a robot a single pool of hit points, so a
 detected hit is taken from that pool.
 """
+from math import hypot
+
 import mujoco as mj
 import numpy as np
 
 from .cross import FLIGHT, point_velocity
+from .terrain import spawns
 
 SOLIDS = np.array([1, 0, 0, 0, 0, 0], dtype=np.uint8)
 MAX_HITS = 32
 COOLING_PERIOD_MS = 100
+SUPPLY_RADIUS_M = .4
+HEAL_PER_PERIOD = 4.
+DAMAGE_PAUSE_MS = 1000
+EMPTY_REFILL_MS = 1000
+
+
+def supply_centers(relief=False):
+    """UL3 training layout, shared with the navigation supply waypoint."""
+    x, y = spawns('ul3', relief=relief)[0][:2]
+    return ((x, y), (-x, -y))
 
 
 def _face_hit(start, end, plate):
@@ -77,10 +90,11 @@ class Referee:
     vehicle, the heat of every launcher and the ledger of the scored hits.
     """
 
-    def __init__(self, spec, *, free=False, respawn_delay_s=5., friendly_fire=False):
+    def __init__(self, spec, *, free=False, respawn_delay_s=5., friendly_fire=False, relief=False):
         self.free = free
         self.respawn_delay_s = respawn_delay_s
         self.friendly_fire = friendly_fire
+        self.supply_centers = supply_centers(relief)
         self.spec = spec
         self.scoring = spec['scoring']
         self.robot = spec['robot']
@@ -123,6 +137,10 @@ class Referee:
         self.hits = []
         self._last = {}
         self._cooled = 0
+        self.last_damage_ms = {}
+        self.in_supply_zone = {}
+        self._empty_since = {}
+        self._zone_ms = 0
         self.cars = {}
 
     def register(self, car, projectile_type):
@@ -132,6 +150,9 @@ class Referee:
         self.revive(car)
 
     def revive(self, car):
+        self.last_damage_ms.pop(car, None)
+        self._empty_since.pop(car, None)
+        self.in_supply_zone.setdefault(car, False)
         self.hp[car] = self.max[car]
         self.ammo[car] = self.ammo_max
         self._respawn_at.pop(car, None)
@@ -219,6 +240,43 @@ class Referee:
                 del self.locks[car]
                 self._check_heat(car, self._projectile(car))
 
+    def _under_fire(self, car):
+        last = self.last_damage_ms.get(car)
+        return last is not None and self._now_ms - last < DAMAGE_PAUSE_MS
+
+    def _recovering(self, car):
+        return self.in_supply_zone[car] and self.hp[car] > 0 and not self._under_fire(car)
+
+    def update_zones(self, occupant_positions, teams, now_ms):
+        """Sample UL3 chassis centres in seat order, after scoring this step."""
+        self._now_ms = now_ms
+        period = now_ms // COOLING_PERIOD_MS
+        previous = self._zone_ms // COOLING_PERIOD_MS
+        self._zone_ms = now_ms
+        for car, (position, team) in enumerate(zip(occupant_positions, teams, strict=True)):
+            x, y = self.supply_centers[team]
+            inside = hypot(position[0] - x, position[1] - y) <= SUPPLY_RADIUS_M + 1e-9
+            was_inside = self.in_supply_zone[car]
+            self.in_supply_zone[car] = inside
+            if not self._recovering(car):
+                self._empty_since.pop(car, None)
+                continue
+            # Only credit elapsed boundaries observed inside the friendly bay.
+            first = previous + 1 if was_inside else period
+            if car in self.last_damage_ms:
+                ready = self.last_damage_ms[car] + DAMAGE_PAUSE_MS
+                first = max(first, (ready + COOLING_PERIOD_MS - 1) // COOLING_PERIOD_MS)
+            if period > previous and period >= first:
+                gain = HEAL_PER_PERIOD * (period - first + 1)
+                self.hp[car] = min(self.max[car], self.hp[car] + gain)
+            if self.ammo[car] == 0:
+                since = self._empty_since.setdefault(car, now_ms)
+                if now_ms - since >= EMPTY_REFILL_MS:
+                    self.ammo[car] = self.ammo_max
+                    del self._empty_since[car]
+            else:
+                self._empty_since.pop(car, None)
+
     # -- reporting --------------------------------------------------------
     def snapshot(self, car):
         """Hit points, heat and lock state of one vehicle."""
@@ -227,6 +285,9 @@ class Referee:
         heat_max, _ = self._heat_limits()
         return dict(hp=round(value, 2), max=round(self.max.get(car, 0.), 2),
                     dead=value <= 0., ammo=self.ammo[car], ammo_max=self.ammo_max,
+                    in_supply_zone=self.in_supply_zone[car],
+                    healing=self._recovering(car) and value < self.max[car],
+                    last_damage_ms=self.last_damage_ms.get(car), under_fire=self._under_fire(car),
                     respawn_s=max(0., (self._respawn_at.get(car, self._now_ms) - self._now_ms)/1000.),
                     heat=round(self.heat.get(car, 0.), 2),
                     heat_max=heat_max,
@@ -285,6 +346,8 @@ class Referee:
         self._last[key] = now_ms
         damage = self.damage(target, kind)
         self.hp[target] = max(0., self.hp[target]-damage)
+        self.last_damage_ms[target] = now_ms
+        self._empty_since.pop(target, None)
         if self.hp[target] <= 0.:
             self._death(target, now_ms)
         return dict(t=round(now_ms/1000., 3), shooter=shooter, target=target,
