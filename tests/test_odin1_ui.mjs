@@ -23,9 +23,15 @@ test('default, mode change, telemetry, observer and replay guards', t => {
   on.onclick();
   assert.deepEqual(messages.pop(),['navigation',{seat:0,enabled:true,mode:'auto'}]);
   Object.assign(state.navigation,{enabled:true,mode:'auto',fsm:'contest',state:'holding',
-    pose:[.01,-.03,Math.PI/2],seen:340,occupied:37,returns:12500,atCenter:true});
+    pose:[.01,-.03,Math.PI/2],seen:340,occupied:37,returns:12500,inCenterZone:true,atCenter:true});
   assert.equal(view.update(state,0),'争夺中央 · 已驻留');
-  assert.match(elements.get('#navEstimate').textContent,/0.01, -0.03.*90°.*340.*37.*12500.*已到达中央点/s);
+  assert.match(elements.get('#navEstimate').textContent,/0.01, -0.03.*90°.*340.*37.*12500.*估计已进入中央区 · 已到达中央点/s);
+  Object.assign(state.navigation,{pose:[-.8,-.46,0],atCenter:false});
+  view.update(state,0);
+  assert.match(elements.get('#navEstimate').textContent,/估计已进入中央区 · 未在中央点/);
+  Object.assign(state.navigation,{pose:[1.51,0,0],inCenterZone:false});
+  view.update(state,0);
+  assert.match(elements.get('#navEstimate').textContent,/估计在中央区外 · 未在中央点/);
   mode.value='patrol';
   view.update(state,0);
   on.onclick();
@@ -73,7 +79,7 @@ test('live seat menu, telemetry, manual takeover and disable', {skip:!process.en
     await page.locator('#navEnable').click();
     await status(label);
     await menu.click();
-    assert.match(await page.locator('#navEstimate').innerText(),/估计位姿.*地图 [1-9].*回波 [1-9]/s);
+    assert.match(await page.locator('#navEstimate').innerText(),/估计位姿.*地图 [1-9].*回波 [1-9].*估计在中央区外 · 未在中央点/s);
   }
   await page.locator('#navOff').click();
   await status('已关闭');

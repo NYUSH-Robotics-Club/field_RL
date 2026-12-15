@@ -13,7 +13,7 @@ from arena.lidar import Scanner
 from arena.navigation import Navigator
 from arena.nav_adapter import NavigationSensors
 from arena.nav_packet import SensorPacket
-from arena.nav_grid import GroundMap
+from arena.cart import SAMPLE_CHASSIS, drive_target, load_profile
 from arena.world import World, STOP
 
 
@@ -152,22 +152,99 @@ class LiveLidar(unittest.TestCase):
                            'name="cad_block" size=".2 .18 .18"/></body>')
                 return terrain.build(field, bodies)
 
-        world = World('ul3', terrain=Replacement)
+        calibration = replace(SAMPLE_CHASSIS, footprint_radius_m=.38)
+        with patch('arena.cart.SAMPLE_CHASSIS', calibration):
+            world = World('ul3', terrain=Replacement)
         self.assertEqual(ray(world).scan(0, organized=True)['range_mm'], [2540])
         nav = Navigator()
-        nav.grid = GroundMap(radius=.38)
         self.assertTrue(nav.grid.free((-4.75, 0.)))
         nav.control(NavigationSensors(world).read(world))
+        self.assertEqual(nav.grid.radius, .38)
         self.assertFalse(nav.grid.free((-4.75, 0.)))
         self.assertTrue(nav.grid.plan(nav.pose.xy, (0., 0.)))
 
 
 def sample(xyz, t=0.):
     return SensorPacket(t, (0.,)*4, 0., (0., 0., .24), np.asarray(xyz).reshape(-1, 3),
-                        (0., 0., 0.) if t == 0 else None, 'match', 300.-t, None, (), (600, 600))
+                        (0., 0., 0.) if t == 0 else None, 'match', 300.-t, None, (), (600, 600), SAMPLE_CHASSIS)
 
 
 class MappingAndControl(unittest.TestCase):
+    def test_calibration_across_adapter_odometry_grid_and_normalized_controls(self):
+        profile = replace(load_profile(), max_linear_mps=.45, max_angular_radps=.6)
+        geometry = replace(SAMPLE_CHASSIS, body_height_m=.20, footprint_radius_m=.41,
+                           wheel_radius_m=.09, forward_gain=1.1, left_gain=.85)
+        with patch('arena.world.load_profile', return_value=profile), patch('arena.cart.SAMPLE_CHASSIS', geometry):
+            world = World('ul3')
+        cal = NavigationSensors(world).read(world).calibration
+        self.assertEqual(cal, replace(geometry, max_linear_mps=.45, max_angular_radps=.6))
+        packet = replace(sample([[1., 0., -.33]]), calibration=cal)
+        nav = Navigator()
+        nav.control(packet)
+        self.assertAlmostEqual(nav.grid.floor, .20)
+        self.assertAlmostEqual(nav.grid.height[nav.grid.cell((1., 0.))], .11)
+        self.assertFalse(nav.grid.free((1.5, 0.)))
+        self.assertTrue(nav.grid.free((1.6, 0.)))
+        nav.control(replace(packet, t=.1, placement=None, xyz=None, wheel_rates=(0., 2., 2., 0.)))
+        np.testing.assert_allclose(nav.pose.xy, np.array([1.1, .85])*.09*.1*math.sqrt(2))
+        with self.assertRaises(ValueError):
+            nav.control(sample([], .2))
+
+        nav = Navigator()
+        nav.control(replace(sample([[.4, 0., -.44]]), calibration=cal, placement=(-1., 0., 0.)))
+        nav.enable('center')
+        nav.sweep = []
+        command = nav.control(replace(sample([], .01), calibration=cal, xyz=None))
+        self.assertAlmostEqual(drive_target(*command[:4], profile)[0], .45)
+        self.assertAlmostEqual(drive_target(0., 0., nav._turn(.1), True, profile)[2], .26)
+        self.assertAlmostEqual(drive_target(0., 0., nav._turn(1.), True, profile)[2], .6)
+        for bad in (float('nan'), 0., -1., True, '0.1', [1., 2.]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                replace(cal, wheel_radius_m=bad)
+        with self.assertRaises(TypeError):
+            replace(cal, route=[1, 2])
+
+    def test_zone_estimate_uses_public_square_independent_of_referee(self):
+        for x, y, inside, near in ((0., .1, True, True), (1.49, -1.49, True, False),
+                                    (-1.51, 0., False, False), (0., 1.51, False, False)):
+            nav = Navigator()
+            nav.control(replace(sample([]), placement=(x, y, 0.),
+                                active=() if inside else ('red',), owner='blue' if inside else 'red'))
+            self.assertIs(nav.status()['inCenterZone'], inside)
+            self.assertIs(nav.status()['atCenter'], near)
+
+    def test_short_occlusion_predicts_crossing_then_track_expires(self):
+        nav = Navigator()
+        cloud = np.array([(x, y, -.24) for x in np.linspace(.8, 1.1, 8)
+                          for y in np.linspace(-.95, -.75, 6)])
+        for i in range(7):
+            nav.control(sample(cloud + [0., .4*i/15, 0.], i/15))
+        motion = nav.grid.motion
+        track, = motion.tracks
+        self.assertAlmostEqual(track.velocity[1], .4, delta=.03)
+        self.assertLess(abs(track.velocity[0]), .01)
+        for i in range(7, 14):
+            nav.control(sample([[1., 0., -.39]], i/15))
+        self.assertIs(motion.tracks[0], track)
+        crossing = motion.crossing(.9, nav.pose.xy, 0., .68, nav.grid.radius)
+        np.testing.assert_allclose(crossing, [.95, -.49], atol=.03)
+        self.assertIsNone(motion.crossing(.9, nav.pose.xy, math.pi, .68, nav.grid.radius))
+        for i in range(14, 26):
+            nav.control(sample([[1., 0., -.39]], i/15))
+        self.assertFalse(motion.tracks)
+
+    def test_inflation_is_not_permission_to_reverse_or_spin(self):
+        nav = Navigator()
+        nav.enable()
+        # Front wall blocks rotation. No recently observed rear path.
+        self.assertEqual(nav.control(sample([[.3, 0., -.24]])), STOP)
+        nav.trail = [(0., (-.3, 0.)), (.05, (0., 0.))]
+        self.assertTrue(nav.grid.retreat_clear((0., 0.), (-.3, 0.)))
+        self.assertFalse(nav.grid.retreat_clear((0., 0.), (.9, 0.)))
+        # A newly occupied destination invalidates that rear path.
+        self.assertEqual(nav.control(sample([[.3, 0., -.24], [-.6, 0., -.24]], .07)), STOP)
+        self.assertIsNone(nav.backoff)
+
     def test_slab_curb_drop_overhead_and_ground(self):
         for height, blocked in ((.01, False), (.045, False), (.06, True), (-.08, True),
                                 (.16, True), (.24, True), (.63, True), (.8, False)):

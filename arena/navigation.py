@@ -9,8 +9,6 @@ from .nav_packet import MODES, SEAT, STOP, SensorPacket
 CENTER = (0., 0.)  # public mission objective
 ARRIVAL = .065
 LOOKAHEAD = .48
-MAX_SPEED = .9
-MAX_TURN = 1.2
 
 
 def bearing(a, b):
@@ -23,7 +21,7 @@ class Navigator:
     def __init__(self):
         self.pose = Localizer()
         self.grid = GroundMap()
-        self.home = None
+        self.home = self.calibration = None
         self.returns = self.scans = self.plans = self.arrivals = 0
         self.last_scan = -math.inf
         self.trail = []
@@ -60,6 +58,7 @@ class Navigator:
                     state=self.state, fsm=self.fsm, goal=self.goal, arrivals=self.arrivals,
                     remaining=len(self.path), returns=self.returns, scans=self.scans,
                     pose=(p.x, p.y, p.yaw) if self.home else None,
+                    inCenterZone=bool(self.home and max(abs(p.x), abs(p.y)) <= 1.5),
                     atCenter=bool(self.home and math.dist(p.xy, CENTER) <= .15),
                     seen=int(self.grid.seen.sum()), occupied=int((self.grid.odds > .25).sum()),
                     overhead=int(self.grid.overhead.sum()), matches=p.matches, plans=self.plans)
@@ -71,6 +70,10 @@ class Navigator:
             self.disable()
             self.state = self.fsm = 'stopped'
             return STOP
+        if self.calibration is None:
+            self.calibration = packet.calibration
+        elif packet.calibration != self.calibration:
+            raise ValueError('本局不可更换导航标定')
         self.pose.predict(packet)
         if self.home is None:
             self.home = self.pose.xy
@@ -94,7 +97,7 @@ class Navigator:
 
     def _turn(self, target):
         error = wrap(target-self.pose.yaw)
-        return max(-1., min(1., 2.6*error/MAX_TURN))
+        return max(-1., min(1., 2.6*error/self.calibration.max_angular_radps))
 
     def _sweep(self):
         if self.sweep is None:
@@ -166,29 +169,38 @@ class Navigator:
         self.fsm = 'evade' if elapsed < .7 else 'recovery'
         if elapsed > 6. and self.mode == 'auto' and math.dist(self.pose.xy, self.home) > .7:
             self.returning = True
-        if self.grid.clearance < self.grid.radius + .18 or elapsed > 1.:
+        xy = self.pose.xy
+        if (not self.grid.free(xy) or self.grid.clearance < self.grid.radius + .18
+                or self.backoff is not None or elapsed > 1.):
             if self.backoff is None:
                 for stamp, point in reversed(self.trail):
                     if now - stamp > 5.:
                         break
-                    if .24 < math.dist(point, self.pose.xy) < .4 and self.grid.free(point):
+                    if (.24 < math.dist(point, xy) < .42 and self.grid.retreat_clear(xy, point)
+                            and abs(wrap(bearing(xy, point)-self.pose.yaw)) > 2.65):
                         self.backoff = point
-                        self.retreat_until = now + 2.
+                        self.retreat_until = now + 4.
                         break
             if self.backoff is not None:
                 gap = math.dist(self.backoff, self.pose.xy)
                 error = wrap(bearing(self.pose.xy, self.backoff)-self.pose.yaw)
-                if gap < .08 or now > self.retreat_until or not self.grid.free(self.backoff):
+                end = (xy[0]-gap*math.cos(self.pose.yaw), xy[1]-gap*math.sin(self.pose.yaw))
+                if (gap < .075 or now > self.retreat_until or abs(error) <= 2.65
+                        or not self.grid.retreat_clear(xy, end)):
                     self.backoff = None
-                    self.blocked_since = None
                     return STOP
-                if abs(error) > 2.65:
-                    return -.18, 0., 0., False, False
+                return -min(.22, .18/self.calibration.max_linear_mps), 0., 0., False, False
+        if not self.grid.can_turn(xy):
+            return STOP
         target = self.block_heading + 1.45*math.sin(elapsed*1.1)
         return 0., 0., self._turn(target), True, False
 
     def _follow(self, packet: SensorPacket):
         xy, grid, now = self.pose.xy, self.grid, packet.t
+        # A manual approach may have stopped inside the planner's inflation
+        # margin. Get out on the measured track before spending it on a spin.
+        if not grid.free(xy) or not grid.can_turn(xy) or self.backoff is not None:
+            return self._recover(now)
         sweep = self._sweep()
         if sweep:
             return sweep
@@ -212,13 +224,13 @@ class Navigator:
                 self.sweep = None
             return STOP
         self.reached = False
-        if self.progress is None or math.dist(self.progress[1], xy) > .08:
+        if self.progress is None:
             self.progress = now, xy
+        elif math.dist(self.progress[1], xy) > .08 and self.state == 'driving':
+            self.progress = now, xy
+            self.blocked_since = None
         elif now - self.progress[0] > 4. and self.blocked_since is None:
-            self.progress = None
             self.next_plan = now + 1.5
-            return self._recover(now)
-        if not grid.free(xy):
             return self._recover(now)
         if self.path and any(not grid.free(p) for p in self.path):
             self.path.clear()
@@ -230,7 +242,6 @@ class Navigator:
             self.next_plan = now + (.65 if self.path else .25)
         if not self.path:
             return self._recover(now)
-        self.blocked_since = self.backoff = None
         if now < self.evade_until:
             self.fsm = 'evade'
         # Consume shortcuts, then choose the furthest visible safe prefix.
@@ -248,14 +259,27 @@ class Navigator:
         heading = bearing(xy, point)
         error = wrap(heading-self.pose.yaw)
         turn = self._turn(heading)
+        conflict = grid.motion.crossing(now, xy, heading, min(.68, self.calibration.max_linear_mps),
+                                        grid.radius)
+        if conflict is not None:
+            self.state, self.fsm = 'blocked', 'evade'
+            self.evade_until = now + .5
+            # Keep the crossing in view while yielding; do not chase a gap
+            # that is closing faster than this chassis can change direction.
+            target = bearing(xy, conflict)
+            if abs(wrap(target-self.pose.yaw)) > .48:
+                return 0., 0., self._turn(target), True, False
+            return STOP
         self.state = 'driving'
         # Keep the travel vector inside the forward field of view, reserving
         # room for the swept footprint. Slow down at corners and frontiers.
         cell = grid.cell(point)
-        speed = min(.68 if grid.seen[cell] else .36, 1.55*gap, 1.7*length,
+        speed = min(.68 if grid.seen[cell] else .36, 1.55*gap, .24 + .28*gap, 1.7*length,
                     .92/grid.cost[cell], max(0., (grid.clearance-grid.radius-.07)*2.6))
+        if speed <= .001:
+            return self._recover(now)
         speed *= max(0., 1.-(error/.65)**2)
         if self.pose.speed > speed + .2:
             speed *= .5
-        scale = speed / MAX_SPEED
+        scale = min(1., speed / self.calibration.max_linear_mps)
         return float(scale*math.cos(error)), float(scale*math.sin(error)), turn, True, False

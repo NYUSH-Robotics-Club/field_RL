@@ -6,10 +6,6 @@ import numpy as np
 from .nav_packet import SensorPacket
 
 
-WHEEL_RADIUS = .07
-BODY_HEIGHT = .15  # nominal sprung chassis origin above the contact plane
-
-
 def wrap(angle):
     return math.atan2(math.sin(angle), math.cos(angle))
 
@@ -21,16 +17,17 @@ def rotate(points, yaw):
 
 def level(packet: SensorPacket):
     """Estimate the local floor plane from nearby low returns, rejecting steps."""
+    nominal = packet.calibration.body_height_m
     xyz = packet.xyz + packet.mount
     x, y, z = xyz.T
-    floor = (np.abs(z + BODY_HEIGHT) < .042) & (x*x + y*y < 2.25)
+    floor = (np.abs(z + nominal) < .042) & (x*x + y*y < 2.25)
     samples = xyz[floor][::6]
     slope = np.zeros(2)
-    height = BODY_HEIGHT
+    height = nominal
     if len(samples) >= 50:
         a = np.column_stack((samples[:, :2], np.ones(len(samples))))
         fit = np.linalg.lstsq(a, samples[:, 2], rcond=None)[0]
-        if abs(fit[2] + BODY_HEIGHT) < .026 and np.linalg.norm(fit[:2]) < .06:
+        if abs(fit[2] + nominal) < .026 and np.linalg.norm(fit[:2]) < .06:
             slope, height = fit[:2], -float(fit[2])
     xyz[:, 2] += height - xyz[:, :2] @ slope
     # Small-angle horizontal correction for body pitch/roll.
@@ -62,8 +59,10 @@ class Localizer:
         self.t = packet.t
         # Inverse of the four 45-degree rolling directions, FL FR RL RR.
         a, b, c, d = packet.wheel_rates
-        k = WHEEL_RADIUS * math.sqrt(2) / 4
-        forward, left = k*(a+b+c+d), k*(-a+b+c-d)
+        calibration = packet.calibration
+        k = calibration.wheel_radius_m * math.sqrt(2) / 4
+        forward = k*(a+b+c+d)*calibration.forward_gain
+        left = k*(-a+b+c-d)*calibration.left_gain
         self.speed = math.hypot(forward, left)
         turn = dt * packet.gyro_z
         mid = self.yaw + .5*turn

@@ -16,6 +16,7 @@ class NavigationSensors:
             raise ValueError('仅可从本局起点跟踪标准样车红方 01')
         self.scanner = Scanner(world, 'odin1', live=True, native=True, noise=False)
         self.mount = tuple(map(float, self.scanner.offset))
+        self.calibration = world.carts[SEAT].calibration
         self.frame = -1
 
     def read(self, world) -> SensorPacket:
@@ -34,4 +35,4 @@ class NavigationSensors:
                             self.mount, xyz, placement, phase,
                             None if world.free else world.duration - t,
                             zone['owner'], tuple(zone['active']),
-                            (scores['red'], scores['blue']) if scores else None)
+                            (scores['red'], scores['blue']) if scores else None, self.calibration)

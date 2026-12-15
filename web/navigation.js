@@ -51,6 +51,7 @@ export function mountNavigation(send,close){
     estimate.textContent=nav.pose?
       `估计位姿 (${x.toFixed(2)}, ${y.toFixed(2)}) m · ${Math.round(yaw*180/Math.PI)}°\n`+
       `地图 ${nav.seen} 格 · 占用 ${nav.occupied} · 回波 ${nav.returns}\n`+
+      (nav.inCenterZone?'估计已进入中央区':'估计在中央区外')+' · '+
       (nav.atCenter?'已到达中央点':'未在中央点'):'定位等待中';
     return seat!==null&&nav.enabled?label:'';
   }};

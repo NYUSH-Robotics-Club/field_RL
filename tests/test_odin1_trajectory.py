@@ -1,12 +1,13 @@
 """Independent physics oracle. No truth passes back into the observer."""
 import math
 import unittest
+import threading
+from types import SimpleNamespace
 
 import mujoco as mj
 import numpy as np
 
-from arena.nav_adapter import NavigationSensors
-from arena.navigation import Navigator
+from arena.nav_session import NavigationSlot
 from arena.world import STOP, World
 
 
@@ -60,8 +61,14 @@ class Trace:
         self.radius = radius(w, self.roots)
         self.exclusions = [bounds(w, side+'_'+region) for side in ('red', 'blue')
                            for region in ('passage', 'platform')]
-        self.sensors = NavigationSensors(w)
-        self.nav = Navigator()
+        self.floor = {i for i in range(w.model.ngeom) if self.roots[i] == 0 and
+                      (w.model.geom(i).name in ('track', 'red_pad', 'blue_pad', 'center_pad')
+                       or w.model.geom(i).name.startswith('relief_'))}
+        self.zone = bounds(w, 'center_pad')
+        self.slot = NavigationSlot()
+        self.slot.bind(w)
+        self.sensors = self.slot.sensors
+        self.nav = self.slot.tracker
         case.assertFalse(self.nav.grid.seen.any())
         case.assertFalse(self.nav.grid.odds.any())
         self.errors, self.yaw_errors, self.positions = [], [], []
@@ -70,9 +77,15 @@ class Trace:
         self.top_speed = 0.
         self.backing = 0
 
-    def step(self, obstacle=STOP):
+    def inside(self):
+        x, y = self.positions[-1]
+        x0, y0, x1, y1 = self.zone
+        return min(x-x0, y-y0, x1-x, y1-y) > self.radius
+
+    def step(self, obstacle=STOP, manual=None):
         w, nav = self.w, self.nav
-        command = nav.control(self.sensors.read(w))
+        command = (nav.control(self.sensors.read(w)) if manual is None else
+                   self.slot.step(w, manual))
         self.states.add(nav.fsm)
         p = w.data.qpos
         a, b, c, d = p[3:7]
@@ -98,14 +111,18 @@ class Trace:
             margin = math.hypot(max(0, x0-x, x-x1), max(0, y0-y, y-y1)) - self.radius
             self.min_margin = min(self.min_margin, margin)
             self.case.assertGreater(margin, 0., (self.name, w.tick, x, y))
-        for a, b in self.roots[w.data.contact.geom]:
+        for i, j in w.data.contact.geom:
+            a, b = self.roots[i], self.roots[j]
             if a and b:
                 self.case.assertNotIn(w.carts[0].body_id, (a, b))
+            if w.carts[0].body_id in (a, b):
+                other = j if a else i
+                self.case.assertIn(other, self.floor, (self.name, w.tick, w.model.geom(other).name))
         j = w.carts[4].qpos_adr
         self.closest = min(self.closest, math.dist(p[:2], p[j:j+2]))
         return math.hypot(x, y)
 
-    def report(self):
+    def report(self, enabled_at=0, sweep_start=0):
         rms = math.sqrt(np.mean(np.square(self.errors)))
         yaw_max = math.degrees(max(self.yaw_errors))
         print(f'\n{self.name} {self.w.tick/500:.2f}s XY RMS/max/final (m) '
@@ -116,8 +133,8 @@ class Trace:
         self.case.assertLess(max(self.errors), .065)
         self.case.assertLess(self.errors[-1], .035)
         self.case.assertLess(yaw_max, 2.)
-        self.case.assertGreater(np.ptp(np.unwrap(self.yaws[:2500])), 2.5)
-        self.case.assertGreater(np.ptp(np.unwrap(self.yaws[3000:])), 1.5)
+        self.case.assertGreater(np.ptp(np.unwrap(self.yaws[sweep_start:sweep_start+2500])), 2.5)
+        self.case.assertGreater(np.ptp(np.unwrap(self.yaws[enabled_at+3000:])), 1.5)
         self.case.assertGreater(self.top_speed, .65)
         self.case.assertGreater(self.nav.plans, 5)
         self.case.assertGreater(self.nav.pose.matches, self.nav.scans//2)
@@ -252,4 +269,176 @@ class GroundNavigation(unittest.TestCase):
             self.assertLess(math.dist(trace.positions[-1], trace.home), .11)
         self.assertLess(math.hypot(*w.data.qvel[:2]), .01)
         self.assertTrue({'explore', 'contest', 'patrol', 'supply'} <= trace.states)
+        trace.report()
+
+
+class AuditRegressions(unittest.TestCase):
+    def takeover(self, ticks, parked=False):
+        trace = Trace(self, False, f'takeover-{ticks}')
+        w, slot, nav = trace.w, trace.slot, trace.nav
+        if parked:
+            place(w, 4, -4.75, .50)
+        room = SimpleNamespace(world=w, members={'driver': 0}, controls={}, step_deltas={},
+                               cursor=None, paused=False, loading=False, pending=None,
+                               fault=None, stop=threading.Event())
+        for _ in range(ticks):
+            trace.step(manual=(1., 0., 0., False, False))
+        for _ in range(400):
+            trace.step(manual=STOP)
+        start = w.tick
+        self.assertFalse(nav.grid.free(nav.pose.xy))
+        self.assertLess(nav.grid.clearance, .42)
+        previous = w.data.qpos[:2].copy()
+        slot.command(room, 'driver', dict(seat=0, enabled=True), start/500)
+        sweep_start = None
+        for tick in range(16000):
+            if tick % 25 == 0:
+                slot.input('driver', w.tick/500, (0., 0., 0., False, False))
+                slot.check(room, w.tick/500)
+                self.assertIs(slot.driver, nav)
+            if trace.step(manual=STOP) < .08:
+                break
+            if sweep_start is None and nav.move[2]:
+                sweep_start = w.tick-1
+                self.assertGreater(trace.backing, 100)
+                self.assertTrue(nav.grid.can_turn(nav.pose.xy))
+            if math.dist(previous, trace.positions[-1]) < .12:
+                self.assertEqual(nav.move[2], 0.)
+        self.assertGreater(trace.backing, 100)
+        self.assertLess(math.hypot(*trace.positions[-1]), .08)
+        self.assertIsNotNone(sweep_start)
+        trace.report(start, sweep_start)
+
+    def test_takeover_wall_and_stationary_sample(self):
+        for ticks in (7250, 7125, 1930):
+            with self.subTest(ticks=ticks):
+                self.takeover(ticks, parked=ticks == 1930)
+
+    def test_clearance_stall_with_valid_replans(self):
+        trace = Trace(self, False, 'clearance-stall')
+        nav = trace.nav
+        update = nav.grid.update
+
+        def constrained(packet, pose):
+            update(packet, pose)
+            if 9. <= packet.t < 33.:
+                nav.grid.clearance = .39
+
+        nav.grid.update = constrained
+        nav.enable()
+        returning = False
+        for tick in range(16500):
+            if tick == 4500:
+                self.assertTrue(nav.path)
+                plans = nav.plans
+            trace.step()
+            if tick >= 4500 and nav.returning and nav.goal == nav.home:
+                returning = True
+        self.assertGreater(nav.plans, plans + 4)
+        self.assertTrue(returning)
+        self.assertIn('recovery', trace.states)
+        self.assertGreater(math.dist(trace.positions[-1], trace.home), .7)
+        for _ in range(10000):
+            trace.step()
+            if math.dist(trace.positions[-1], trace.home) < .10:
+                break
+        self.assertLess(math.dist(trace.positions[-1], trace.home), .10)
+        trace.report()
+
+    def crossing(self, relief, rate):
+        trace = Trace(self, relief, f'late-{rate}')
+        nav, w = trace.nav, trace.w
+        place(w, 4, -5.55, 0.)
+        j, v = w.carts[4].qpos_adr, w.carts[4].qvel_adr
+        nav.enable()
+        tracked = yielded = False
+        for tick in range(21000):
+            if tick == 4000:
+                self.assertTrue(nav.path)
+                path = tuple(nav.path)
+                plans = nav.plans
+            moving = 4000 <= tick < 5700
+            distance = trace.step((0., -rate, 0., False, False) if moving else STOP)
+            if moving:
+                for track in nav.grid.motion.tracks:
+                    if (math.dist(track.predict(tick/500), w.data.qpos[j:j+2]) < .23 and
+                            track.velocity[0] > .05):
+                        tracked = True
+                yielded |= nav.fsm == 'evade' and nav.state == 'blocked'
+            if tick == 5500:
+                self.assertAlmostEqual(w.data.qvel[v], rate*.45, delta=.012)
+                self.assertGreater(w.data.qpos[j]+5.55, rate*1.15)
+                self.assertLess(min(math.dist(point, w.data.qpos[j:j+2]) for point in path),
+                                .80 if rate < .5 else .48)
+            if distance < .08:
+                break
+        self.assertLess(distance, .08)
+        self.assertTrue(tracked)
+        if rate >= .5:
+            self.assertTrue(yielded)
+        self.assertGreater(nav.plans, plans)
+        self.assertTrue(.68 < trace.closest < 1.25, trace.closest)
+        for _ in range(500):
+            self.assertLess(trace.step(), .10)
+            self.assertTrue(trace.inside())
+        print(f'  closest crossing {trace.closest:.3f}m')
+        trace.report()
+
+    def test_later_crossing_flat(self):
+        for rate in (.9, .6, .32):
+            with self.subTest(rate=rate):
+                self.crossing(False, rate)
+
+    def test_later_crossing_relief(self):
+        for rate in (.9, .6, .32):
+            with self.subTest(rate=rate):
+                self.crossing(True, rate)
+
+    def test_origin_contest_hold_and_reacquire(self):
+        for relief in (False, True):
+            with self.subTest(relief=relief):
+                trace = Trace(self, relief, 'origin')
+                nav, w = trace.nav, trace.w
+                place(w, 4, 0., 0.)
+                nav.enable()
+                for _ in range(19000):
+                    trace.step()
+                    if trace.inside() and nav.state == 'holding':
+                        break
+                goal = nav.goal
+                self.assertTrue(nav.grid.free(goal))
+                self.assertGreater(math.hypot(*goal), .68)
+                self.assertLess(max(map(abs, goal)), 1.5-trace.radius)
+                for _ in range(2500):
+                    trace.step()
+                    self.assertTrue(trace.inside())
+                    self.assertEqual(nav.goal, goal)
+                    self.assertLess(math.dist(trace.positions[-1], goal), .10)
+                    self.assertEqual(nav.fsm, 'contest')
+                    zone = next(z for z in w.league.zones if z['id'] == 'center')
+                    self.assertEqual(set(zone['active']), {'red', 'blue'})
+                self.assertTrue(nav.status()['inCenterZone'])
+                self.assertFalse(nav.status()['atCenter'])
+                place(w, 4, 5.55, -2.72)
+                for _ in range(9000):
+                    if trace.step() < .08:
+                        break
+                self.assertLess(math.hypot(*trace.positions[-1]), .08)
+                self.assertTrue(nav.status()['atCenter'])
+                trace.report()
+
+    def test_patrol_from_placement(self):
+        trace = Trace(self, False, 'direct-patrol')
+        trace.nav.enable('patrol')
+        for _ in range(17000):
+            if trace.step() < .85:
+                break
+        points = []
+        for _ in range(6500):
+            trace.step()
+            self.assertTrue(trace.inside())
+            points.append(trace.positions[-1])
+        self.assertGreater(np.ptp(points, axis=0).min(), 1.)
+        self.assertGreaterEqual(trace.nav.arrivals, 2)
+        self.assertTrue(trace.nav.status()['inCenterZone'])
         trace.report()

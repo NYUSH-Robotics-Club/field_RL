@@ -6,10 +6,10 @@ import numpy as np
 
 from .nav_localization import level
 from .nav_packet import SensorPacket
+from .nav_motion import Motion
 
 
 STEP = .10
-RADIUS = .33   # circumscribes sample shell and wheel contacts
 CURB = .052
 CEILING = .65
 _MOVES = ((1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
@@ -31,8 +31,9 @@ def _inflate(cost, occupied, hard):
 class GroundMap:
     size = 256  # storage window only, no prior field bounds
 
-    def __init__(self, radius=RADIUS):
-        self.radius = radius
+    def __init__(self):
+        self.radius = None
+        self.motion = Motion()
         shape = (self.size, self.size)
         self.odds = np.zeros(shape)
         self.seen = np.zeros(shape, bool)
@@ -43,6 +44,7 @@ class GroundMap:
         self.last = 0.
         self.floor = 0.
         self.clearance = math.inf
+        self.nearby = np.empty((0, 2))
 
     def cell(self, point):
         return tuple(round(v/STEP) + self.size//2 for v in point)
@@ -97,6 +99,7 @@ class GroundMap:
         return through
 
     def update(self, packet: SensorPacket, pose):
+        self.radius = packet.calibration.footprint_radius_m
         xyz, self.floor = level(packet)
         faces = self._vertical(xyz)
         pose.align(faces, self)
@@ -105,6 +108,8 @@ class GroundMap:
         local = xyz[hazard]
         self.clearance = float(np.hypot(local[:, 0], local[:, 1]).min(initial=np.inf))
         hits = pose.project(local[:, :2])
+        nearby = (local[:, 0]**2 + local[:, 1]**2 < 2.5**2) & (local[:, 2] >= .07)
+        self.motion.observe(packet.t, hits[nearby])
         cells = self.cells(hits)
         valid = ((cells >= 0) & (cells < self.size)).all(axis=1)
         index = tuple(cells[valid].T)
@@ -124,6 +129,10 @@ class GroundMap:
         self.odds[clear] = np.maximum(-1., self.odds[clear]-6.)
         self.odds[index] = np.minimum(18., self.odds[index]+1.8)
         occupied = self.odds > .25
+        # Keep side and rear evidence even as a close return leaves the lens.
+        cells_near = (np.argwhere(occupied) - self.size//2)*STEP
+        offsets = cells_near - pose.xy
+        self.nearby = cells_near[(offsets**2).sum(axis=1) < 2.]
         self.height[~occupied] = np.nan
         self.height[index] = -np.inf
         np.maximum.at(self.height, index, heights)
@@ -150,6 +159,23 @@ class GroundMap:
         _inflate(self.cost, occupied, self.radius + .125)
         if self.overhead.any():
             _inflate(self.cost, self.overhead, self.radius + .95)
+
+    def can_turn(self, xy):
+        # Only spin if both live and remembered returns clear the swept disc.
+        margin = self.radius + .05
+        return self.clearance > margin and all(math.dist(p, xy) > margin for p in self.nearby)
+
+    def retreat_clear(self, xy, end):
+        """Allow leaving inflation, never approach a hazard already inside it."""
+        if not self.free(end):
+            return False
+        delta = np.subtract(end, xy)
+        offsets = self.nearby - xy
+        approach = offsets @ delta
+        fraction = np.clip(approach / max(1e-9, delta @ delta), 0., 1.)
+        closest = offsets - fraction[:, None]*delta
+        return bool(((approach <= 0.) | ((closest**2).sum(axis=1) >
+                     (self.radius + .09)**2)).all())
 
     def plan(self, start, goal):
         """Eight neighbours with no diagonal squeezing through blocked cells."""
