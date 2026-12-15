@@ -15,6 +15,7 @@ const hooks=registerHooks({
   }
 });
 const {Arena,teams}=await import('../web/arena.js');
+const {operatorProjector}=await import('../web/operator.js');
 const {GLTFLoader}=await import('../web/vendor/GLTFLoader.js');
 const T=await import('three');
 hooks.deregister();
@@ -26,6 +27,21 @@ const V=T.Vector3,Z=new V(0,0,1);
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' vs '+b);
 const vec=(a,b)=>near(a.distanceTo(b),0);
 const rotation=(obj,q)=>near(obj.getWorldQuaternion(new T.Quaternion()).angleTo(q),0);
+
+test('operator projection uses the display lens, current eye and viewport',()=>{
+  for(const [width,height,fov] of [[1600,900,62],[900,900,62],[520,800,48]]){
+    const camera=new T.PerspectiveCamera(fov,width/height,.026,150);
+    camera.position.set(3,4,2);
+    camera.updateMatrixWorld();
+    const eye=[1,0,0,3.1,0,1,0,4,0,0,1,2];
+    const project=operatorProjector(camera,eye,width,height);
+    const [x,y]=project([.1,.1,-2]);
+    const scale=height/(2*Math.tan(fov*Math.PI/360));
+    near(x,width/2+.1*scale);
+    near(y,height/2-.05*scale);
+    assert.equal(project([0,0,1]),null);
+  }
+});
 
 async function scene(t,software=false){
   const context={fillRect(){},fillText(){},createRadialGradient:()=>({addColorStop(){}})};

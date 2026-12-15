@@ -23,8 +23,9 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
   const url=new URL(process.env.MIXED_URL);
   assert.equal(url.hostname,'127.0.0.1');
   const {chromium}=createRequire(import.meta.url)('playwright');
-  const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome',
-    args:['--enable-unsafe-swiftshader','--enable-webgl','--use-angle=swiftshader','--no-proxy-server']});
+  const args=['--enable-unsafe-swiftshader','--enable-webgl','--no-proxy-server'];
+  if(process.env.SENTRY_SOFTWARE)args.push('--use-angle=swiftshader');
+  const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome',args});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1920,height:1000}});
   page.setDefaultTimeout(25000);
@@ -56,6 +57,9 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
     assert.ok((await q(row).textContent()).startsWith(name));
     await click(row);
     await tag(name);
+    // Focus moves immediately. Wait for the room to grant the driving seat
+    // before sending J or opening the seat's operator controls.
+    await q(row+' small').filter({hasText:/^(驾驶中|导航中)$/}).waitFor({state:'attached'});
     await page.waitForFunction(name=>document.querySelector('#seatLabel').textContent===name,name.split(' · ')[0]);
   }
   async function hud(name,limit,armed){
@@ -66,6 +70,18 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
     assert.equal(await q('[data-ref=reticle]').isVisible(),armed);
     assert.equal(await q('[data-ref=ammoRow]').isVisible(),armed);
     assert.ok(await q('[data-ref=hp]').isVisible());
+    await q('[data-ref=weights]').filter({hasText:'权重已加载'}).waitFor();
+    assert.equal(await q('[data-ref=assist]').isVisible(),armed);
+    if(name==='过洞步兵'){
+      // J exchanges supplies outside O, and only toggles the seat flag inside O.
+      const coins=state.cars[1].referee.coins;
+      for(const enabled of [true,false]){
+        await press('j');
+        await q(`[data-ref=assist][aria-pressed="${enabled}"]`).waitFor();
+        assert.equal(state.cars[1].armorVision.assist,enabled);
+        assert.equal(state.cars[1].referee.coins,coins);
+      }
+    }
     await press('Escape');
   }
   // Inspect the next completed render without changing the scene or the controls.
@@ -93,8 +109,8 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
     const response=await page.request.get(new URL('/api/camera-profile?seat='+seat,url).href);
     assert.equal(response.status(),200);
     const config=await response.json();
-    if(preset[seat]==='heavy')assert.equal(config,null);
-    else assert.equal(config.id,'hikvision');
+    assert.equal(config.id,'hikvision');
+    assert.deepEqual(config.mount,{translation_m:[0,0,0],rpy_deg:[0,0,0]});
   }
   assert.deepEqual(assets.sort(),['/fields/ul3.glb','/local-models/cross.glb','/local-models/sentry.glb']);
   await page.mouse.move(950,480);
@@ -152,6 +168,11 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
   await click('#applyLineup');
   await tag('红方 01 · 标准样车');
   assert.deepEqual(await models(),['sample','cross','heavy','sample','cross','heavy']);
+  await press('o');
+  await q('[data-ref=weights]').filter({hasText:'权重已加载'}).waitFor();
+  assert.equal(state.cars[0].armorVision.meta.profile,'sample');
+  assert.equal(await q('[data-ref=assist]').isVisible(),false);
+  await press('Escape');
   await click('#field');
   await q('#mirror').uncheck();
   assert.equal(await q('#slots select:visible').count(),6);

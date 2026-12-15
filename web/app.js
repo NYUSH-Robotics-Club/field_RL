@@ -276,6 +276,7 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();if(!e.repeat)press(e.code,true);return;
   }
   if(e.repeat)return;
+  if(operating&&!blocked()&&opHud.key(e.code)){e.preventDefault();return}
   if(e.code==='KeyJ'&&!blocked()&&active()&&state.cars[mine]?.referee?.can_exchange){
     e.preventDefault();$('exchange').click();return;
   }
@@ -559,7 +560,9 @@ function animate(now){
   if(newest){const packet=newest;newest=null;accept(packet)}
   try{
     if(loaded&&state?.ready&&!state.loading&&!document.querySelector('dialog[open]')){
-      arena.draw(state,focus,(now-last)/1000);runeView.draw();lab.draw(now);frames++;
+      arena.draw(state,focus,(now-last)/1000);
+      if(operating)opHud.drawVision();
+      runeView.draw();lab.draw(now);frames++;
     }
   }catch(error){console.error('render frame error',error)}
   if(now-interval>=800){rateFPS=Math.round(frames*1000/(now-interval));set('fps',rateFPS+' FPS');interval=now;frames=0}
@@ -568,7 +571,7 @@ function animate(now){
 try{
   arena=new Arena($('track'));
   runeView=mountRuneView(arena,camera,{send,toast,getSeat:()=>mine});
-  opHud=mountOperator({arena,onExit:()=>cockpit(false)});
+  opHud=mountOperator({arena,send,onExit:()=>cockpit(false)});
   lab=mountLab({arena,getState:()=>state,getSeat:()=>mine,getFocus:()=>focus,getKey:()=>key,
     isAdmin:()=>admin,isActive:active,release,toast,send,menus});
   connect();requestAnimationFrame(animate);

@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 import json
-from math import cos, hypot, isfinite, radians, sin
+from math import atan, cos, hypot, isfinite, radians, sin
 import os
 from pathlib import Path
 
@@ -415,11 +415,7 @@ class VisionTrack:
 
 
 class ArmorVisionSystem:
-    """End-to-end zero-truth RGB camera armor perception + Kalman tracker.
-
-    Compatible with both ``sentry`` and ``cross`` robots via external Hikvision
-    camera configuration and externally trained legacy-armor weights.
-    """
+    """RGB perception and tracking for any seat with an onboard camera."""
 
     def __init__(self, model, seat, team, *, profile='sentry', camera_config=None,
                  detector_config=None, weights_path=None, seed=0):
@@ -454,7 +450,9 @@ class ArmorVisionSystem:
         self.frame_count = 0
         self.last_raw_detections = 0
         self.last_confidence = 0.0
-        self.last_pos_cam = None
+        self._detections = []
+        self._cam_pos = self._cam_rot = None
+        self.last_update_s = self._frozen_since = None
         self.last_track = VisionTrack(valid=False, latency_s=self.latency_s)
 
     def close(self):
@@ -494,8 +492,7 @@ class ArmorVisionSystem:
         bars = find_lightbars(rgb, self.target_color, det_cfg)
         cands = pair_lightbars(rgb, bars, self.target_color, det_cfg)
         thresh = float(det_cfg['classifier_threshold'])
-        best = None
-        valid_count = 0
+        accepted = []
         for cand in cands:
             conf = self.classifier.score(cand['feature'])
             if conf < thresh:
@@ -504,22 +501,33 @@ class ArmorVisionSystem:
             if proj is None:
                 continue
             pos_cam, depth = proj
-            valid_count += 1
             # Prefer higher-confidence, centered, closer detections.
             center_err = hypot(cand['cx'] - self.lens.cx, cand['cy'] - self.lens.cy) / max(1.0, self.width)
             rank = depth + 2.0 * center_err - 0.5 * conf
-            if best is None or rank < best[0]:
-                pos_world = cam_pos + cam_rot @ pos_cam
-                best = (rank, pos_world, pos_cam, depth, conf)
-        return valid_count, best
+            accepted.append((rank, cam_pos + cam_rot @ pos_cam, depth, conf, cand))
+        accepted.sort(key=lambda item: item[0])
+        return len(accepted), accepted[:4]
 
-    def update(self, data, now_s):
+    def update(self, data, now_s, *, frozen_wall_s=None):
         """Render at configured FPS, queue latency, and update the Kalman tracker."""
         if now_s < self._last_render_s:
             self.reset()
+        # In a spectator-only room the physics clock stops. Allow the one
+        # still image to finish processing without advancing the filter clock.
+        delivery_s = now_s
+        if frozen_wall_s is None:
+            self._frozen_since = None
+        else:
+            if self._frozen_since is None:
+                self._frozen_since = frozen_wall_s
+            delivery_s += frozen_wall_s - self._frozen_since
+            if self.last_update_s == now_s and (not self._queue or self._queue[0][0] > delivery_s):
+                return self.last_track
         base = data.cam_xmat[self.cam_id].reshape(3, 3)
         cam_pos = data.cam_xpos[self.cam_id] + base @ self.mount_t
         cam_rot = base @ self.mount_r
+        self._cam_pos, self._cam_rot = cam_pos, cam_rot
+        self.last_update_s = now_s
         if self._renderer is not None and now_s >= self._next_render_s - 1e-9:
             # Keep cadence on a fixed grid when simulation ticks do not
             # divide the frame period. Never backfill missed frames.
@@ -530,17 +538,16 @@ class ArmorVisionSystem:
             self.frame_count += 1
             self._renderer.update_scene(data, camera=self.cam_name)
             rgb = self.lens.render(self._renderer, cam_pos, cam_rot)
-            count, best = self._detect_in_frame(rgb, cam_pos, cam_rot)
+            count, detections = self._detect_in_frame(rgb, cam_pos, cam_rot)
             deliver_s = now_s + self.latency_s
-            self._queue.append((deliver_s, now_s, count, best))
+            self._queue.append((deliver_s, now_s, count, detections))
 
-        while self._queue and self._queue[0][0] <= now_s + 1e-9:
-            _, capture_s, count, best = self._queue.popleft()
+        while self._queue and self._queue[0][0] <= delivery_s + 1e-9:
+            _, capture_s, count, self._detections = self._queue.popleft()
             self.last_raw_detections = count
-            if best is not None:
-                _, pos_world, pos_cam, depth, conf = best
+            if self._detections:
+                _, pos_world, depth, conf, _ = self._detections[0]
                 self.kalman.update(pos_world, depth, capture_s)
-                self.last_pos_cam = tuple(float(v) for v in pos_cam)
                 self.last_confidence = float(conf)
 
         est = self.kalman.state_at(now_s, dt_ahead=0.0)
@@ -559,7 +566,7 @@ class ArmorVisionSystem:
             valid=True,
             pos_world=(float(pos[0]), float(pos[1]), float(pos[2])),
             vel_world=(float(vel[0]), float(vel[1]), float(vel[2])),
-            pos_cam=self.last_pos_cam,
+            pos_cam=tuple(cam_rot.T @ (pos - cam_pos)),
             distance_m=dist,
             confidence=self.last_confidence,
             age_s=float(age),
@@ -568,6 +575,58 @@ class ArmorVisionSystem:
             raw_detections=self.last_raw_detections,
         )
         return self.last_track
+
+    def _uv(self, point):
+        x, y, z = point
+        if z >= -1e-6:
+            return None, None
+        u, v = self.lens.project(-x/z, y/z)
+        return float(u/self.width), float(v/self.height)
+
+    def _hud_detection(self, detection):
+        # Box and centre refer to the delivered sensor image. Re-express its
+        # estimated 3D point in the current eye to compensate for camera motion.
+        _, pos, depth, conf, cand = detection
+        left, y_left = cand['left']
+        right, y_right = cand['right']
+        height = cand['height_px']
+        dx, dy = (right-left)/2 + .09*height, (height + abs(y_right-y_left))/2
+        cx, cy = cand['cx'], cand['cy']
+        w, h = self.width, self.height
+        box = [max(0., (cx-dx)/w), max(0., (cy-dy)/h),
+               min(1., (cx+dx)/w), min(1., (cy+dy)/h)]
+        x0, y0 = self.lens.normalized(cx-dx, cy-dy)
+        x1, y1 = self.lens.normalized(cx+dx, cy+dy)
+        point = self._cam_rot.T @ (pos - self._cam_pos)
+        scale = .5 * depth / max(1e-6, -point[2])
+        return dict(box=box, center=[cx/w, cy/h], confidence=conf, color=self.target_color,
+                    distance_m=float(np.linalg.norm(point)), pos_cam=point.tolist(),
+                    half_w_rad=atan(scale*abs(x1-x0)), half_h_rad=atan(scale*abs(y1-y0)))
+
+    def hud_snapshot(self):
+        """Public RGB estimates only. Sensor UV uses top-left origin, in frame units."""
+        t = self.last_track
+        track = dict(valid=t.valid, distance_m=t.distance_m, confidence=t.confidence,
+                     speed_mps=0., age_s=t.age_s, pos_cam=None, pred_cam=None,
+                     u=None, v=None, pred_u=None, pred_v=None)
+        if t.valid:
+            point = np.asarray(t.pos_cam)
+            future = point + self._cam_rot.T @ np.asarray(t.vel_world) * .2
+            u, v = self._uv(point)
+            pred_u, pred_v = self._uv(future)
+            track.update(pos_cam=point.tolist(), pred_cam=future.tolist(), u=u, v=v,
+                         pred_u=pred_u, pred_v=pred_v, speed_mps=float(np.linalg.norm(t.vel_world)))
+        ok = self._renderer is not None
+        meta = dict(enabled=ok, ready=ok and self.classifier.loaded, renderer_ok=ok,
+                    profile=self.profile, camera_model=self.cam_cfg.get('metadata', {}).get('model', 'Hikvision'),
+                    weights_loaded=self.classifier.loaded, weights_name=Path(self.classifier.weights_path).name,
+                    fps=self.fps, latency_ms=self.cam_cfg['latency_ms'], frame_count=self.frame_count)
+        if self._cam_pos is not None:
+            # Row-major 3x4 ego camera transform. The browser levels the horizon
+            # and interpolates between poses independently of sensor capture.
+            meta['eye'] = np.column_stack((self._cam_rot, self._cam_pos)).ravel().tolist()
+        return dict(meta=meta, detections=[self._hud_detection(d) for d in self._detections],
+                    track=track)
 
     def predict(self, now_s, dt_ahead=0.0):
         """Predict target (pos_world, vel_world) forward by dt_ahead seconds."""

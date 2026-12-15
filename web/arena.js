@@ -156,6 +156,7 @@ function stage(w,h){
 function robot(c,number,shadowMap){
   const base=new T.Group(),paint=standard(teams[c.team]),carbon=standard(0x172130),steel=standard(0x85909d);
   const tire=standard(0x10151d),rim=standard(0x455464),light=basic(0xb7f5ff),rear=basic(0xffad52);
+  const led=basic(teams[c.team]),white=basic(0xffffff);
   const b=blocks(base);
   b(carbon,0,0,-.026,.535,.297,.078);
   b(steel,0,0,.018,.48,.295,.024);
@@ -177,6 +178,15 @@ function robot(c,number,shadowMap){
     b(paint,0,s*.184,.009,.153,.006,.039);
     b(paint,s*.252,0,.003,.042,.29,.079);
     b(carbon,s*.273,0,-.037,.018,.297,.034);
+    // Four visual panels on the outer skin, centred on the simulator decals.
+    b(carbon,s*.281,0,0,.007,.144,.058);
+    b(carbon,0,s*.19,0,.144,.007,.058);
+    b(white,s*.286,0,0,.003,.032,.042);
+    b(white,0,s*.195,0,.032,.003,.042);
+    for(const u of [-.0675,.0675]){
+      b(led,s*.286,u,0,.003,.009,.055);
+      b(led,u,s*.195,0,.009,.003,.055);
+    }
     b(paint,0,s*.127,.052,.481,.038,.024);
     b(carbon,s*.23,0,.048,.049,.199,.021);
     for(const u of [-1,1]){

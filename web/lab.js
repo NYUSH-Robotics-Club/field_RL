@@ -217,15 +217,13 @@ function sensors(api,url){
   options(lens,cameraProfiles);
   let external=null, lensRequest=0;
   const preset=()=>external && lens.value===external.id ? external : lens.value;
-  async function refreshLens(profile,seat){
+  async function refreshLens(seat){
     const ticket=++lensRequest;
     let next=null;
-    if(profile==='sentry'||profile==='cross'){
-      try{
-        const response=await fetch(url('/api/camera-profile?seat='+seat),{cache:'no-store'});
-        if(response.ok)next=await response.json();
-      }catch{ /* The bundled presets still work offline. */ }
-    }
+    try{
+      const response=await fetch(url('/api/camera-profile?seat='+seat),{cache:'no-store'});
+      if(response.ok)next=await response.json();
+    }catch{ /* The bundled presets still work offline. */ }
     if(ticket!==lensRequest)return;
     const selected=lens.value;
     external=next;
@@ -316,7 +314,7 @@ function sensors(api,url){
   function draw(now){
     if(card.hidden||document.hidden)return;
     const s=api.getState(),seat=api.getFocus(),key=[s.field,seatProfile(s,seat),s.mode,seat].join('/');
-    if(signature!==key){reset();signature=key;refreshLens(seatProfile(s,seat),seat)}
+    if(signature!==key){reset();signature=key;refreshLens(seat)}
     if(current==='cloud'){
       if(laser.value&&!pending&&now>=nextScan){
         const dt=1000/(pack()?.hz||10);

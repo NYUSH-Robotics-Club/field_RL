@@ -13,6 +13,7 @@ import re
 
 import numpy as np
 
+from .fiducials import cart_markers
 from .nav_packet import ChassisCalibration
 
 
@@ -27,6 +28,7 @@ def load_calibration() -> ChassisCalibration:
 SAMPLE_CHASSIS = load_calibration()
 RADIUS = SAMPLE_CHASSIS.wheel_radius_m
 DX, DY = .195, .165
+SHELL_SIZE = '.27 .155 .055'
 CAMERA_POS = (.16, 0., .21)
 CAMERA_PITCH = radians(-8)
 CAMERA_FOV = 65
@@ -115,8 +117,9 @@ def _configured(profile: str | CartProfile) -> CartProfile:
     return profile
 
 
-def body(i: int, spawn: tuple[float, float, float, float], profile: str | CartProfile = 'sample') -> str:
-    """Return a worldbody fragment. The source model must use radians."""
+def body(i: int, spawn: tuple[float, float, float, float], profile: str | CartProfile = 'sample',
+         *, team=None) -> str:
+    """Standalone physics fixtures omit team. Team decals require MARKER_ASSET."""
     x, y, floor, yaw = map(float, spawn)
     if not all(isfinite(v) for v in (x, y, floor, yaw)):
         raise ValueError('Expected finite spawn coordinates')
@@ -125,7 +128,7 @@ def body(i: int, spawn: tuple[float, float, float, float], profile: str | CartPr
     parts = [f"""
     <body name="{name}" pos="{x} {y} {floor + .17}" euler="0 0 {yaw}">
       <freejoint name="{name}_root"/>
-      <geom name="{name}_shell" type="box" size=".27 .155 .055" mass="{profile.chassis_mass_kg}"
+      <geom name="{name}_shell" type="box" size="{SHELL_SIZE}" mass="{profile.chassis_mass_kg}"
             rgba=".14 .19 .26 1" friction=".55 .005 .001"/>
       <geom type="box" size=".16 .125 .024" pos="0 0 .079" mass="0"
             contype="0" conaffinity="0" rgba=".45 .53 .60 1"/>
@@ -143,6 +146,8 @@ def body(i: int, spawn: tuple[float, float, float, float], profile: str | CartPr
         <geom type="sphere" size="{RADIUS}" mass=".55" priority="1"
               friction="1.15 .002 .0001" solref=".006 1" rgba=".07 .08 .09 1"/>
       </body>""")
+    if team is not None:
+        parts.append(cart_markers(name, team, np.fromstring(SHELL_SIZE, sep=' ')))
     return ''.join(parts) + '</body>'
 
 
@@ -162,7 +167,12 @@ def _slew(previous, target, step):
 class Cart:
     """Wheel drive only. One instance per cart per MjData; call before mj_step."""
 
+    def armor_vision(self, team, **options):
+        from .armor_vision import ArmorVisionSystem
+        return ArmorVisionSystem(self.model, self.index, team, profile=self.profile, **options)
+
     def __init__(self, model, i: int, profile: str | CartProfile = 'sample'):
+        self.model = model
         self.config = self.profile = _configured(profile)
         # The normalized drive may have lower limits than the packaged defaults.
         self.calibration = replace(SAMPLE_CHASSIS, max_linear_mps=self.profile.max_linear_mps,
@@ -194,6 +204,7 @@ class Cart:
         self._time = -1.
         self.wheel_rates = np.zeros(4)
         self.gyro_z = 0.
+        self.profile = profile if isinstance(profile, str) else 'sample'
 
     projectile_type = None
     ball_stage = ()

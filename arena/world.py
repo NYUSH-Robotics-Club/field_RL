@@ -50,8 +50,8 @@ def assemble(spawns, profiles, configs):
         seats = [(i, spawn, int(i >= len(spawns)//2)) for i, spawn in enumerate(spawns)
                  if profiles[i] == profile]
         if profile not in CAD:
-            for i, spawn, _ in seats:
-                bodies[i] = body(i, spawn, config[0])
+            for i, spawn, team in seats:
+                bodies[i] = body(i, spawn, config[0], team=team)
             continue
         module, _ = CAD[profile]
         parts, actuators, exclude, asset = module.build_parts(seats, *config)
@@ -61,8 +61,10 @@ def assemble(spawns, profiles, configs):
         assets.append(asset)
         contacts.extend(exclude)
         motors.extend(actuators)
-    mechanisms = (MARKER_ASSET + ''.join(assets) + '<contact>' + ''.join(contacts) + '</contact>'
-                  '<actuator>' + ''.join(motors) + '</actuator>') if motors else ''
+    mechanisms = MARKER_ASSET + ''.join(assets)
+    if motors:
+        mechanisms += ('<contact>' + ''.join(contacts) + '</contact>'
+                       '<actuator>' + ''.join(motors) + '</actuator>')
     return ''.join(bodies + pools), mechanisms
 
 
@@ -98,8 +100,7 @@ class World:
             self.sample_placement = (x, y, yaw)
         options = dict(relief=True) if self.relief else {}
         bodies, mechanisms = assemble(self.spawns, self.seat_profiles, self.configs)
-        if mechanisms:
-            options['mechanisms'] = mechanisms
+        options['mechanisms'] = mechanisms
         if ball and not self.free:
             raise ValueError('运动球仅适用于自由训练')
         if ball:

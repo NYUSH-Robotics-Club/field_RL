@@ -50,8 +50,6 @@ class Feeds:
         if not 0 <= seat < len(profiles):
             raise web.HTTPBadRequest(text='无效驾驶席')
         profile = profiles[seat]
-        if profile not in ('cross', 'sentry'):
-            return web.json_response(None)
         try:
             config = await asyncio.to_thread(load_camera_config, profile=profile)
         except (ValueError, OSError):

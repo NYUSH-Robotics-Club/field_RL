@@ -47,6 +47,15 @@ def marker(name, team, face, normal, up=(0, 0, 1), panel_size=None):
     return ''.join(parts)
 
 
+def cart_markers(name, team, half_size):
+    """Match the sample/heavy shell faces in Cart.sides order."""
+    parts = []
+    for i, sign in enumerate((1, -1, -1, 1)):
+        normal = sign * np.eye(3)[i % 2]
+        parts.append(marker(f'{name}_marker{i}', team, half_size[i % 2] * normal, normal))
+    return f'<body name="{name}_markers">{"".join(parts)}</body>'
+
+
 def cross_markers(name, team, boxes):
     # First four panels in CAD order. Each exterior face lies on its shortest axis.
     parts = []

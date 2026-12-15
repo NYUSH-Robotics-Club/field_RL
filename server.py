@@ -26,7 +26,9 @@ from arena.feeds import Feeds
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger("rm-sim")
-ALLOWED = {"lineup", "vision", "profile", "input", "seat", "field", "pause", "reset", "record", "replay", "seek", "timing", "practiceBall", "navigation", "vehicle", "relief", "targetMode", "revive", "heatMode", "exchange", "performance", "ping"}
+ALLOWED = {"lineup", "vision", "armorVision", "armorAssist", "profile", "input", "seat", "field",
+           "pause", "reset", "record", "replay", "seek", "timing", "practiceBall", "navigation",
+           "vehicle", "relief", "targetMode", "revive", "heatMode", "exchange", "performance", "ping"}
 
 
 def application(room, key="", open_url=None, peer=None):

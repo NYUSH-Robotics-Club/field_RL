@@ -18,6 +18,8 @@
   "noise": {"pixel_std": 0, "range_std_m": 0},
   "mounts": {
     "sentry": {"translation_m": [0, 0, 0], "rpy_deg": [0, 0, 0]},
-    "cross": {"translation_m": [0, 0, 0], "rpy_deg": [0, 0, 0]}
+    "cross": {"translation_m": [0, 0, 0], "rpy_deg": [0, 0, 0]},
+    "sample": {"translation_m": [0, 0, 0], "rpy_deg": [0, 0, 0]},
+    "heavy": {"translation_m": [0, 0, 0], "rpy_deg": [0, 0, 0]}
   }
 }
