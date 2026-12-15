@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from . import cross, sentry_gimbal
+from .fiducials import MARKER_ASSET, PROXY_ASSET, sentry_markers
 from .nav_packet import MixedDriveCalibration, Wheel
 from .cart import CAMERA_FOV, CAMERA_PITCH, CAMERA_POS
 
@@ -203,9 +204,12 @@ def _boxes(name, spec, group, origin=(0, 0, 0)):
     for b in spec['boxes']:
         if b['group'] == group:
             pos = _vec(v - o for v, o in zip(b['pos'], origin))
+            # The visual child draws the actual tilted panels and split rim.
+            proxy = b['name'].startswith(('panel', 'rim')) and b['name'] != 'rim'
+            material = 'material="sentry_proxy"' if proxy else ''
             parts.append(f'<geom name="{name}_{b["name"]}" type="box" pos="{pos}" '
                          f'size="{_vec(b["size"])}" priority="1" friction=".45 .002 .0001" '
-                         f'solref=".004 1" margin=".001" rgba=".27 .33 .41 1"/>')
+                         f'solref=".004 1" margin=".001" {material} rgba=".27 .33 .41 {0 if proxy else 1}"/>')
     return ''.join(parts)
 
 
@@ -291,7 +295,7 @@ def _projectiles(name, spawn, shooter, geo, gimbal):
     )
 
 
-def _assembly(i, spawn, spec, preload, shooter=None, gimbal=None):
+def _assembly(i, spawn, spec, preload, shooter=None, gimbal=None, *, team=0):
     x, y, floor, yaw = spawn
     name = f'cart_{i}'
     groups, suspension = spec['groups'], spec['suspension']
@@ -310,6 +314,7 @@ def _assembly(i, spawn, spec, preload, shooter=None, gimbal=None):
       {_inertial(frame_group, mass_override=frame_mass, com_override=frame_com)}
       {_boxes(name, spec, 'Frame')}
       {camera}
+      {sentry_markers(name, team, spec['boxes'], SENTRY_ARMOR_PLATES)}
     """]
     motors, steering, exclude = [], [], []
     stiffness = suspension['stiffness']
@@ -374,14 +379,15 @@ def _assembly(i, spawn, spec, preload, shooter=None, gimbal=None):
 
 def build(spawns, spec, shooter=None, gimbal=None):
     preload = _preloads(spec)
-    bodies, motors, exclude = zip(*(_assembly(i, s, spec, preload, shooter, gimbal)
+    bodies, motors, exclude = zip(*(_assembly(i, s, spec, preload, shooter, gimbal,
+                                              team=int(i >= len(spawns)//2))
                                     for i, s in enumerate(spawns)))
     bodies = list(bodies)
     if shooter and gimbal:
         geo = cross.launcher_geometry(shooter, 0.28)
         for i, spawn in enumerate(spawns):
             bodies.append(_projectiles(f'cart_{i}', spawn, shooter, geo, gimbal))
-    return ''.join(bodies), (f'<actuator>{"".join(motors)}</actuator>'
+    return ''.join(bodies), (MARKER_ASSET + PROXY_ASSET + f'<actuator>{"".join(motors)}</actuator>'
                              f'<contact>{"".join(exclude)}</contact>')
 
 
@@ -400,6 +406,10 @@ def _limit(value, maximum):
 
 
 class SentryCart:
+    def armor_vision(self, team, **options):
+        from .armor_vision import ArmorVisionSystem
+        return ArmorVisionSystem(self.model, self.index, team, profile='sentry', **options)
+
     def __init__(self, model, i, spec, shooter=None, gimbal=None):
         from .cross_shooter import build_controller as build_shooter
         name = f'cart_{i}'

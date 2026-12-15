@@ -1,0 +1,42 @@
+{
+  "metadata": {
+    "armor_standard": "RoboMaster Legacy Small Armor (AM01/AM02)",
+    "note": "Relative weights_path is resolved from the project root. RM_ARMOR_MODEL overrides it. The geometry values describe the simulated marker in metres."
+  },
+  "weights_path": "local-models/armor-detector-weights.npz",
+  "render": {
+    "width": 800,
+    "height": 600,
+    "note": "Offscreen RGB resolution. The camera intrinsics scale from the native dimensions in the external camera preset."
+  },
+  "armor_geometry": {
+    "lightbar_spacing_m": 0.135,
+    "lightbar_height_m": 0.055,
+    "min_range_m": 0.45,
+    "max_range_m": 7.5
+  },
+  "detection": {
+    "color_diff_threshold": 54,
+    "brightness_threshold": 91,
+    "min_bar_pixels": 4,
+    "min_bar_height_px": 2.5,
+    "max_bar_aspect_w_over_h": 1.1,
+    "pair_ratio_min": 1.1,
+    "pair_ratio_max": 4.6,
+    "max_height_ratio": 2.4,
+    "truncated_height_ratio": 1.2,
+    "foreshortening_ratio": 1.025,
+    "max_y_offset_ratio": 0.85,
+    "classifier_threshold": 0.50,
+    "patch_size": 16
+  },
+  "kalman": {
+    "q_pos": 0.0004,
+    "q_vel": 0.35,
+    "r_base_m": 0.025,
+    "r_range_scale": 0.018,
+    "gate_m": 1.2,
+    "max_coast_s": 0.45,
+    "min_confirm_frames": 1
+  }
+}

@@ -10,6 +10,7 @@ __pycache__/
 results/
 recordings/
 local-models/*
+!local-models/armor-detector-weights.npz
 !local-models/sentry.glb
 !local-models/sentry-model.json
 !local-models/sentry-budget.json

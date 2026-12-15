@@ -86,3 +86,19 @@ temporary = load_camera_config({'latency_ms': 0}, profile='cross')
 ```
 
 在两种车型中选择默认外部配置，标定板自检预览为 360 × 270，标记编号为 42。此检查验证的是浏览器标定板图像和参数加载，不能校验实物镜头的精度。
+
+## MuJoCo 离屏图像中的车身标记
+
+哨兵和过洞步兵共用 [RGB 检测与跟踪模块](../arena/armor_vision.py)。四块标记随车身运动，独立子体不参与质量、惯量或接触计算。两种车型都可以用本车的 `cart.armor_vision(team)` 创建实例，红方取 0，蓝方取 1。每个实例持有自己的离屏渲染器，用完后调用 `close()`。
+
+每个仿真步调用 `vision.update(data, now_s)`，时间单位为秒。系统按相机帧率采样，在采集时把测量值转换到世界坐标，等待 `latency_ms` 后按采集时间更新滤波器。输出的 `pos_world` 是当前可见标记中心的估计位置，`vel_world` 是对应的速度。遮挡后 `raw_detections` 可为零，滤波器仍能在 `max_coast_s` 内短时外推。`vision.predict(now_s, dt_ahead)` 返回未来位置和速度，未确认或超时则返回 `None`。重置仿真时调用 `vision.reset()` 清空队列。
+
+| 创建参数 | 环境变量 | 默认文件 |
+| --- | --- | --- |
+| `camera_config` | `RM_CAMERA_CONFIG` | [相机预设](../profiles/camera-hikvision.json) |
+| `detector_config` | `RM_ARMOR_CONFIG` | [检测、标记尺寸和滤波参数](../profiles/armor-detector.json) |
+| `weights_path` | `RM_ARMOR_MODEL` | 检测配置指定的 [NumPy 权重](../local-models/armor-detector-weights.npz) |
+
+显式路径优先。相对权重路径以项目根目录为基准。重新创建实例即可读取新配置，也可以用 `vision.classifier.load(path)` 单独重载权重。默认渲染尺寸为 800 × 600，焦距与主点从相机文件按比例换算。检测结果只反映仿真场景和所用预设。
+
+在项目根目录运行 `python -m tools.train_armor_detector` 重新训练。训练集与验证集分别生成整帧，按合成场景的投影位置标注。验证计入灯条配对阶段的漏检。精确率或 F1 低于 0.95、召回率低于 0.92 时保留原权重。可用 `RM_ARMOR_MODEL` 指定独立的输出文件。运行 `python -m unittest discover -s tests -p 'test_armor_vision*.py'` 检查两种车型的实景渲染、遮挡、时延和数据隔离。
