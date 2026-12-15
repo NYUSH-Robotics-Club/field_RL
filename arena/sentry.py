@@ -461,6 +461,7 @@ class SentryCart:
         self.angles = np.zeros(4)
         self.gyro_z = 0.
         self.disabled = False
+        self.limping = False
         self.referee = None
         self.rune = None
 
@@ -588,21 +589,27 @@ class SentryCart:
             self.model.dof_damping[self.brake_dofs] = self.running_damping
             self.model.jnt_stiffness[self.brake_joints] = self.running_springs
             self.model.qpos_spring[self.brake_angles] = self.running_refs
-            self.disabled = False
+            self.disabled = self.limping = False
 
-    def disable(self, data):
+    def disable(self, data, *, limp=False):
         if not self.disabled:
             set_fiducial_lit(self.model, self.led_geom_ids, False, self.team)
-            self.vx = self.vy = self.yaw = 0.
             if self.shooter is not None:
                 self.shooter.reset()
             if self.shooter_spec is not None:
                 brake = self.shooter_spec['robot']['parking_brake']
-                self.model.dof_damping[self.wheel_dofs] = brake['wheel_damping_nm_s_rad']
                 self.model.dof_damping[self.gimbal_dofs] = brake['gimbal_damping_nm_s_rad']
                 self.model.qpos_spring[self.brake_angles] = data.qpos[self.brake_angles]
                 self.model.jnt_stiffness[self.brake_joints] = brake['gimbal_stiffness_nm_rad']
-            self.disabled = True
+        if not self.disabled or limp != self.limping:
+            self.vx = self.vy = self.yaw = 0.
+            self.integral = [0.] * 4
+            self.brake_time = [0.] * 4
+            if self.shooter_spec is not None:
+                self.model.dof_damping[self.wheel_dofs] = (
+                    self.running_damping[:len(self.wheel_dofs)] if limp
+                    else self.shooter_spec['robot']['parking_brake']['wheel_damping_nm_s_rad'])
+            self.disabled, self.limping = True, limp
         data.ctrl[self.motors] = 0.
         for j, (_, _, _, _, _, steer) in enumerate(self.wheels):
             if steer:
@@ -696,6 +703,8 @@ class SentryCart:
             effort = radius * force + self.integral[j]
             data.ctrl[self.motors.start + j] = _limit(effort, DRIVE_LIMIT)
 
+        if self.disabled:
+            return False
         if self.gimbal is not None:
             self._aim(data, yaw, pitch, yaw_step, pitch_step, stabilize=turret_drive)
         if self.shooter is not None:

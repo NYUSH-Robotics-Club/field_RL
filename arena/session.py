@@ -10,7 +10,7 @@ from pathlib import Path
 import threading
 import time
 from .world import World, PERIOD, FIELDS, STOP, PROFILES, lineup
-from .league import duration
+from .league import AMMO_LOT, duration
 from .rmul import infantry
 from .rune import rune_display
 from .cart import parse_vehicle
@@ -371,6 +371,21 @@ class Room:
             self.members[uid] = i
             self.navigation.check(self, when)
             self.clear_inputs(uid)
+            return
+        if op in ('buyRevive', 'buyAmmo'):
+            w, own = self.world, self.members[uid]
+            seat = msg.get('seat', own)
+            if (not w.match or w.match.duel or own < 0 or type(seat) is not int
+                    or not 0 <= seat < len(w.carts) or w.teams[seat] != w.teams[own]
+                    or (seat != own and (op != 'buyRevive' or uid != next(iter(self.members))))):
+                raise ValueError('仅限 UL3 正赛本席购买，房主可为己方买活')
+            if (self.cursor is not None or self.pending or self.loading or self.fault
+                    or self.paused or w.ended):
+                raise ValueError('请在比赛运行时购买')
+            if op == 'buyRevive':
+                w.referee.buy_revive(seat, w.teams[own], w.match.now)
+            else:
+                w.referee.buy_ammo(seat, w.teams[own], msg.get('amount', AMMO_LOT), w.match.now)
             return
         if op in ('exchange', 'performance'):
             seat = self.members[uid]

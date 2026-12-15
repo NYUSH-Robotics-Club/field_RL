@@ -187,6 +187,7 @@ class Cart:
         self.half_size = shell.size.copy()
         self.armor_radius = float(np.linalg.norm(self.half_size))
         self.disabled = False
+        self.limping = False
         self.referee = None
         self.camera_name = f'{name}_camera'
         root = model.joint(f'{name}_root')
@@ -196,6 +197,8 @@ class Cart:
         start = model.body(f'{name}_wheel0').id
         self._wheel_bodies = slice(start, start + 4)
         self._wheel_vels = slice(self.qvel_adr + 6, self.qvel_adr + 22)
+        self.wheel_dofs = [self.qvel_adr + 6 + j for j in range(16) if j % 4]
+        self.running_damping = model.dof_damping[self.wheel_dofs]
         self._linear_step = self.profile.linear_accel_mps2 * model.opt.timestep
         self._angular_step = self.profile.angular_accel_radps2 * model.opt.timestep
         # Map the local slope's gravity component to the four motor axes.
@@ -230,17 +233,22 @@ class Cart:
         self._target.fill(0.)
         self._time = -1.
 
-    def disable(self, data):
+    def disable(self, data, *, limp=False):
         if not self.disabled:
             set_fiducial_lit(self.model, self.led_geom_ids, False, self.team)
-            self.disabled = True
-        self._target.fill(0.)
+        if not self.disabled or limp != self.limping:
+            self._target.fill(0.)
+            if self.referee and self.referee.match and not self.referee.match.duel:
+                damping = self.referee.robot['parking_brake']['wheel_damping_nm_s_rad']
+                self.model.dof_damping[self.wheel_dofs] = self.running_damping if limp else damping
+            self.disabled, self.limping = True, limp
         data.qfrc_applied[self._wheel_vels] = 0.
 
     def enable(self):
         if self.disabled:
             set_fiducial_lit(self.model, self.led_geom_ids, True, self.team)
-            self.disabled = False
+            self.model.dof_damping[self.wheel_dofs] = self.running_damping
+            self.disabled = self.limping = False
 
     def observe_disabled(self, data):
         self.wheel_rates.fill(0.)

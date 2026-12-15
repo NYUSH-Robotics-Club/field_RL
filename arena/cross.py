@@ -577,6 +577,7 @@ class CrossCart:
         self.chain_phase = 0.
         self.ball_stage = []
         self.disabled = False
+        self.limping = False
         self.wheel_dofs = [int(model.joint(f'{name}_spin{j}').dofadr[0])+axis
                            for j in range(4) for axis in range(3)]
         self.projectile_type = self.geometry['type'] if self.geometry else 'small'
@@ -672,9 +673,9 @@ class CrossCart:
             self.model.dof_damping[self.brake_dofs] = self.running_damping
             self.model.jnt_stiffness[self.brake_joints] = self.running_springs
             self.model.qpos_spring[self.brake_angles] = self.running_refs
-            self.disabled = False
+            self.disabled = self.limping = False
 
-    def disable(self, data):
+    def disable(self, data, *, limp=False):
         """Remove drive effort without freezing passive dynamics or airborne rounds."""
         if not self.disabled:
             set_fiducial_lit(self.model, self.led_geom_ids, False, self.team)
@@ -686,11 +687,16 @@ class CrossCart:
             # through its travel and throw the chassis out of alignment. A
             # finite spring holds the current pose, allowing external impacts.
             brake = self.shooter_spec['robot']['parking_brake']
-            self.model.dof_damping[self.wheel_dofs] = brake['wheel_damping_nm_s_rad']
             self.model.dof_damping[self.gimbal_dofs] = brake['gimbal_damping_nm_s_rad']
             self.model.qpos_spring[self.brake_angles] = data.qpos[self.brake_angles]
             self.model.jnt_stiffness[self.brake_joints] = brake['gimbal_stiffness_nm_rad']
-            self.disabled = True
+        if not self.disabled or limp != self.limping:
+            if self.limping:
+                self.controller.reset()
+            self.model.dof_damping[self.wheel_dofs] = (
+                self.running_damping[:len(self.wheel_dofs)] if limp
+                else self.shooter_spec['robot']['parking_brake']['wheel_damping_nm_s_rad'])
+            self.disabled, self.limping = True, limp
         data.ctrl[self.motors] = 0.
         for actuator, *_ in (*self.gimbal_actuators.values(), *self.shooter_actuators.values()):
             data.ctrl[actuator] = 0.
@@ -736,6 +742,8 @@ class CrossCart:
         self.angles += self.dt*rates
         self.command = self.controller.step(self.dt,forward,left,turn,boost,brake,rates)
         data.ctrl[self.motors] = self.command.torques
+        if self.disabled:
+            return False
         if self.gimbal is not None:
             self._aim(data, yaw, pitch, posture, yaw_step, pitch_step,
                       stabilize=turret_drive, vision=bool(vision))

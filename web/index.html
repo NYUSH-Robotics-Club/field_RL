@@ -42,6 +42,14 @@
     <div class="time"><b id="clock">--:--</b><span id="phase">准备中</span></div>
     <div class="score blue"><strong id="blue">—</strong><span>蓝方</span></div>
   </div>
+  <section id="matchShop" aria-label="己方金币与补给" hidden>
+    <div class="purchases">
+      <span>己方 <b id="teamGold"></b> 金</span>
+      <button id="buyAmmo" type="button" aria-keyshortcuts="T" disabled><kbd>T</kbd><span>买弹</span></button>
+      <button id="buyRevive" type="button" aria-keyshortcuts="H" disabled><kbd>H</kbd><span>金币买活</span></button>
+    </div>
+    <div id="defeatNotice" role="status" hidden></div>
+  </section>
   <div id="telemetry" class="slab">
     <div id="sentryDrive" hidden>
       <section id="sentryPanel" hidden>
@@ -200,7 +208,8 @@
   </dl>
   <p>车载视角默认显示队内状态图层。未启用视觉打符按钮时，按 U 可切换图层。点击场地名称可查看或切换样车配置。</p>
   <p>在场地菜单选择正赛计时或自由训练。UL 3V3 设红方高地、中央和蓝方高地三个控制区。小地图箭头表示车头方向。首个连接的客户端获得主控权。</p>
-  <p>正赛使用过洞步兵或哨兵车型时，UL 3V3 按控制度、攻击伤害、剩余血量判胜，UL 1V1 按步兵赛规则结算。UL 3V3 在场地菜单选择下局步兵性能，在补给区退出操作手视角后按 J 兑换一组。自由训练只统计控区时长。UC 仅计时。</p>
+  <p>正赛使用过洞步兵或哨兵车型时，UL 3V3 按控制度、攻击伤害、剩余血量判胜，UL 1V1 按步兵赛规则结算。UL 3V3 在场地菜单选择下局步兵性能，桌面按 J 兑换一组。自由训练只统计控区时长。UC 仅计时。</p>
+  <p>UL 3V3 正赛中，步兵激活己方补给区后按 T 花 10 金买 10 发。仿真扩展允许阵亡后按 H 用己方金币跳过读条，每剩余 1 秒收 10 金，不足 1 秒向上取整。也可低速驶回己方补给区复活。两种视角均可操作。</p>
 </dialog>
 <dialog id="confirm">
   <h2 id="confirmTitle">重置本局？</h2>

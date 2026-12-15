@@ -6,6 +6,8 @@ _TEAMS = ("red", "blue")
 _OPPONENT = {"red": "blue", "blue": "red"}
 _MAX = 5
 _HOLD = 2
+AMMO_LOT = 10
+LOT_GOLD = 10
 
 # Outer pad footprints in field metres, matching the UL3 STEP and terrain.py.
 # These bounds are a geometric proxy for the competition's activation event.
@@ -130,13 +132,18 @@ class League:
             scores[side] = max(0, scores[side] - 10)
         self._settle(scores)
 
-    def exchange(self, team, lots, *, heavy=False):
+    def spend(self, team, gold):
         side = _team(team)
-        if (type(lots) is not int or lots <= 0 or self.finished or self._seconds >= self._limit
-                or lots * 10 > self.coins.get(side, 0)):
+        if (type(gold) is not int or gold <= 0 or not self._running
+                or gold > self.coins.get(side, 0)):
             raise ValueError('兑换数量无效或余额不足')
-        self.coins[side] -= lots * 10
-        return lots if heavy else lots * 10
+        self.coins[side] -= gold
+
+    def exchange(self, team, lots, *, heavy=False):
+        if type(lots) is not int or lots <= 0:
+            raise ValueError('兑换数量无效')
+        self.spend(team, lots * LOT_GOLD)
+        return lots if heavy else lots * AMMO_LOT
 
     def forfeit(self, team):
         side = _team(team)

@@ -5,10 +5,15 @@ are integer milliseconds on the round clock, including during replay recording.
 """
 from dataclasses import dataclass
 from math import ceil, floor, inf
+from .league import LOT_GOLD, duration
 
 SIDES = ('red', 'blue')
 BUFFER_J = 60.
 GRACE_MS = 2000
+# Simulator extensions to the timed respawn in §3.3.2.2.
+GOLD_PER_SECOND = 10
+LIMP_LINEAR = .5
+LIMP_YAW = 1.
 
 
 @dataclass(frozen=True)
@@ -120,6 +125,10 @@ class Seat:
     def chassis_until(self):
         return max(self.power_until, self.penalty_until)
 
+    def activate_supply(self, now):
+        self.supply_until = now + GRACE_MS
+        self.weak, self.immune_until = False, 0
+
     def clear_zones(self):
         self.supply_until = self.high_until = -1
         self.tunnel_card = ''
@@ -152,14 +161,51 @@ class Match:
         self.ref.max[i] = self.ref.hp[i] = s.stats.hp
         s.selected = True
 
+    def running_ul3(self, now):
+        return (not self.duel and not self.league.free and not self.league.finished
+                and now < duration('ul3') * 1000)
+
+    def can_exchange(self, i):
+        s = self.seats[i]
+        return (self.running_ul3(self.now) and self.live(i) and s.supply_until >= self.now
+                and (s.heavy or self.infantry_launcher(i)) and self.league.coins[s.side] >= LOT_GOLD)
+
+    def infantry_launcher(self, i):
+        return self.seats[i].stats.role == 'infantry' and self.ref.cars[i] == 'small'
+
     def exchange(self, i, lots):
         s = self.seats[i]
-        if self.duel or not self.live(i) or s.supply_until < self.now or s.stats == SENTRY:
+        if not self.can_exchange(i):
             raise ValueError('仅限激活己方补给区的步兵或重装兑换')
         count = self.league.exchange(s.team, lots, heavy=s.heavy)
         self.ref.ammo[i] += count
         s.total_allowance += count
         return count
+
+    def can_recover(self, i, now):
+        s = self.seats[i]
+        return (self.ref.hp[i] <= 0 and s.dead_since is not None and s.respawn_ms > 0
+                and not s.offline and not s.ejected and self.running_ul3(now))
+
+    def limp_home(self, i):
+        return self.can_recover(i, self.now) and self.now >= self.seats[i].chassis_until()
+
+    def revive_cost(self, i, now):
+        if not self.can_recover(i, now):
+            return 0
+        s = self.seats[i]
+        remaining = max(0, s.dead_since + s.respawn_ms - now)
+        return GOLD_PER_SECOND * ceil(remaining / 1000)
+
+    def buy_revive(self, i, now):
+        cost = self.revive_cost(i, now)
+        if not cost:
+            raise ValueError('当前无法买活')
+        self.league.spend(self.seats[i].team, cost)
+        self._respawn(i)
+        if self.ref.in_supply_zone[i]:
+            self.seats[i].activate_supply(now)
+        return cost
 
     def live(self, i):
         return self.ref.hp[i] > 0 and not self.seats[i].offline and not self.seats[i].ejected
@@ -283,7 +329,6 @@ class Match:
         s.immune_until = 0
         s.clear_zones()
         self.league.clear_seat(i)
-        r.in_supply_zone[i] = False
         r.heat[i] = 0
         self.buffer[i] = BUFFER_J
         self.pending_deaths.append(i)
@@ -306,6 +351,7 @@ class Match:
     def _respawn(self, i):
         r, s = self.ref, self.seats[i]
         s.dead_since = None
+        s.respawn_ms = 0
         s.weak = True
         s.immune_until = self.now + 30000
         r.hp[i] = _round(r.max[i] * .2)
@@ -400,11 +446,19 @@ class Match:
         previous, self._last_zone = self._last_zone, now
         r = self.ref
         for i, (position, s) in enumerate(zip(positions, self.seats, strict=True)):
-            if not self.live(i):
-                continue
             x, y = map(float, position[:2])
             if s.team:
                 x, y = -x, -y
+            home = supply(x, y)
+            # Physical occupancy survives death, unlike the active supply bonus.
+            entered = home and not r.in_supply_zone[i]
+            r.in_supply_zone[i] = home
+            if not self.live(i):
+                # A new friendly-zone entry completes the timer. No grace,
+                # remote card or other zone can activate a defeated robot.
+                if not (entered and self.limp_home(i)):
+                    continue
+                self._respawn(i)
             if 3.5 <= x <= 6 and -4 <= y <= -2:
                 if s.forbidden_since is None:
                     s.forbidden_since = now
@@ -418,7 +472,6 @@ class Match:
             else:
                 s.forbidden_since = None
 
-            home = supply(x, y)
             high = highland(x, y)
             remote = -2.325 <= x <= -1.5 and 3.06 <= y <= 3.86
             if home or remote:
@@ -432,10 +485,8 @@ class Match:
             if high and not s.weak:
                 s.high_until = now + GRACE_MS
             was_home = s.supply_until >= previous
-            r.in_supply_zone[i] = home
             if home:
-                s.supply_until = now + GRACE_MS
-                s.weak, s.immune_until = False, 0
+                s.activate_supply(now)
             active = now <= s.supply_until
             if not active or r.hp[i] >= r.max[i]:
                 s.heal_credit = 0
@@ -477,5 +528,4 @@ class Match:
                     supply_active=s.supply_until >= self.now,
                     healing=s.supply_until >= self.now and self.live(i) and r.hp[i] < r.max[i],
                     coins=self.league.coins.get(s.side),
-                    can_exchange=(not self.duel and self.live(i) and s.supply_until >= self.now
-                                  and s.stats != SENTRY and self.league.coins[s.side] >= 10))
+                    can_exchange=self.can_exchange(i), limp_home=self.limp_home(i))

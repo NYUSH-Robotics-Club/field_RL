@@ -12,6 +12,7 @@ import numpy as np
 from .cross import FLIGHT, point_velocity
 from .terrain import spawns
 from .rmul import Match
+from .league import AMMO_LOT, LOT_GOLD
 
 SOLIDS = np.array([1, 0, 0, 0, 0, 0], dtype=np.uint8)
 MAX_HITS = 32
@@ -76,8 +77,10 @@ class Referee:
     vehicle, the heat of every launcher and the ledger of the scored hits.
     """
 
-    def __init__(self, spec, *, free=False, respawn_delay_s=5., friendly_fire=False, relief=False):
+    def __init__(self, spec, *, free=False, respawn_delay_s=5., friendly_fire=False, relief=False,
+                 on_buy_revive=None):
         self.free = free
+        self.on_buy_revive = on_buy_revive
         self.respawn_delay_s = respawn_delay_s
         self.friendly_fire = friendly_fire
         self.supply_centers = supply_centers(relief)
@@ -198,6 +201,44 @@ class Referee:
     def track(self, car, projectile_type):
         """Record the projectile type a vehicle carries."""
         self.cars[car] = projectile_type
+
+    def _shop_seat(self, car, now_ms):
+        m = self.match
+        if (self.free or not m or not m.running_ul3(now_ms)
+                or type(car) is not int or car not in self.hp):
+            raise ValueError('仅限进行中的 UL3 正赛驾驶席')
+        return m.seats[car]
+
+    def _check_buyer(self, car, team, now_ms):
+        seat = self._shop_seat(car, now_ms)
+        if now_ms != self.match.now:
+            raise ValueError('比赛时间已变化')
+        if team != seat.side and (type(team) is not int or team != seat.team):
+            raise ValueError('只能为己方车辆购买')
+
+    def buy_revive_cost(self, car, now_ms):
+        self._shop_seat(car, now_ms)
+        return self.match.revive_cost(car, now_ms)
+
+    def buy_revive(self, car, team, now_ms):
+        self._check_buyer(car, team, now_ms)
+        cost = self.match.buy_revive(car, now_ms)
+        if self.on_buy_revive:
+            self.on_buy_revive(car)
+        return cost
+
+    def buy_ammo_cost(self, car, amount, now_ms):
+        self._shop_seat(car, now_ms)
+        if not self.match.infantry_launcher(car):
+            raise ValueError('仅限装有 17 mm 发射机构的步兵')
+        if type(amount) is not int or amount <= 0 or amount % AMMO_LOT:
+            raise ValueError(f'购买数量必须是 {AMMO_LOT} 的正整数倍')
+        return amount // AMMO_LOT * LOT_GOLD
+
+    def buy_ammo(self, car, team, amount, now_ms):
+        self._check_buyer(car, team, now_ms)
+        self.buy_ammo_cost(car, amount, now_ms)
+        return self.match.exchange(car, amount // AMMO_LOT)
 
     # -- firing heat and the launcher locks --------------------------------
     def _projectile(self, car):
@@ -341,8 +382,16 @@ class Referee:
                     locked=lock is not None,
                     lock_reason=lock['reason'] if lock else None)
         if self.match:
-            state.update(self.match.snapshot(car))
+            m = self.match
+            state.update(m.snapshot(car))
             state['heat_cooling_per_s'] = state['cooling_per_s']
+            gold = state['coins']
+            price = m.revive_cost(car, m.now)
+            packs = not m.duel and m.infantry_launcher(car)
+            state.update(team_gold=gold, buy_revive_cost=price,
+                         can_buy_revive=price > 0 and gold >= price,
+                         buy_ammo_cost=LOT_GOLD if packs else 0, buy_ammo_pack=AMMO_LOT if packs else 0,
+                         can_buy_ammo=packs and state['can_exchange'])
         return state
 
     def team_hp(self, teams):
@@ -361,7 +410,7 @@ class Referee:
                     cars=[self.snapshot(i) for i in range(len(teams))])
         if self.match:
             info.update(attack=self.match.attack.copy(), shots=self.match.shots.copy(),
-                        coins=self.match.league.coins.copy())
+                        coins=self.match.league.coins.copy(), team_gold=self.match.league.coins.copy())
         return info
 
     # -- scoring ----------------------------------------------------------

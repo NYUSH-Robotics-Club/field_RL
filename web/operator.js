@@ -395,6 +395,8 @@ export function mountOperator({onExit,arena,send}){
   let old=null,until=0,zones='',seats='',lastHitAt=null,hitFlashUntil=0;
   function show(active){
     if(!active)vision.leave();
+    const container=active?ref.visionBar:document.getElementById('surface');
+    container.append(document.getElementById('matchShop'));
     hud.hidden=!active;
     ref.event.hidden=true;until=0;old=null;lastHitAt=null;hitFlashUntil=0;
     ref.reticle.classList.remove('op-hit');
@@ -513,7 +515,7 @@ export function mountOperator({onExit,arena,send}){
     vision.update(s,car,mine);
     set('ctrl',replay?'回放':spectator?'观战':navLabel?'Odin1 地面导航':controller||'标准驾驶');
     const brake=held?.has('Space'),fast=held?.has('ShiftLeft')||held?.has('ShiftRight');
-    const chassis=replay?'回放':s.paused?'待命':spectator?'观战':brake?'制动':fast?'加速':'常规';
+    const chassis=replay?'回放':s.paused?'待命':spectator?'观战':brake?'制动':car.referee?.limp_home?'低速返航':fast?'加速':'常规';
     const limits=def?' · 上限 '+Number(def.max_linear_mps.toFixed(2))+' m/s　'+Number(def.max_angular_radps.toFixed(2))+' rad/s':'';
     set('chassis',navLabel||chassis+limits);
     set('speed',car.v.toFixed(2));set('turn',Math.abs(car.w)<.005?'0.00':car.w.toFixed(2));

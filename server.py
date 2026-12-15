@@ -28,7 +28,8 @@ ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger("rm-sim")
 ALLOWED = {"lineup", "vision", "armorVision", "armorAssist", "profile", "input", "seat", "field",
            "pause", "reset", "record", "replay", "seek", "timing", "practiceBall", "navigation",
-           "vehicle", "relief", "targetMode", "revive", "heatMode", "exchange", "performance", "ping"}
+           "vehicle", "relief", "targetMode", "revive", "heatMode", "exchange", "performance",
+           "buyAmmo", "buyRevive", "ping"}
 
 
 def allowed_host(value):

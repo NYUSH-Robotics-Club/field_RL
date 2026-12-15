@@ -6,7 +6,7 @@ from . import cross, sentry
 from .cross_referee import Referee
 from .league import League, duration
 from .rune import PowerRune
-from .rmul import BUFFER_J
+from .rmul import BUFFER_J, LIMP_LINEAR, LIMP_YAW
 from .fiducials import MARKER_ASSET
 from .cart import Cart, CartProfile, body, load_profile
 
@@ -130,7 +130,8 @@ class World:
         self.rune = None
         rules = next((spec for _, spec, _ in self.configs.values() if spec), None)
         if rules:
-            self.referee = Referee(rules, free=free, relief=self.relief)
+            self.referee = Referee(rules, free=free, relief=self.relief,
+                                   on_buy_revive=lambda i: self.carts[i].enable())
             self.referee.bind_field(self.model)
             self.specs = [self.configs[p][1] or passive_spec(p) for p in self.seat_profiles]
             self.limits = [float(s['robot']['chassis_power_limit_w']) for s in self.specs]
@@ -317,7 +318,7 @@ class World:
         limit, energy = self.power_limit(i), self.power_buffer_j[i]
         if self.match:
             now = (self.tick + 1) * 2
-            if cut or car.disabled:
+            if cut or (car.disabled and not car.limping):
                 watts = 0.
             if now % 100 == 0:
                 self.match.power(i, watts, now)
@@ -348,17 +349,46 @@ class World:
         """
         return control if getattr(car, 'gimbal', None) is not None else control[:7]
 
+    def _limp_drive(self, car, control):
+        # Keep the driver frame but discard boost and all upper-body commands.
+        f, l, turn = control[:3]
+        norm = math.hypot(f, l)
+        divisor = max(1., norm)  # Cross already runs at .45 m/s and .6 rad/s without boost.
+        if hasattr(car, 'calibration'):
+            divisor = max(divisor, norm * car.calibration.max_linear_mps / (2 * LIMP_LINEAR))
+            limit = 2 * LIMP_YAW / car.calibration.max_angular_radps
+            turn = max(-limit, min(limit, turn))
+        frame = control[12] if len(control) > 12 else 'chassis'
+        args = (f / divisor, l / divisor, turn, False, False,
+                False, False, 0., 0., None, 0., 0., frame)
+        car.drive(self.data, *self._fields(car, args))
+
+    def _cap_limp_speed(self, car):
+        # Bound residual momentum and contact impulses as well as the drive target.
+        v = self.data.qvel[car.qvel_adr:car.qvel_adr+6]
+        speed = math.hypot(v[0], v[1])
+        if speed > LIMP_LINEAR:
+            v[:2] *= LIMP_LINEAR / speed
+        v[5] = max(-LIMP_YAW, min(LIMP_YAW, v[5]))
+
     def step(self, controls):
         if self.ended:
             return
         data = self.data
         armed = self.referee is not None
+        limping = []
         if armed:
             for i, car in enumerate(self.carts):
                 if self.alive(i):
                     car.enable()
                 else:
-                    car.disable(data)
+                    control = controls[i]
+                    active = bool(not self.free and control is not None and not control[4] and any(control[:3])
+                                  and self.match and self.match.limp_home(i))
+                    car.disable(data, limp=active)
+                    if active:
+                        limping.append(car)
+                        self._cap_limp_speed(car)
                 car.prepare(data)
         if self.has_cad:
             mj.mj_step1(self.model, data)
@@ -372,6 +402,8 @@ class World:
                     shots.append(i)
             elif self.has_cad:
                 car.observe_disabled(data)
+                if car.limping:
+                    self._limp_drive(car, controls[i])
             if self.referee:
                 self._power(i, car)
                 car.begin_flight_step(data)
@@ -381,6 +413,8 @@ class World:
                 # Rebuild derived state once for all launches, without integrating.
                 mj.mj_step1(self.model, data)
             mj.mj_step2(self.model, data)
+            for car in limping:
+                self._cap_limp_speed(car)
             if self.referee is not None:
                 # Refresh body/geom world transforms to match post-integration qpos
                 # before segment raycast and armor-face hit detection.

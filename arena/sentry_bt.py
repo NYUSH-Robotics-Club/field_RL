@@ -25,12 +25,14 @@ class SentryBlackboard:
     perception: dict | None = None
     weak: bool = False
     fixed_allowance: bool = False
+    limp_home: bool = False
 
     @classmethod
     def observe(cls, world, seat, now_s, nav_state, pose, perception=None):
         own = world.referee.snapshot(seat)
         center = next((z for z in world.league.zones if z['id'] == 'center'), None)
         return cls(weak=own.get('weak', False), fixed_allowance=own.get('role') == 'sentry',
+                   limp_home=own.get('limp_home', False),
                    hp=own['hp'], max_hp=own['max'], ammo=own['ammo'], heat=own['heat'],
                    in_supply_zone=own['in_supply_zone'], healing=own['healing'],
                    under_fire=own['under_fire'], match_active=not world.ended, now_s=now_s,
@@ -73,7 +75,7 @@ class SentryBehaviorTree:
         self.decision = Decision(None)
         self.root = ReactiveFallback('sentry',
             ReactiveSequence('stop',
-                Condition('inactive', lambda b: not b.match_active or b.hp <= 0),
+                Condition('inactive', lambda b: not b.match_active or (b.hp <= 0 and not b.limp_home)),
                 Action('brake', self._stop)),
             ReactiveSequence('retreat_heal',
                 Condition('needs_supply', self._needs_supply),
@@ -109,7 +111,7 @@ class SentryBehaviorTree:
         return Status.RUNNING
 
     def _retreat(self, board):
-        self.decision = Decision('supply', spin_evade=board.under_fire)
+        self.decision = Decision('supply', spin_evade=board.hp > 0 and board.under_fire)
         return Status.RUNNING
 
     def _center(self, board):

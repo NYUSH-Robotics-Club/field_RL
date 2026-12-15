@@ -7,6 +7,37 @@ overlay.setAttribute('aria-label','队内驾驶状态图层');
 overlay.style.cssText='position:absolute;inset:0;pointer-events:none;width:100%;height:100%;object-fit:contain;';
 overlay.hidden=true;document.querySelector('#track').after(overlay);
 const ctx=overlay.getContext('2d');
+// Both views share one control group. Only the referee quotes prices and
+// decides eligibility. The client also blocks spending during seat changes.
+export function mountMatchShop(purchase){
+  const shop=document.getElementById('matchShop');
+  const gold=shop.querySelector('#teamGold'),notice=shop.querySelector('#defeatNotice');
+  const ammo=shop.querySelector('#buyAmmo'),revive=shop.querySelector('#buyRevive');
+  const ammoText=ammo.querySelector('span'),reviveText=revive.querySelector('span');
+  revive.title='仿真扩展 · 每剩余 1 秒收 10 金，向上取整，复活后恢复 20% 血量';
+  for(const button of [ammo,revive])button.onclick=()=>purchase(button.id);
+  function set(node,text){if(node.textContent!==text)node.textContent=text}
+  return function update(r,live){
+    shop.hidden=r?.team_gold==null;
+    if(shop.hidden)return;
+    set(gold,String(r.team_gold));
+    ammo.disabled=!live||!r.can_buy_ammo;
+    revive.disabled=!live||!r.can_buy_revive;
+    set(ammoText,r.buy_ammo_pack?
+      '买弹 +'+r.buy_ammo_pack+' ('+r.buy_ammo_cost+'金)':'买弹');
+    set(reviveText,r.buy_revive_cost?'金币买活 ('+r.buy_revive_cost+'金)':'金币买活');
+    const hint=r.role==='sentry'?'哨兵额度固定，局内不能增购':r.role==='heavy'?'重装请使用场地菜单兑换':
+      r.buy_ammo_pack?'激活己方补给区后购买 17 mm 额度':'本席未配备发射机构';
+    if(ammo.title!==hint)ammo.title=hint;
+    notice.hidden=!r.dead||!live;
+    if(!notice.hidden){
+      const reason=r.ejected?'红牌罚下':r.offline?'异常离线':r.in_supply_zone?'在己方补给区等待读条复活':
+        r.limp_home?'可低速开回己方基地补给区回血复活':'底盘断电';
+      const action=r.can_buy_revive?'，或按 H 金币买活':r.buy_revive_cost?' · 金币不足':'';
+      set(notice,'已阵亡 · '+reason+action);
+    }
+  };
+}
 const white='#fafafa',green='#56fd8c';
 let enabled=true,now=-Infinity,force=false;
 document.addEventListener('keydown',e=>{

@@ -185,5 +185,23 @@ dialog dt{color:var(--accent)}
 }
 #navEstimate{white-space:pre-line;font-variant-numeric:tabular-nums}
 #roundStatus{font-size:12px;line-height:1.5;color:#a4e6f4;margin-top:6px}
+#matchShop{position:absolute;left:50%;transform:translateX(-50%);top:76px;width:max-content;max-width:96vw;text-align:center;font-size:13px;line-height:1.5;white-space:normal;color:var(--ink)}
+#matchShop .purchases{display:flex;align-items:center;gap:5px;margin:auto;width:fit-content;padding:4px 5px 4px 12px;background:var(--panel);border:1px solid var(--line);border-radius:7px;pointer-events:auto}
+#matchShop .purchases>span{white-space:nowrap;color:#ffd77c;margin-right:5px}
+#teamGold{font-size:1.15em}
+#matchShop button{min-height:30px;gap:5px;padding:0 9px;background:#162e3c;border:1px solid #79e8fb55;font-weight:600}
+#matchShop kbd{margin:0;color:inherit;min-width:1.5em;padding:0 3px;line-height:1.45}
+#matchShop button:disabled{opacity:.62;background:#182432;border-color:transparent}
+#matchShop #buyRevive:enabled{background:#ffcf68;color:#201705;border-color:#ffe9ac}
+#matchShop button:enabled:hover{filter:brightness(1.2)}
+#defeatNotice{margin-top:6px;background:#271c13ed;color:#ffe7b2;padding:6px 12px;border-radius:5px;border:1px solid #ffcf6840}
+#operatorHud #matchShop{top:calc(100% + 7px);font-size:clamp(12px,1vw,16px)}
+#surface:has(#matchShop:not([hidden])) #notice{top:168px}
+@media(max-width:700px){
+  #matchShop{top:101px}
+  #matchShop,#operatorHud #matchShop{font-size:11px}
+  #matchShop button{padding:0 5px;gap:3px}
+  #matchShop .purchases{padding-left:6px;gap:3px}
+}
 #performance [aria-pressed=true]{color:#9ff4db;background:#193e49}
 #track.videoBlocked::after{content:'裁判系统 · 图传暂停';position:absolute;inset:0;display:grid;place-items:center;color:#ffcf9e;background:#071320;pointer-events:none}

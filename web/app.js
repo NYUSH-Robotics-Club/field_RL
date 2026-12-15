@@ -1,7 +1,7 @@
 import {sideOf,displayTime,numberText,phase,result,metric,roundStatus} from './match.js';
 import {Arena,fields,teams} from './arena.js';
 import {updateCross,matchStatus} from './cross.js';
-import {updateTeamUI} from './team-ui.js';
+import {mountMatchShop,updateTeamUI} from './team-ui.js';
 import {mountLab,startControlLoop} from './lab.js';
 import {profileNames,vehicleName,seatProfile,seatChassis} from './vehicles.js';
 import {mountNavigation} from './navigation.js';
@@ -278,6 +278,10 @@ $('fullscreen').onclick=async()=>{
   catch{toast('浏览器暂不支持全屏')}
 };
 $('exchange').onclick=()=>send('exchange',{seat:mine,lots:1});
+const updateShop=mountMatchShop(type=>{
+  if(!active()||blocked()||$('matchShop').hidden||$(type).disabled)return;
+  send(type,{seat:mine});
+});
 for(const button of all('[data-choice]'))button.onclick=()=>{
   const [chassis,launcher]=button.dataset.choice.split(' ');
   send('performance',{seat:mine,chassis,launcher});
@@ -298,6 +302,9 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();if(!e.repeat)press(e.code,true);return;
   }
   if(e.repeat)return;
+  if((e.code==='KeyT'||e.code==='KeyH')&&!blocked()&&active()&&!$('matchShop').hidden){
+    e.preventDefault();$(e.code==='KeyT'?'buyAmmo':'buyRevive').click();return;
+  }
   if(operating&&!blocked()&&opHud.key(e.code)){e.preventDefault();return}
   if(e.code==='KeyJ'&&!blocked()&&active()&&state.cars[mine]?.referee?.can_exchange){
     e.preventDefault();$('exchange').click();return;
@@ -395,6 +402,7 @@ function hud(s){
   const navLabel=navigation.update(s,mine,admin);
   $('navHint').hidden=seatProfile(s,0)!=='sentry'||$('navigation').hidden;
   const own=s.cars[mine]?.referee;
+  updateShop(!replay&&!s.free&&s.field==='ul3'?own:null,active());
   $('track').classList.toggle('videoBlocked',!!(arena.view===1&&car.referee?.video_blocked));
   $('roundOptions').hidden=replay||own?.coins==null||own.role==='sentry';
   if(!$('roundOptions').hidden){
@@ -427,7 +435,7 @@ function hud(s){
   $('carTag').style.setProperty('--team',teams[car.team]);
   set('speed',car.v.toFixed(2));set('yaw',car.w.toFixed(2));
   const power=Math.round(car.power*100);set('pct',power+'%');$('power').style.width=power+'%';
-  set('carMode',navLabel||(replay?'录像':mine<0?'观战':s.paused?'待命':held.has('Space')?'制动':held.has('ShiftLeft')||held.has('ShiftRight')?'加速':'驾驶中'));
+  set('carMode',navLabel||(replay?'录像':mine<0?'观战':s.paused?'待命':held.has('Space')?'制动':own?.limp_home?'低速返航':held.has('ShiftLeft')||held.has('ShiftRight')?'加速':'驾驶中'));
   $('stop').hidden=!s.paused&&!s.error;set('stop',s.error||(replay&&s.replayTime>=s.replayDuration?'回放结束':end&&!replay?result(s)+' · 等待房主重置':'已暂停'));
   $('pauseBtn').disabled=!admin||!!s.error||end&&!replay;
   $('record').disabled=!admin||replay||end;$('replay').disabled=!admin||(!s.hasReplay&&!replay)||rec;
@@ -550,6 +558,7 @@ async function accept(s){
   arena.update(s);runeView.update(s,focus);lab?.vehicleTick();hud(s);
 }
 function lock(){
+  updateShop(null,false);
   runeView.update(null);
   for(const b of ['field','seatBtn','resume','pauseBtn','resetBtn','record','replay'])$(b).disabled=true;
 }
