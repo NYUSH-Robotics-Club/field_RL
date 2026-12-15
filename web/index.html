@@ -7,6 +7,7 @@
 <title>RM SIM · 驾驶训练</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%230d1420'/%3E%3Cpath d='M3 30L16 10h8L11 30zm13 0L29 10h8L24 30z' fill='%2356e4f1'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/rune.css">
 <link rel="stylesheet" href="/lab.css">
 <link rel="stylesheet" href="/operator.css">
 <link rel="stylesheet" href="/cockpit.css">
@@ -47,7 +48,13 @@
     <div class="output"><svg><use href="#bolt"/></svg><span>驱动输出</span><div class="meter"><div id="power"></div></div><span id="pct">0%</span></div>
   </div>
   <div id="radar" class="slab"><div class="map-caption"><strong id="scoreMetric">场地概览</strong><span id="count"></span></div><canvas id="mini" width="480" height="300"></canvas></div>
-  <div id="views" role="group" aria-label="相机视角"><button id="operatorBtn" title="选手端视角 (O)">操作手 <kbd>O</kbd></button><button data-camera="1">车载</button><button class="selected" data-camera="0">跟随</button><button data-camera="2">全场</button></div>
+  <div id="views" role="group" aria-label="相机视角"><button id="operatorBtn" title="选手端视角 (O)">操作手 <kbd>O</kbd></button><button data-camera="1">车载</button><button class="selected" data-camera="0">跟随</button><button data-camera="2">全场</button>
+    <button id="runeBtn" aria-pressed="false" aria-controls="runePanel" aria-keyshortcuts="B" title="车载视角与能量机关特写 (B)" hidden>风车 <kbd>B</kbd></button>
+  </div>
+  <aside id="runePanel" aria-label="能量机关观察窗" hidden>
+    <div id="runeFeed"></div>
+    <div class="runeCaption"><strong>能量机关</strong><span id="runeLights"></span><span id="runeClock"></span></div>
+  </aside>
   <div id="stateLine"><span id="host"></span><span id="rate"></span><span id="fps"></span></div>
   <div id="notice" role="status"></div>
   <div id="stop" hidden>已暂停</div>

@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {GLTFLoader} from '/vendor/GLTFLoader.js';
+import {mountRune} from './rune.js';
 
 export const fields={ul3:[12,8,'RMUL 2027 · 3V3'],ul1:[5,5,'RMUL 2027 · 1V1'],uc:[28,16,'RMUC 2027']};
 export const teams=['#fa4255','#258cff'];
@@ -788,6 +789,7 @@ export class Arena{
   resetEye(){this.orbit=this.pitch=0;this.dist=1.93}
   setView(view){this.view=view;this.resetEye()}
   async load(field,profile='sample'){
+    this.updateRune=null;
     this.field=field;this.profile=profile;this.ready=false;this.cars=[];this.ball=null;
     this.shots=[];this.shotGeometry=null;this.shotPaint=null;
     this.lastFrame=null;this.frameSpan=0;this.hitUntil=[];this.snap=true;
@@ -825,6 +827,7 @@ export class Arena{
       this.cross=asset;
     }
     const [w,h]=fields[field];this.hall=stage(w,h);this.world.add(this.hall);this.world.add(model.scene);
+    if(field==='uc'&&['sample','heavy'].includes(profile))this.updateRune=mountRune(model.scene);
     this.ready=true;this.resetEye();return true;
   }
   updateZones(zones){
@@ -850,6 +853,7 @@ export class Arena{
   update(state){
     if(!this.ready||this.field!==state.field)return;
     if(this.cross&&state.chassis?.hubs?.length!==4)return;
+    this.updateRune?.(state);
     this.updateZones(state.zones);
     if(state.ball&&!this.ball){
       const material=new T.MeshStandardMaterial({roughness:.68,emissive:0x9cfa0c,emissiveIntensity:.32,
