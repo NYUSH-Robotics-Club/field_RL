@@ -10,6 +10,7 @@ import json
 from math import pi, tan, radians, cos, copysign
 from pathlib import Path
 import struct
+from weakref import WeakKeyDictionary
 from xml.etree import ElementTree as ET
 
 import mujoco as mj
@@ -19,6 +20,14 @@ FIELDS = Path(__file__).resolve().parents[1] / "fields"
 _UC_ANGLE = radians(1.5)
 _UC_BANK = tan(_UC_ANGLE)
 _UC_START = -.001 - 1.85 * _UC_BANK
+
+# Keep the original mesh definitions for small, independent ray batches.
+# Entries expire with their world. Never reconstruct a mesh from rounded poses.
+_RAY_ASSETS = WeakKeyDictionary()
+
+
+def ray_assets(model):
+    return _RAY_ASSETS.get(model)
 
 
 # UL3 ground navigation must exclude the full low passage, even though its
@@ -176,12 +185,17 @@ def _league(field, bodies, relief=False, mechanisms=''):
     xml = f"""<mujoco model="{field}_2027">
       <compiler angle="radian" autolimits="true"/>
       <option timestep=".002" integrator="implicitfast"/>
-      <visual><global offwidth="1920" offheight="1080"/></visual>
+      <visual><global offwidth="1920" offheight="1080"/>
+        <quality shadowsize="0" offsamples="4"/></visual>
       <asset>{''.join(meshes)}</asset>
-      <worldbody><light pos="0 0 9" dir="0 0 -1" directional="true"/>
+      <worldbody><light pos="0 0 9" dir="0 0 -1" directional="true" castshadow="false"/>
        {''.join(geoms)}{bodies}
       </worldbody>{mechanisms}</mujoco>"""
-    return mj.MjModel.from_xml_string(xml)
+    model = mj.MjModel.from_xml_string(xml)
+    if field == 'ul3' and not relief:
+        extra = ET.fromstring(f'<root>{mechanisms}</root>').findall('asset/mesh')
+        _RAY_ASSETS[model] = ''.join(meshes) + ''.join(ET.tostring(m, encoding='unicode') for m in extra)
+    return model
 
 
 def _align_uc_decks(assets):
@@ -251,6 +265,9 @@ def _championship_assets():
     assets["visual_assets.xml"] = ET.tostring(visual)
     assets.pop("assets/rm27_dock_visual.obj", None)
     root.find("visual/global").attrib.update(offwidth="1920", offheight="1080")
+    ET.SubElement(root.find("visual"), "quality", shadowsize="0", offsamples="4")
+    for light in root.iter("light"):
+        light.set("castshadow", "false")
     return ET.tostring(root, encoding="unicode"), assets
 
 

@@ -5,8 +5,10 @@ from hashlib import sha256
 import json
 import logging
 import math
+import os
 import queue
 from pathlib import Path
+import sys
 import threading
 import time
 from .world import World, PERIOD, FIELDS, STOP, PROFILES, lineup
@@ -55,6 +57,8 @@ class Room:
         self.navigation = NavigationSlot(engagement_policy)
         # Offline stepping retains full sensor histories for deterministic analysis.
         self.realtime = False
+        self._profile_ticks = os.getenv('RM_SIM_PERF') == '1'
+        self._peak_tick = self._peak_vision = self._next_report = 0.
         self.input_seq = {}
         self.controls = {}
         self.step_deltas = {}
@@ -109,9 +113,11 @@ class Room:
             camera = self.armor_visions.pop(seat)
             if camera is not None and camera is not getattr(policy, '_vision', None):
                 camera.close()
-        # Keep the autonomous camera alive when its last viewer leaves.
+        # A first seat assignment must not discard the unused warm context.
+        warm = (self.realtime and self.default_policy and policy is not None
+                and policy._vision is not None and not policy._vision.frame_count)
         if (isinstance(policy, VisionEngagementPolicy) and NAV_SEAT not in self.armor_visions
-                and (close_policy or getattr(self.navigation.driver, 'policy', None) is not policy)):
+                and (close_policy or not warm and getattr(self.navigation.driver, 'policy', None) is not policy)):
             policy.close()
 
     def _leave_armor(self, uid, seat):
@@ -162,9 +168,15 @@ class Room:
         return self.armor_visions[seat]
 
     def _update_armor(self, seats, now_s, *, frozen_wall_s=None):
+        owner = getattr(self.navigation.driver, 'policy', None)
         for seat in seats:
             try:
                 camera = self._armor_camera(seat)
+                # A viewer must not restart capture during a navigation pause.
+                # Explicit assist and paused-room latency delivery still run.
+                if (seat == NAV_SEAT and frozen_wall_s is None and seat not in self.armor_assist_seats
+                        and isinstance(owner, VisionEngagementPolicy) and camera is owner._vision):
+                    continue
                 # The driver may have run the same camera on this physics tick.
                 if camera is not None and (frozen_wall_s is not None or camera.last_update_s != now_s):
                     camera.update(self.world.data, now_s, frozen_wall_s=frozen_wall_s)
@@ -183,6 +195,32 @@ class Room:
         if self.default_policy:
             self.navigation.engagement_policy = VisionEngagementPolicy()
         self.navigation.bind(self.world)
+        if (self.realtime and self.default_policy and self.world.profile == 'sentry'
+                and has_navigation(self.world)
+                and (sys.platform == 'darwin' or os.environ.get('MUJOCO_GL') == 'egl')):
+            # Context creation belongs to field loading, outside the tick clock.
+            self._prepare_camera()
+
+    def _prepare_camera(self):
+        policy = self.navigation.engagement_policy
+        if policy._vision is not None:
+            policy._vision.defer_render = True
+            return
+        start = time.monotonic()
+        camera = policy._ensure_vision(self.world, NAV_SEAT)
+        if camera is None:
+            LOG.warning('Sentry RGB camera initialization failed')
+            return
+        camera.defer_render = True
+        elapsed = (time.monotonic() - start)*1000
+        try:
+            from OpenGL import GL
+            vendor = GL.glGetString(GL.GL_VENDOR).decode(errors='replace')
+            renderer = GL.glGetString(GL.GL_RENDERER).decode(errors='replace')
+            LOG.info('Sentry RGB %dx%d %g fps GL_VENDOR=%s GL_RENDERER=%s init=%.1f ms',
+                     camera.width, camera.height, camera.fps, vendor, renderer, elapsed)
+        except Exception as exc:
+            LOG.warning('Could not read OpenGL driver strings (%s)', type(exc).__name__)
 
     def load(self):
         self.navigation.cancel()
@@ -341,7 +379,11 @@ class Room:
                 self.pending = self.initial_field
             return
         if op == 'navigation':
-            return self.navigation.command(self, uid, msg, when)
+            self.navigation.command(self, uid, msg, when)
+            if (self.realtime and self.default_policy
+                    and getattr(self.navigation.driver, 'policy', None) is self.navigation.engagement_policy):
+                self._prepare_camera()
+            return
         if op in ('armorVision', 'armorAssist'):
             return self._armor_command(uid, msg)
         if op == 'vision':
@@ -592,16 +634,26 @@ class Room:
         seats = self.armor_subscribers.keys() | self.armor_assist_seats
         for _ in range(steps):
             if not self.world.ended:
+                if self._profile_ticks:
+                    started = time.monotonic()
                 controls = moves.copy()
+                now_s = self.world.tick * PERIOD
+                if self.realtime and self.default_policy:
+                    camera = self.navigation.engagement_policy._vision
+                    if camera is not None and camera.render_due(now_s):
+                        camera.finish_capture()
+                        if self._profile_ticks:
+                            self._peak_vision = max(self._peak_vision, time.monotonic() - started)
                 controls[NAV_SEAT] = self.navigation.step(self.world, moves[NAV_SEAT], realtime=self.realtime)
                 if seats:
-                    now_s = self.world.tick * PERIOD
                     self._update_armor(seats, now_s)
                     for seat in self.armor_assist_seats:
                         vision = self.armor_visions[seat]
                         if self.assist_hook is not None and vision is not None:
                             controls[seat] = self.assist_hook(self.world, seat, vision, controls[seat], now_s)
                 self.world.step(controls)
+                if self._profile_ticks:
+                    self._peak_tick = max(self._peak_tick, time.monotonic() - started)
                 if self.recording and self.world.tick % 16 == 0:
                     self.frames.append(self.world.frame())
                     # Bound memory even when a free session runs all day.
@@ -728,7 +780,19 @@ class Room:
                     ticks = self.hz = 0
                     broadcast = now - 2 * FRAME_PERIOD
                 before = self.world.tick if self.world else 0
-                steps = min(12, int((now-last)/PERIOD))
+                interval = FRAME_PERIOD if self.members else 1/30
+                # A newly enabled tree has no decision yet. Its first published
+                # branch and activity must both come from the first control tick.
+                driver = self.navigation.driver
+                starting = not self.paused and getattr(driver, 'bt', None) is not None and driver.board is None
+                if not starting and now-broadcast >= interval:
+                    try:
+                        self.publish()
+                    except Exception:
+                        self.fail("仿真状态异常，请重置本局")
+                    # Send due states before a potentially expensive sensor tick.
+                    broadcast = max(now-interval/2, broadcast+interval)
+                steps = min(3 if self.members else 12, int((now-last)/PERIOD))
                 if steps:
                     last = max(last+steps*PERIOD, now-.035)
                     try:
@@ -742,17 +806,19 @@ class Room:
                 if now-freq >= 1:
                     self.hz = round(ticks/(now-freq))
                     freq, ticks = now, 0
-                interval = FRAME_PERIOD if self.members else 1/30
-                if now-broadcast >= interval:
-                    try:
-                        self.publish()
-                    except Exception:
-                        self.fail("仿真状态异常，请重置本局")
-                    # Stay on the wall clock without spamming late frames.
-                    broadcast = max(now-interval/2, broadcast+interval)
+                    if self._profile_ticks and self.members and now >= self._next_report:
+                        scanner = self.navigation.sensors.scanner if self.navigation.sensors else None
+                        LOG.info('Room %d Hz peak ms tick=%.2f vision=%.2f scan=%.2f',
+                                 self.hz, 1000*self._peak_tick, 1000*self._peak_vision,
+                                 1000*scanner.peak_scan if scanner else 0.)
+                        if scanner:
+                            scanner.peak_scan = 0.
+                        self._peak_tick = self._peak_vision = 0.
+                        self._next_report = now + 5.
                 # Count the work just done against this tick. With six cars
                 # a fixed sleep after every solve can accumulate a backlog.
-                delay = last + PERIOD - time.monotonic() if self.members else .015
+                deadline = last + PERIOD if starting else min(last + PERIOD, broadcast + interval)
+                delay = deadline - time.monotonic() if self.members else .015
                 if delay > 0:
                     self.stop.wait(delay)
         finally:

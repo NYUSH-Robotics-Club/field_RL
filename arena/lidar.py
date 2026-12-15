@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 from threading import Lock
+from time import monotonic
 from xml.etree import ElementTree as ET
 
 import mujoco as mj
@@ -25,6 +26,89 @@ _IDS = ('odin1', 'odin1-lite', 'mid360')
 # Share a bounded pool across rooms. The calling thread casts one slice too.
 _LANES = min(6, os.cpu_count() or 1)
 _POOL = ThreadPoolExecutor(max_workers=max(1, _LANES - 1), thread_name_prefix='lidar')
+
+
+def _parallel(lanes, cast):
+    pending = []
+    try:
+        for i in range(1, lanes):
+            pending.append(_POOL.submit(cast, i))
+        cast(0)
+    finally:
+        # Even on failure no worker may outlive the scanner lock.
+        wait(pending)
+    for task in pending:
+        task.result()
+
+
+@lru_cache(maxsize=12)
+def _ray_model(assets, capacity):
+    # Ray-only slots must have no static collision BVH at their placeholder poses.
+    slots = '<geom type="box" size=".01 .01 .01" contype="0" conaffinity="0"/>' * capacity
+    return mj.MjModel.from_xml_string(
+        f'<mujoco><size memory="1M"/><asset>{assets}</asset><worldbody>{slots}</worldbody></mujoco>')
+
+
+class _RayTiles:
+    """Cull by bounding sphere before running the same MuJoCo intersections."""
+
+    def __init__(self, assets, model, directions):
+        self.assets = assets
+        self.scratch = [{} for _ in range(_LANES)]
+        # Split 180 rows by 240 columns into 24 tiles. A wide horizontal
+        # strip puts most work on the one lane containing the horizon.
+        rows, cols = 30, 60
+        grid = np.arange(len(directions)).reshape(180//rows, rows, 240//cols, cols)
+        self.indices = grid.transpose(0, 2, 1, 3).reshape(-1, rows*cols)
+        # Use an actual ray as each cone axis, so the world-space rotation is
+        # already available in the batch. Enclose every ray, including corners.
+        self.centers = self.indices[:, (rows//2)*cols + cols//2]
+        dot = np.einsum('ijk,ik->ij', directions[self.indices], directions[self.centers])
+        self.cos = dot.min(axis=1)[:, None].clip(0., 1.)
+        self.sin = np.sqrt(1. - self.cos**2)
+        alpha = model.geom_rgba[:, 3].copy()
+        material = model.geom_matid >= 0
+        alpha[material] = model.mat_rgba[model.geom_matid[material], 3]
+        self.visible = alpha > 0
+        self.ids = np.empty(self.indices.shape, np.int32)
+        self.dist = np.empty(self.indices.shape)
+
+    def cast(self, model, data, origin, vec, groups, ids, dist, far):
+        mj.mj_fwdPosition(model, data)
+        rays = vec.reshape(-1, 3)
+        offset = data.geom_xpos - origin
+        along = rays[self.centers] @ offset.T
+        side = np.sqrt(np.maximum(0., (offset*offset).sum(axis=1) - along**2))
+        radius = model.geom_rbound + 1e-6
+        # Reject only spheres entirely behind the eye or outside a cone wall.
+        keep = (along >= -radius) & (side*self.cos - along*self.sin <= radius)
+        keep &= self.visible & (model.geom_group == 0)
+        batches = np.take(rays, self.indices, axis=0)
+
+        def cast_lane(lane):
+            cache = self.scratch[lane]
+            for tile in range(lane, len(batches), _LANES):
+                selected = np.flatnonzero(keep[tile])
+                n = len(selected)
+                capacity = max(16, 1 << (n-1).bit_length())
+                if capacity not in cache:
+                    m = copy(_ray_model(self.assets, capacity))
+                    cache[capacity] = m, mj.MjData(m)
+                m, d = cache[capacity]
+                # These models are ray-only. Copy exact shape definitions and
+                # world transforms in original tie-break order. Mask spare slots.
+                m.geom_group[:n], m.geom_group[n:] = 0, 1
+                for field in ('geom_type', 'geom_size', 'geom_dataid', 'geom_rbound', 'geom_aabb'):
+                    getattr(m, field)[:n] = getattr(model, field)[selected]
+                d.geom_xpos[:n] = data.geom_xpos[selected]
+                d.geom_xmat[:n] = data.geom_xmat[selected]
+                mj.mj_multiRay(m, d, origin, batches[tile].ravel(), groups, True, -1,
+                               self.ids[tile], self.dist[tile], None, len(batches[tile]), far)
+
+        _parallel(_LANES, cast_lane)
+        # Only hit/miss is consumed outside the scanner.
+        ids[self.indices] = self.ids
+        dist[self.indices] = self.dist
 
 
 def _vector(value, length):
@@ -119,6 +203,7 @@ class Scanner:
         self.world = None if isinstance(world, str) else world
         self.field = world if self.world is None else world.field
         self.live = live
+        self.peak_scan = 0.
         if self.world is not None:
             vehicle = world.profile
         if live and (accelerated or self.world is None or self.field != 'ul3'
@@ -159,6 +244,15 @@ class Scanner:
             self._groups = np.zeros(mj.mjNGROUP, dtype=np.uint8)
             self._groups[0] = 1
             self._scratch = []
+            self._tiles = None
+            assets = terrain.ray_assets(world.model)
+            if (assets and native and profile_id == 'odin1' and ray_table is None
+                    and hfov is None and vfov is None and bottom_deg is None
+                    and (self.width, self.height) == (240, 180)):
+                template = _ray_model(assets, 16)
+                if (np.array_equal(template.mesh_vert, self.model.mesh_vert)
+                        and np.array_equal(template.mesh_face, self.model.mesh_face)):
+                    self._tiles = _RayTiles(assets, self.model, self.directions)
         elif not accelerated:
             self.model = _static_model(self.field)
             self.data = mj.MjData(self.model)
@@ -166,6 +260,9 @@ class Scanner:
         self._lock = Lock()
 
     def _cast_live(self, origin, vec, ids, dist, far):
+        if self._tiles is not None:
+            self._tiles.cast(self.model, self.data, origin, vec, self._groups, ids, dist, far)
+            return
         # mj_multiRay uses the mjData stack. Each lane needs private scratch,
         # while the scanner lock keeps the masked model and pose immutable.
         n = len(ids)
@@ -182,16 +279,7 @@ class Scanner:
             mj.mj_multiRay(self.model, data, origin, vec[3*a:3*b], self._groups, True, -1,
                            ids[a:b], dist[a:b], None, b-a, far)
 
-        pending = []
-        try:
-            for i in range(1, lanes):
-                pending.append(_POOL.submit(cast, i))
-            cast(0)
-        finally:
-            # Even on failure no worker may outlive the scanner lock.
-            wait(pending)
-        for task in pending:
-            task.result()
+        _parallel(lanes, cast)
 
     def _check(self, seat):
         if type(seat) is not int or not 0 <= seat < self.seats:
@@ -215,8 +303,11 @@ class Scanner:
             raise ValueError('Local scan requires a live scanner')
         a = self.world.carts[seat].qpos_adr
         pose = self.world.data.qpos[a:a+7].copy()
-        return self._scan(seat, self.world.tick*PERIOD, pose[:3], pose[3:],
-                          False, False, local=True)
+        start = monotonic()
+        points = self._scan(seat, self.world.tick*PERIOD, pose[:3], pose[3:],
+                            False, False, local=True)
+        self.peak_scan = max(self.peak_scan, monotonic() - start)
+        return points
 
     def scan_pose(self, seat, t, p, q, *, organized=False, binary=False):
         """Return JSON-ready first returns from static geometry, given one vehicle pose."""

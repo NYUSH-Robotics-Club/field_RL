@@ -18,14 +18,26 @@ _MOVES = ((1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
 def _inflate(cost, occupied, hard):
     """Maximum of radial footprint kernels, with a soft clearance fringe."""
     n = math.ceil((hard+.4)/STEP)
-    i, j = np.ogrid[-n:n+1, -n:n+1]
-    distance = np.hypot(i, j)*STEP - hard
+    # The kernel decreases with distance. Take the minimum squared distance
+    # in the same square window, first along rows, then along columns. Padding
+    # keeps edge cells from wrapping around without clipping every footprint.
+    offsets = np.arange(-n, n+1)
+    squared = (offsets**2).astype(np.int32)
+    empty = 2*n*n + 1
+    rows, cols = cost.shape
+    stride = cols + 2*n
+    i, j = np.nonzero(occupied)
+    starts = i*stride + j + n
+    horizontal = np.full(rows*stride, empty, np.int32)
+    np.minimum.at(horizontal, (starts[:, None] + offsets).ravel(), np.tile(squared, len(i)))
+    active = np.flatnonzero(horizontal < empty)
+    nearest = np.full((rows+2*n)*stride, empty, np.int32)
+    indices = active[:, None] + (offsets+n)*stride
+    np.minimum.at(nearest, indices.ravel(), (horizontal[active, None] + squared).ravel())
+    distance = np.sqrt(np.arange(empty+1))*STEP - hard
     kernel = np.where(distance <= 0., np.inf, 1. + 2.8*np.exp(-9.*distance))
-    for i, j in np.argwhere(occupied):
-        a, b = max(i-n, 0), min(i+n+1, len(cost))
-        c, d = max(j-n, 0), min(j+n+1, len(cost))
-        window = cost[a:b, c:d]
-        np.maximum(window, kernel[a-i+n:b-i+n, c-j+n:d-j+n], out=window)
+    kernel[empty] = 0.
+    np.maximum(cost, kernel[nearest.reshape(-1, stride)[n:-n, n:-n]], out=cost)
 
 
 class GroundMap:
@@ -77,9 +89,9 @@ class GroundMap:
         return True
 
     def _index(self, points):
-        cells = self.cells(points)
-        cells = cells[((cells >= 0) & (cells < self.size)).all(axis=1)]
-        return tuple(cells.T)
+        i, j = self.cells(points).T
+        valid = (i >= 0) & (i < self.size) & (j >= 0) & (j < self.size)
+        return (i, j) if valid.all() else (i[valid], j[valid])
 
     def _vertical(self, local):
         # Collapse densely sampled vertical faces to one vote per column.
@@ -94,7 +106,7 @@ class GroundMap:
     def _rays(self, xyz, mount, pose):
         # Sample rays through the body slab. Do not clear behind a first hit,
         # or use a high beam that might just be passing over a low obstacle.
-        ends = xyz[xyz[:, 2] <= .23][::31]
+        ends = xyz[np.flatnonzero(xyz[:, 2] <= .23)[::31]]
         start = np.array((mount[0], mount[1], mount[2]+self.floor))
         delta = ends - start
         length = np.hypot(delta[:, 0], delta[:, 1])
@@ -103,7 +115,8 @@ class GroundMap:
         # Most samples are outside the slab. Expand XY only for retained
         # points, in the original row-major order and with the same fractions.
         z = start[2] + fraction * delta[:, 2]
-        row, col = np.nonzero((z >= .12) & (z <= .20) & ((1.-fraction)*length > .14))
+        valid = (z >= .12) & (z <= .20) & ((1.-fraction)*length > .14)
+        row, col = np.divmod(np.flatnonzero(valid), max(1, len(ends)))
         slab = start[:2] + fraction[row] * delta[col, :2]
         through = np.zeros_like(self.seen)
         through[self._index(pose.project(slab))] = True
@@ -126,9 +139,12 @@ class GroundMap:
         self.motion.observe(packet.t, hits[nearby], azimuth[hazard][nearby],
                             azimuth.min(), azimuth.max(), pose.yaw, pose.speed)
         cells = self.cells(hits)
-        valid = ((cells >= 0) & (cells < self.size)).all(axis=1)
-        index = tuple(cells[valid].T)
-        heights = local[valid, 2]
+        i, j = cells.T
+        valid = (i >= 0) & (i < self.size) & (j >= 0) & (j < self.size)
+        heights = local[:, 2]
+        if not valid.all():
+            i, j, heights = i[valid], j[valid], heights[valid]
+        index = i, j
         through = self._rays(xyz, packet.mount, pose)
         floor = self._index(pose.project(xyz[np.abs(z) < CURB, :2]))
         clear = through.copy()
@@ -144,7 +160,8 @@ class GroundMap:
         self.odds[clear] = np.maximum(-1., self.odds[clear]-6.)
         self.odds[index] = np.minimum(18., self.odds[index]+1.8)
         low = np.zeros_like(through)
-        low[tuple(cells[valid][heights < .21].T)] = True
+        short = heights < .21
+        low[i[short], j[short]] = True
         occupied = self.odds > .25
         if self.confirm_isolated:
             # A tiny airborne cluster may cross the scan in one frame.
@@ -186,7 +203,9 @@ class GroundMap:
             # contradict them. They never extend occupancy or track lifetime.
             self.landmarks[clear] = False
             self.landmarks[self.odds >= 12.] = True
-        self.faces[~occupied & ~self.landmarks] = np.nan
+        expired = ~occupied & ~self.landmarks
+        self.faces[:, :, 0][expired] = np.nan
+        self.faces[:, :, 1][expired] = np.nan
         features = pose.project(faces)
         ij = self.cells(features)
         valid = ((ij >= 0) & (ij < self.size)).all(axis=1)
@@ -235,32 +254,40 @@ class GroundMap:
         """Eight neighbours with no diagonal squeezing through blocked cells."""
         if not self.free(start) or not self.free(goal):
             return []
-        first, last = self.cell(start), self.cell(goal)
-        parent = {first: None}
-        best = {first: 0.}
+        # A blocked border makes all eight neighbour lookups safe. Row-major
+        # indices retain the lexicographic heap tie-break of the (x, y) cells.
+        stride = self.size + 2
+        cost = np.pad(self.cost, 1, constant_values=np.inf).ravel().tolist()
+        sx, sy = self.cell(start)
+        gx, gy = self.cell(goal)
+        first, last = (sx+1)*stride + sy+1, (gx+1)*stride + gy+1
+        moves = [(dx*stride+dy, dx*stride, dy, math.hypot(dx, dy)) for dx, dy in _MOVES]
+        parent = [None]*len(cost)
+        best = [math.inf]*len(cost)
+        best[first] = 0.
         frontier = [(0., 0., first)]
         while frontier:
             _, g, cell = heapq.heappop(frontier)
             if cell == last:
                 path = []
                 while cell is not None:
-                    path.append(self.point(cell))
+                    x, y = divmod(cell, stride)
+                    path.append(self.point((x-1, y-1)))
                     cell = parent[cell]
                 path.reverse()
                 return [tuple(start), *path[1:-1], tuple(goal)]
             if g > best[cell]:
                 continue
-            x, y = cell
-            for dx, dy in _MOVES:
-                other = x+dx, y+dy
-                if not self.inside(other) or not math.isfinite(self.cost[other]):
+            for offset, row, col, length in moves:
+                other = cell + offset
+                score = g + length*cost[other]
+                if score >= best[other]:
                     continue
-                if dx and dy and not (math.isfinite(self.cost[x+dx, y]) and
-                                      math.isfinite(self.cost[x, y+dy])):
+                if row and col and (cost[cell+row] == math.inf or cost[cell+col] == math.inf):
                     continue
-                score = g + (math.sqrt(2) if dx and dy else 1.) * self.cost[other]
-                if score < best.get(other, math.inf):
-                    best[other] = score
-                    parent[other] = cell
-                    heapq.heappush(frontier, (score + 1.14*math.dist(other, last), score, other))
+                best[other] = score
+                parent[other] = cell
+                x, y = divmod(other, stride)
+                estimate = math.hypot(x-1-gx, y-1-gy)
+                heapq.heappush(frontier, (score + 1.14*estimate, score, other))
         return []
