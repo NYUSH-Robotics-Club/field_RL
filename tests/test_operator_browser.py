@@ -44,7 +44,9 @@ def main():
             loaded()
         def drive():
             d.keyboard.down('w');d.wait_for_timeout(860)
-            val=float(q('#speed').inner_text())
+            # The hidden desktop HUD stops updating in operator view.
+            display = '#operatorHud [data-ref="speed"]' if q('#operatorHud').is_visible() else '#speed'
+            val=float(q(display).inner_text())
             print('W speed',val)
             d.keyboard.up('w')
             return val
