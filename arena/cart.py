@@ -42,6 +42,18 @@ PROFILES = ('sample', 'heavy')
 _NAME = re.compile(r'[A-Za-z0-9\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9\u3400-\u4dbf\u4e00-\u9fff ._·-]{0,23}')
 
 
+PARAMETER_BOUNDS = (
+    ('chassis_mass_kg', 6., 30.),
+    ('spring_n_per_m', 1500., 8000.),
+    ('damping_ns_per_m', 30., 400.),
+    ('max_linear_mps', .05, 5.),
+    ('max_angular_radps', .05, 12.),
+    ('linear_accel_mps2', .1, 20.),
+    ('angular_accel_radps2', .1, 40.),
+    ('wheel_torque_nm', .1, 6.),
+)
+
+
 @dataclass(frozen=True, slots=True)
 class CartProfile:
     """Simulation-only mass, suspension and motion settings, in SI units."""
@@ -58,16 +70,7 @@ class CartProfile:
     def __post_init__(self):
         if type(self.name) is not str or not _NAME.fullmatch(self.name) or self.name.endswith(' '):
             raise ValueError('name 请用 1 至 24 个字符，须以汉字、字母或数字开头')
-        for key, low, high in (
-            ('chassis_mass_kg', 6., 30.),
-            ('spring_n_per_m', 1500., 8000.),
-            ('damping_ns_per_m', 30., 400.),
-            ('max_linear_mps', .05, 5.),
-            ('max_angular_radps', .05, 12.),
-            ('linear_accel_mps2', .1, 20.),
-            ('angular_accel_radps2', .1, 40.),
-            ('wheel_torque_nm', .1, 6.),
-        ):
+        for key, low, high in PARAMETER_BOUNDS:
             value = getattr(self, key)
             # The closed interval also rejects NaN and both infinities.
             if type(value) not in (float, int) or not low <= value <= high:

@@ -535,7 +535,8 @@ class Room:
                 self.vehicle_edits[uid] = when
                 self.clear_inputs(uid)
                 self.world.set_vehicle(i, cfg)
-                self.navigation.cancel(uid)
+                if self.world.seat_profiles[i] != 'sentry':
+                    self.navigation.cancel(uid)
                 self.serial += 1
                 self.vehicle_rev[i] = self.serial
                 self.flash.current[i] = Revision(self.world.seat_profiles[i], cfg.as_dict() if cfg else None)
@@ -549,7 +550,10 @@ class Room:
                 seq = msg.get('inSeq')
                 if seq is not None and (type(seq) is not int or not 0 <= seq < 2**53):
                     raise ValueError('输入序号无效')
-                axes = tuple(scalar(msg.get(k,0)) for k in ('f','l','r'))
+                velocity = (msg.get('velocity') is True or msg.get('velocity_mode') is True) and (
+                    self.world.seat_profiles[self.members[uid]] in ('cross', 'sentry'))
+                bounds = (5., 5., 12.) if velocity else (1., 1., 1.)
+                axes = tuple(scalar(msg.get(k, 0), -cap, cap) for k, cap in zip('flr', bounds))
                 posture = msg.get('posture')
                 if posture not in (None, 'extend', 'retract'):
                     raise ValueError('姿态指令无效')
@@ -562,7 +566,7 @@ class Room:
                 self.controls[uid] = (when, (*axes, msg.get('boost') is True, msg.get('brake') is True,
                                             msg.get('feed') is True, msg.get('fire') is True,
                                             scalar(msg.get('yaw',0)), scalar(msg.get('pitch',0)),
-                                            posture), frame, seq)
+                                            posture), frame, seq, velocity)
                 if self.members[uid] == NAV_SEAT:
                     self.navigation.input(uid, when, self.controls[uid][1])
                 if ys or ps:
@@ -693,12 +697,14 @@ class Room:
             ys, ps = self.step_deltas.pop(uid, (0., 0.))
             vis = seat in self.vision_seats
             if uid in self.controls:
-                when, values, frame, seq = self.controls[uid]
+                when, values, frame, seq, velocity = self.controls[uid]
                 if now-when < .25:
                     if steps > 0 and not self.world.ended and not (seat == NAV_SEAT and self.navigation.driver):
                         self.input_seq[uid] = seq
-                    if (ys or ps or frame != 'chassis' or vis) and steps > 0:
+                    if (velocity or ys or ps or frame != 'chassis' or vis) and steps > 0:
                         moves[seat] = (*values, ys / steps, ps / steps, frame, vis)
+                        if velocity:
+                            moves[seat] += (True,)
                     else:
                         moves[seat] = values
                 elif vis:
@@ -718,13 +724,19 @@ class Room:
                         camera.finish_capture()
                         if self._profile_ticks:
                             self._peak_vision = max(self._peak_vision, time.monotonic() - started)
-                controls[NAV_SEAT] = self.navigation.step(self.world, moves[NAV_SEAT], realtime=self.realtime)
+                nav = self.navigation.step(self.world, moves[NAV_SEAT], realtime=self.realtime)
+                if self.navigation.driver and self.world.profile == 'sentry':
+                    nav = self.world.carts[NAV_SEAT].navigation_control(nav)
+                controls[NAV_SEAT] = nav
                 if seats:
                     self._update_armor(seats, now_s)
                     for seat in self.armor_assist_seats:
                         vision = self.armor_visions[seat]
                         if self.assist_hook is not None and vision is not None:
-                            controls[seat] = self.assist_hook(self.world, seat, vision, controls[seat], now_s)
+                            # Aim assist owns the original 14 fields only.
+                            move = controls[seat]
+                            aimed = self.assist_hook(self.world, seat, vision, move[:14] if move else move, now_s)
+                            controls[seat] = (*aimed, True) if move and len(move) > 14 else aimed
                 self.world.step(controls)
                 if self._profile_ticks:
                     self._peak_tick = max(self._peak_tick, time.monotonic() - started)

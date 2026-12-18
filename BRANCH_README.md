@@ -4,7 +4,9 @@
 
 ## V1.3 一键试车与团队调试
 
-按 [CAD 标注规范](docs/cad-annotation-spec.md)核对相机安装位置，再逐席检查[相机配置](arena/camera_config.py)与[浏览器画面](web/camera.js)。用内置哨兵和过洞步兵复测 RGB 检测、遮挡和重获。控制器热更新只更换仿真运动程序，装甲跟踪器仍只接收本车图像观测。
+内置哨兵（席位 0、3）和过洞步兵（席位 1、4）可直接在 UL3 默认混编比赛房刷写。按 [8765 比赛房指南](deploy/vscode/README.md#直接刷写-8765-比赛房)启动监听。保存后浏览器自动加载新程序，按 K 调整八项参数或回滚最近 12 版，按 M 查看轮端遥测。详见[混编席位测试](tests/test_cross_sentry_live_flash.py)和[浏览器测试](tests/test_flash_ui.mjs)。
+
+按 [CAD 标注规范](docs/cad-annotation-spec.md)核对相机安装位置，再逐席检查[相机配置](arena/camera_config.py)与[浏览器画面](web/camera.js)。用内置哨兵和过洞步兵复测 RGB 检测、遮挡和重获。刷写时会应用包内底盘参数，装甲跟踪器仍只接收本车图像观测。
 
 - [Real→Sim 与 Sim→Real 审计](docs/sim2real-audit.md)列出可复用的代码、参数和需要上车复核的项目。[导入器](tools/import_cad_robot.py)处理带标注的模型，[车辆装配](arena/custom_robot.py)将模型接入仿真。
 - 按 [VS Code 指南](deploy/vscode/README.md)运行 **RM-Sim: One-Click Real→Sim & Live Tune (Watch)**，或用 [CLI](tools/rmsim_cli.py) 的 `quickstart` 命令。保存后自动构建并检查，支持[按席刷写、调参与回滚](arena/flash.py)。仅更新仿真席位。

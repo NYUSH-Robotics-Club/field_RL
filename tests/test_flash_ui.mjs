@@ -24,9 +24,9 @@ test('keyed CAD room links and seat-specific labels',()=>{
     chassisByProfile:{'custom:bench':{name:'试验车'}}},1),'试验车');
 });
 
-async function start(t){
+async function start(t,mixed=false){
   const server=spawn(process.env.OPERATOR_PYTHON,['-c',
-    'from tests.test_cad_import_pipeline import serve_browser_fixture; serve_browser_fixture()'],
+    'from tests.test_cad_import_pipeline import serve_browser_fixture; serve_browser_fixture('+(mixed?"'ul3','mixed'":'')+')'],
     {cwd:new URL('../',import.meta.url),stdio:['pipe','pipe','inherit']});
   const done=once(server,'exit');
   let browser;
@@ -407,4 +407,120 @@ test('quickstart drives Chrome through real comfort.cpp then watches the Sentry 
     watcher.proc.kill('SIGTERM');
     await watcher.done;
   }
+});
+
+test('live UL3 mixed built-ins run both EtherCAT tiers in Chrome without replacing the car',
+  {skip:!process.env.OPERATOR_PYTHON,timeout:120000},async t=>{
+  const {url,folder,browser}=await start(t,true);
+  const page=await browser.newPage({viewport:{width:1440,height:850}});
+  page.setDefaultTimeout(20000);
+  const q=s=>page.locator(s),errors=[],inputs=[],samples=[];
+  let state,connections=0;
+  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('websocket',socket=>{
+    connections++;
+    socket.on('framesent',({payload})=>{
+      const msg=JSON.parse(payload);
+      if(msg.type==='input')inputs.push(msg);
+    });
+    socket.on('framereceived',({payload})=>{
+      const msg=JSON.parse(payload);
+      if(msg.type==='error'||msg.error)errors.push(msg.message||msg.error);
+      if(msg.type==='state'&&msg.ready){state=msg;samples.push(msg)}
+    });
+  });
+  const root=join(folder,'..','..'),cpp=join(root,'ethercat.cpp'),key=join(root,'lan.key');
+  writeFileSync(key,url.searchParams.get('key')+'\n');
+  const source=readFileSync(new URL('../profiles/control/ethercat.cpp',import.meta.url),'utf8');
+  async function flash(seat,tier){
+    writeFileSync(cpp,source.replace('1.f : .5f','1.f : '+tier+'f'));
+    const proc=spawn(process.env.OPERATOR_PYTHON,['tools/rmsim_cli.py','quickstart',cpp,
+      '--url',url.origin,'--key-file',key,'--seat',String(seat),'--vehicle','profiles/ethercat.rmcar.json',
+      '--debugger','match-test'],{cwd:new URL('../',import.meta.url),stdio:['ignore','pipe','inherit'],
+      env:{...process.env,RMSIM_DEBUG_DIR:join(root,'debug')}});
+    let output='';
+    proc.stdout.on('data',chunk=>output+=chunk);
+    assert.equal((await once(proc,'close'))[0],0);
+    const {flash}=JSON.parse(output);
+    assert.equal(flash.check.failed,0);
+    await q('#flashBadge[data-state="ready"]').filter({hasText:'已启用 · r'+flash.revision+' · '+flash.name}).waitFor();
+    assert.equal(state.flash[seat].controller,flash.controller);
+    return flash.controller;
+  }
+  async function until(predicate){
+    const deadline=Date.now()+15000;
+    while(!predicate()){
+      assert.ok(Date.now()<deadline,JSON.stringify({last:inputs.at(-1),errors}));
+      await wait(20);
+    }
+  }
+  await page.goto(url.href);
+  await q('#seatLabel').filter({hasText:/^红方 01$/}).waitFor();
+  const round=state.roundId;
+  for(const [seat,profile] of [[0,'sentry'],[1,'cross']]){
+    if(seat){
+      await q('#seatBtn').click();
+      await q('#cars .row:nth-child(2) button:first-child').click();
+      await q('#seatLabel').filter({hasText:/^红方 02$/}).waitFor();
+    }
+    const speeds=[],hashes=[];
+    for(const tier of [.5,.85]){
+      hashes.push(await flash(seat,tier));
+      assert.equal(state.roundId,round);
+      assert.equal(state.cars[seat].profile,profile);
+      assert.ok(await q('#programBtn').isVisible());
+      inputs.length=0;
+      await page.keyboard.down('w');
+      await until(()=>inputs.some(m=>m.velocity===true&&m.f>tier*1.4));
+      const start=state.t;
+      samples.length=0;
+      await until(()=>state.t>start+.68);
+      const steady=samples.filter(s=>s.t>start+.35).map(s=>s.cars[seat].v);
+      assert.ok(steady.length>=3);
+      speeds.push(steady.reduce((a,b)=>a+b,0)/steady.length);
+      await page.keyboard.up('w');
+      await page.keyboard.down('Space');
+      await until(()=>state.cars[seat].v<.05);
+      await page.keyboard.up('Space');
+    }
+    assert.notEqual(hashes[0],hashes[1]);
+    t.diagnostic(profile+' normal m/s '+speeds.map(v=>v.toFixed(4)).join(' -> '));
+    assert.ok(speeds[0]>.65&&speeds[0]<.9&&speeds[1]>speeds[0]+.35);
+    await page.keyboard.press('m');
+    await q('#'+profile+'Panel').waitFor();
+    await page.keyboard.press('m');
+    await page.keyboard.press('k');
+    await q('#robotDialog').waitFor();
+    await q('#robotDialog details summary').click();
+    await until(()=>state.flash[seat]?.revision>0);
+    await page.waitForFunction(()=>document.querySelector('#robotTune').disabled===false);
+    const tuning=await q('#robotTuning input').evaluateAll(fields=>Object.fromEntries(
+      fields.map(el=>[el.name,el.valueAsNumber])));
+    assert.equal(Object.keys(tuning).length,8);
+    assert.equal(tuning.wheel_torque_nm,2.2);
+    assert.equal(tuning.chassis_mass_kg,12);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('o');
+    await q('#operatorHud').waitFor();
+    await page.keyboard.press('f');
+    await until(()=>inputs.some(m=>m.velocity&&m.frame==='turret'&&m.fire&&m.feed));
+    await page.keyboard.press('Escape');
+    await q('#operatorHud').waitFor({state:'hidden'});
+    if(seat===1){
+      await page.keyboard.press('z');await page.keyboard.press('x');
+      for(const posture of ['retract','extend'])await until(()=>inputs.some(m=>m.velocity&&m.posture===posture));
+    }else{
+      await q('#seatBtn').click();await q('#navMode').selectOption('center');await q('#navEnable').click();
+      await until(()=>state.navigation?.enabled&&state.navigation.returns>0);
+      await page.keyboard.press('Space');await until(()=>!state.navigation.enabled);
+    }
+    for(const [mode,status] of [['manual','local'],['room','ready']]){
+      await q('#programBtn').click();
+      await q('#driveModule').selectOption(mode);await q('#driveApply').click();
+      await q('#flashBadge[data-state="'+status+'"]').waitFor();
+    }
+  }
+  assert.equal(connections,1);
+  assert.deepEqual(errors,[]);
 });

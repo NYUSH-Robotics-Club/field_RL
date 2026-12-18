@@ -68,8 +68,13 @@ if(typeof self!=='undefined')self.onmessage=({data})=>{
     let f=motor.forward(),l=motor.left(),r=motor.ccw();
     if(![f,l,r].every(Number.isFinite)||Math.hypot(f,l)>5.0001||Math.abs(r)>12.0001)throw Error();
     const mag=Math.max(linear,Math.hypot(f,l));
-    f/=mag;l/=mag;r=Math.min(1,Math.max(-1,r/angular));
-    postMessage({signature:data.signature,output:{f,l,r,boost:true,brake:false}});
+    const turn=Math.min(angular,Math.max(-angular,r));
+    // The articulated chassis consume physical targets. Sample and imported
+    // robots retain the normalized full-tier protocol.
+    const output=data.velocity?
+      {f:f*linear/mag,l:l*linear/mag,r:turn,velocity:true,boost:false,brake:false}:
+      {f:f/mag,l:l/mag,r:turn/angular,boost:true,brake:false};
+    postMessage({signature:data.signature,output});
   }catch{
     postMessage({error:true});close();
   }

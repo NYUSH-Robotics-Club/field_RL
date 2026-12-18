@@ -5,7 +5,7 @@ free body integrates independently until the referee terminates its flight.
 """
 from itertools import combinations
 import json
-from math import atan2,cos,sin,sqrt,pi
+from math import atan2,cos,hypot,sin,sqrt,pi
 from pathlib import Path
 
 import mujoco as mj
@@ -14,7 +14,7 @@ import numpy as np
 from . import cross_gimbal
 from .fiducials import MARKER_ASSET, cross_markers, led_geom_ids, set_fiducial_lit
 from .cart import CAMERA_POS, CAMERA_PITCH, CAMERA_FOV, PROFILES
-from .cross_motion import WHEELS, MAX_EFFORT, SOURCE_REVISION
+from .cross_motion import DEFAULT_LIMITS, WHEELS, MAX_EFFORT, SOURCE_REVISION
 from .cross_vision import RuneVisionTracker
 
 LOCAL = Path(__file__).resolve().parents[1] / 'local-models'
@@ -642,6 +642,14 @@ class CrossCart:
             self.reset()
 
     @property
+    def drive_limits(self):
+        return self.controller.limits
+
+    @drive_limits.setter
+    def drive_limits(self, limits):
+        self.controller.limits = limits
+
+    @property
     def stage(self):
         if FLIGHT in self.ball_stage:
             return FLIGHT
@@ -721,7 +729,7 @@ class CrossCart:
 
     def drive(self, data, forward, left, turn, boost, brake, feed=False, fire=False,
               yaw=0., pitch=0., posture=None, yaw_step=0., pitch_step=0., frame='chassis',
-              vision=False):
+              vision=False, velocity_cmd=False):
         if data.time<=self.time:
             self.controller.reset()
             self.angles.fill(0.)
@@ -738,9 +746,15 @@ class CrossCart:
             theta = float(data.qpos[yaw_q])
             c, s = cos(theta), sin(theta)
             forward, left = forward*c - left*s, forward*s + left*c
+            if not velocity_cmd and self.drive_limits != DEFAULT_LIMITS:
+                norm = max(1., hypot(forward, left))
+                forward, left = forward / norm, left / norm
         rates = data.actuator_velocity[self.motors]
         self.angles += self.dt*rates
-        self.command = self.controller.step(self.dt,forward,left,turn,boost,brake,rates)
+        if velocity_cmd:
+            self.command = self.controller.step_velocity(self.dt, forward, left, turn, brake, rates)
+        else:
+            self.command = self.controller.step(self.dt,forward,left,turn,boost,brake,rates)
         data.ctrl[self.motors] = self.command.torques
         if self.disabled:
             return False

@@ -24,6 +24,18 @@ _ZERO = (0.,) * 4
 
 
 @dataclass(frozen=True, slots=True)
+class DriveLimits:
+    max_linear_mps: float
+    max_angular_radps: float
+    linear_accel_mps2: float
+    angular_accel_radps2: float
+    wheel_torque_nm: float
+
+
+DEFAULT_LIMITS = DriveLimits(MAX_LINEAR, MAX_TURN, 3., 6., MAX_EFFORT)
+
+
+@dataclass(frozen=True, slots=True)
 class WheelCommand:
     targets: tuple[float, float, float, float]  # virtual gearbox output, rad/s
     torques: tuple[float, float, float, float]  # simulated wheel output, N m
@@ -48,6 +60,7 @@ class CrossMotion:
     def __init__(self, wheel_radius=.07, half_track=.27, half_wheelbase=.27):
         if not all(isfinite(x) and .001 <= x <= 3. for x in (wheel_radius, half_track, half_wheelbase)):
             raise ValueError('Expected positive simulation geometry in metres')
+        self.limits = DEFAULT_LIMITS
         self.wheel_radius = float(wheel_radius)
         self.half_track = float(half_track)
         self.half_wheelbase = float(half_wheelbase)
@@ -64,8 +77,8 @@ class CrossMotion:
             self.reset()
             return _INVALID
         factor = 1. if boost else .5
-        gain = factor * MAX_LINEAR / max(1., hypot(forward,left))
-        return self.step_velocity(dt, forward*gain, left*gain, ccw*factor*MAX_TURN, brake, wheel_rates)
+        gain = factor * self.limits.max_linear_mps / max(1., hypot(forward,left))
+        return self.step_velocity(dt, forward*gain, left*gain, ccw*factor*self.limits.max_angular_radps, brake, wheel_rates)
 
     def step_velocity(self, dt, forward, left, ccw, brake, wheel_rates):
         """Body velocity targets already expressed in m/s, m/s, rad/s."""
@@ -80,9 +93,12 @@ class CrossMotion:
             self.reset()
         else:
             f,l,w = self._previous
-            scale = MAX_LINEAR / max(MAX_LINEAR, hypot(forward, left))
-            self._previous = (_slew(f,forward*scale,3.*dt), _slew(l,left*scale,3.*dt),
-                              _slew(w,min(MAX_TURN,max(-MAX_TURN,ccw)),6.*dt))
+            linear, angular = self.limits.max_linear_mps, self.limits.max_angular_radps
+            scale = linear / max(linear, hypot(forward, left))
+            dv = self.limits.linear_accel_mps2 * dt
+            dw = self.limits.angular_accel_radps2 * dt
+            self._previous = (_slew(f,forward*scale,dv), _slew(l,left*scale,dv),
+                              _slew(w,min(angular,max(-angular,ccw)),dw))
         f,l,w = self._previous
         a,b,r = (f+l)*self._gain,(f-l)*self._gain,w*self._span*self._gain
         targets = (a+r,b-r,a-r,b+r)
@@ -90,7 +106,8 @@ class CrossMotion:
         # effort back to the wheel frame. The sign appears twice and cancels.
         effort = tuple(k*(t-float(v)) for k,t,v in zip(_K,targets,wheel_rates))
         peak = max(map(abs,effort))
-        if peak > MAX_EFFORT:
-            limit = MAX_EFFORT / peak
+        maximum = self.limits.wheel_torque_nm
+        if peak > maximum:
+            limit = maximum / peak
             effort = tuple(x*limit for x in effort)
-        return WheelCommand(targets, effort, self._previous, peak > MAX_EFFORT, True)
+        return WheelCommand(targets, effort, self._previous, peak > maximum, True)

@@ -108,8 +108,10 @@ class MixedFleet(unittest.TestCase):
         self.assertEqual(state['chassis'], state['chassisByProfile']['sentry'])
         w = r.world
         for seat in (0, 1, 4, 5):
-            with self.assertRaises(ValueError):
-                w.set_vehicle(seat, None)
+            original = w.carts[seat]
+            w.set_vehicle(seat, None)
+            self.assertIs(w.carts[seat], original)
+            self.assertNotIn(str(seat), w.vehicles)
         for seat in (2, 3):
             w.set_vehicle(seat, load_profile('sample'))
             w.set_vehicle(seat, None)

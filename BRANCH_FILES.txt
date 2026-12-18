@@ -7,6 +7,8 @@ arena/camera_config.py
 arena/cart.py
 arena/cross.py
 arena/cross_gimbal.py
+arena/cross_motion.py
+arena/cross_native.py
 arena/cross_referee.py
 arena/cross_vision.py
 arena/custom_robot.py
@@ -16,6 +18,7 @@ arena/fast_depth.py
 arena/feeds.py
 arena/flash.py
 arena/league.py
+arena/nav_adapter.py
 arena/nav_session.py
 arena/rmul.py
 arena/rooms.py
@@ -57,6 +60,9 @@ profiles/camera-hikvision.json
 profiles/camera/catalog.json
 profiles/control/comfort.cpp
 profiles/control/drive.h
+profiles/control/ethercat.cpp
+profiles/ethercat.rmcar.json
+profiles/import-example.json
 pyproject.toml
 server.py
 start.cmd
@@ -73,6 +79,7 @@ tests/test_comparison.mjs
 tests/test_cross_combat.py
 tests/test_cross_gimbal.py
 tests/test_cross_rune_vision.py
+tests/test_cross_sentry_live_flash.py
 tests/test_cross_ui.mjs
 tests/test_depth.py
 tests/test_desktop_browser.py
