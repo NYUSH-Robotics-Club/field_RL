@@ -211,6 +211,8 @@ class Cart:
         self.gyro_z = 0.
         self.profile = profile if isinstance(profile, str) else 'sample'
 
+    _axes = _AXES
+    _mix = _MIX
     projectile_type = None
     ball_stage = ()
     sides = ('front', 'right', 'rear', 'left')
@@ -296,13 +298,13 @@ class Cart:
         # chassis-fixed motor axes into those frames and leave other axes free.
         base = data.xmat[self.body_id].reshape(3, 3)
         wheels = data.xmat[self._wheel_bodies].reshape(4, 3, 3)
-        axes = np.einsum('ij,ijk->ik', _AXES @ base.T, wheels)
+        axes = np.einsum('ij,ijk->ik', self._axes @ base.T, wheels)
         rates = data.qvel[self._wheel_vels].reshape(4, 4)[:, 1:]
         # Encoder readings before torque control, and the same body-local
         # FLU gyro channel as the sample IMU. No chassis linear velocity.
         self.wheel_rates = np.einsum('ij,ij->i', rates, axes)
         self.gyro_z = float(data.qvel[self.qvel_adr + 5])
-        error = _MIX @ target - self.wheel_rates
+        error = self._mix @ target - self.wheel_rates
         gravity = self._slope @ base[2, :2]
         limit = self.config.wheel_torque_nm
         torque = np.clip((.38 if brake else .26) * error + gravity, -limit, limit)

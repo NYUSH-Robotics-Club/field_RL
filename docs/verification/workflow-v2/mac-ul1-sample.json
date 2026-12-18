@@ -1,0 +1,189 @@
+{
+  "host": {
+    "os": "macOS",
+    "os_version": "27.2.1",
+    "arch": "arm64",
+    "python": "3.12.0",
+    "cpu_model": "Apple M2 Pro",
+    "physical_cores": 10,
+    "logical_cores": 10,
+    "memory_gib": 16.0,
+    "disk_free_gib": 12.63,
+    "nvidia_gpus": []
+  },
+  "port": 61193,
+  "field": "ul1",
+  "profile": "sample",
+  "max_rooms": 4,
+  "overflow": {
+    "status": 429,
+    "reason": "已达到房间数上限 (4/4)，请加入现有房间或关闭空闲房间"
+  },
+  "samples": [
+    {
+      "phase": "empty",
+      "rooms": 1,
+      "active": 0,
+      "seconds": 3.0013,
+      "cpu_pct": 1.347,
+      "rss_bytes": 77430784,
+      "rss_mib": 73.844,
+      "sim_elapsed_s": {
+        "default": 0.0
+      },
+      "input_seq_delta": {}
+    },
+    {
+      "phase": "empty",
+      "rooms": 2,
+      "active": 0,
+      "seconds": 3.0014,
+      "cpu_pct": 1.805,
+      "rss_bytes": 78135296,
+      "rss_mib": 74.516,
+      "sim_elapsed_s": {
+        "default": 0.0,
+        "two": 0.0
+      },
+      "input_seq_delta": {}
+    },
+    {
+      "phase": "empty",
+      "rooms": 3,
+      "active": 0,
+      "seconds": 3.0013,
+      "cpu_pct": 0.802,
+      "rss_bytes": 78643200,
+      "rss_mib": 75.0,
+      "sim_elapsed_s": {
+        "default": 0.0,
+        "two": 0.0,
+        "three": 0.0
+      },
+      "input_seq_delta": {}
+    },
+    {
+      "phase": "empty",
+      "rooms": 4,
+      "active": 0,
+      "seconds": 3.002,
+      "cpu_pct": 1.217,
+      "rss_bytes": 79544320,
+      "rss_mib": 75.859,
+      "sim_elapsed_s": {
+        "default": 0.0,
+        "two": 0.0,
+        "three": 0.0,
+        "four": 0.0
+      },
+      "input_seq_delta": {}
+    },
+    {
+      "phase": "driving",
+      "rooms": 4,
+      "active": 1,
+      "seconds": 3.002,
+      "cpu_pct": 19.536,
+      "rss_bytes": 80248832,
+      "rss_mib": 76.531,
+      "sim_elapsed_s": {
+        "default": 3.0,
+        "two": 0.0,
+        "three": 0.0,
+        "four": 0.0
+      },
+      "input_seq_delta": {
+        "default": 180
+      }
+    },
+    {
+      "phase": "driving",
+      "rooms": 4,
+      "active": 2,
+      "seconds": 3.0012,
+      "cpu_pct": 31.287,
+      "rss_bytes": 80592896,
+      "rss_mib": 76.859,
+      "sim_elapsed_s": {
+        "default": 3.0,
+        "two": 3.0,
+        "three": 0.0,
+        "four": 0.0
+      },
+      "input_seq_delta": {
+        "default": 180,
+        "two": 180
+      }
+    },
+    {
+      "phase": "driving",
+      "rooms": 4,
+      "active": 3,
+      "seconds": 3.0014,
+      "cpu_pct": 39.379,
+      "rss_bytes": 80986112,
+      "rss_mib": 77.234,
+      "sim_elapsed_s": {
+        "default": 3.0,
+        "two": 3.0,
+        "three": 3.0,
+        "four": 0.0
+      },
+      "input_seq_delta": {
+        "default": 180,
+        "two": 180,
+        "three": 180
+      }
+    },
+    {
+      "phase": "driving",
+      "rooms": 4,
+      "active": 4,
+      "seconds": 3.001,
+      "cpu_pct": 41.51,
+      "rss_bytes": 81313792,
+      "rss_mib": 77.547,
+      "sim_elapsed_s": {
+        "default": 3.0,
+        "two": 3.0,
+        "three": 3.0,
+        "four": 3.0
+      },
+      "input_seq_delta": {
+        "default": 180,
+        "two": 181,
+        "three": 180,
+        "four": 180
+      }
+    },
+    {
+      "phase": "disconnected",
+      "rooms": 4,
+      "active": 0,
+      "seconds": 3.0028,
+      "cpu_pct": 1.633,
+      "rss_bytes": 81313792,
+      "rss_mib": 77.547,
+      "sim_elapsed_s": {
+        "default": 0.0,
+        "two": 0.0,
+        "three": 0.0,
+        "four": 0.0
+      },
+      "input_seq_delta": {}
+    },
+    {
+      "phase": "after_delete",
+      "rooms": 1,
+      "active": 0,
+      "seconds": 3.0029,
+      "cpu_pct": 1.619,
+      "rss_bytes": 81133568,
+      "rss_mib": 77.375,
+      "sim_elapsed_s": {
+        "default": 0.0
+      },
+      "input_seq_delta": {}
+    }
+  ]
+}

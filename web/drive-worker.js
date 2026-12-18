@@ -1,22 +1,22 @@
 // A single isolated browser worker per loaded driving module. No host imports.
 let motor;
-async function load(bytes){
+function load(bytes){
   if(!(bytes instanceof ArrayBuffer)||bytes.byteLength>262144)throw Error('module');
-  const code=await WebAssembly.compile(bytes);
+  const code=new WebAssembly.Module(bytes);
   if(WebAssembly.Module.imports(code).length)throw Error('imports');
-  const m=(await WebAssembly.instantiate(code,{})).exports;
-  if(typeof m.abi!=='function'||m.abi()!==1||
+  const m=new WebAssembly.Instance(code,{}).exports;
+  if(typeof m.abi!=='function'||m.abi()!==1||m.step?.length!==8||
      !['step','forward','left','ccw'].every(x=>typeof m[x]==='function'))throw Error('abi');
   return m;
 }
 
 // Self-check workers receive only bytes and the two configured speed limits.
 // Read the raw outputs before the live driving path's normalisation and clamps.
-async function check({module,limits}){
+function check({module,limits}){
   const [linear,angular]=limits;
   if(!limits.every(Number.isFinite)||linear<.05||linear>5||angular<.05||angular>12)
     throw Error('limits');
-  const m=await load(module);
+  const m=load(module);
   const counts={brake:0,nonFinite:0,overLinear:0,overAngular:0,exceptions:0};
   const samples=[],keyOrder=['W','S','A','D','Q','E','Shift'];
   const printable=n=>Number.isFinite(n)?n:String(n);
@@ -48,9 +48,9 @@ async function check({module,limits}){
   const failed=samples.filter(s=>s.issues.length).length;
   return {status:failed?'failed':'passed',keyOrder,combinations:128,failed,counts,samples};
 }
-self.onmessage=async ({data})=>{
+if(typeof self!=='undefined')self.onmessage=({data})=>{
   if(data.check){
-    try{postMessage(await check(data))}
+    try{postMessage(check(data))}
     catch(e){
       const status=['limits','abi','imports'].includes(e.message)?e.message:
         e instanceof WebAssembly.CompileError?'module':'exception';
@@ -60,7 +60,7 @@ self.onmessage=async ({data})=>{
   }
   try{
     if(data.module){
-      motor=await load(data.module);
+      motor=load(data.module);
       postMessage({ready:true});return;
     }
     motor.step(...data.args);

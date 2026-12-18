@@ -1,0 +1,30 @@
+{
+  "schema": "rm.cad-manifest.v1",
+  "id": "sentry-demo",
+  "name": "哨兵 CAD 样车",
+  "axes": "FLU",
+  "units": "m",
+  "drive": "mixed_swerve",
+  "mass_kg": 16.06129730989,
+  "roles": {
+    "CHASSIS": "Frame",
+    "WHEEL_FR": "Wheel0",
+    "WHEEL_FL": "Wheel1",
+    "WHEEL_RL": "Wheel2",
+    "WHEEL_RR": "Wheel3",
+    "CARRIER_FR": "Carrier0",
+    "CARRIER_FL": "Carrier1",
+    "CARRIER_RL": "Carrier2",
+    "CARRIER_RR": "Carrier3"
+  },
+  "steer_corners": ["FL", "RR"],
+  "radii_m": {"FR": 0.0765, "FL": 0.048, "RL": 0.0765, "RR": 0.048},
+  "spin_axes": {
+    "FR": [-0.70710678119, 0.70710678119, 0],
+    "FL": [0.44155397902, 0.89723468703, 0],
+    "RL": [-0.70710678119, 0.70710678119, 0],
+    "RR": [0.89723468703, 0.44155397902, 0]
+  },
+  "density_kg_m3": {"default": 1000, "CHASSIS": 1500},
+  "suspension": {"spring_n_per_m": 3400, "damping_ns_per_m": 116, "travel_m": 0.04}
+}

@@ -18,10 +18,12 @@ def rotate(points, yaw):
 def level(packet: SensorPacket):
     """Estimate the local floor plane from nearby low returns, rejecting steps."""
     nominal = packet.calibration.body_height_m
-    xyz = packet.xyz + packet.mount
+    xyz = packet.xyz.copy()
+    for axis, translation in enumerate(packet.mount):
+        xyz[:, axis] += translation
     x, y, z = xyz.T
     floor = (np.abs(z + nominal) < .042) & (x*x + y*y < 2.25)
-    samples = xyz[floor][::6]
+    samples = xyz[np.flatnonzero(floor)[::6]]
     slope = np.zeros(2)
     height = nominal
     if len(samples) >= 50:
@@ -31,7 +33,9 @@ def level(packet: SensorPacket):
             slope, height = fit[:2], -float(fit[2])
     xyz[:, 2] += height - xyz[:, :2] @ slope
     # Small-angle horizontal correction for body pitch/roll.
-    xyz[:, :2] += (xyz[:, 2:3] - height) * slope
+    delta = xyz[:, 2] - height
+    xyz[:, 0] += delta*slope[0]
+    xyz[:, 1] += delta*slope[1]
     return xyz, height
 
 

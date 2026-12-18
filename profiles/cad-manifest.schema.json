@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RM Sim CAD 旁注 v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "rm.cad-manifest.v1"},
+    "id": {
+      "type": "string",
+      "pattern": "^(?!(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$)[a-z0-9][a-z0-9_-]{0,31}$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9㐀-䶿一-鿿][A-Za-z0-9㐀-䶿一-鿿 ._·-]{0,23}$",
+      "not": {"pattern": " $"}
+    },
+    "axes": {"enum": ["FLU", "Y_UP"], "default": "FLU"},
+    "units": {"enum": ["m", "mm"], "default": "m"},
+    "drive": {"enum": ["mecanum", "omni", "mixed_swerve"]},
+    "mass_kg": {"type": "number", "minimum": 6, "maximum": 54},
+    "roles": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/role"},
+      "additionalProperties": {"$ref": "#/$defs/selector"}
+    },
+    "density_kg_m3": {
+      "type": "object",
+      "propertyNames": {"anyOf": [{"$ref": "#/$defs/role"}, {"const": "default"}]},
+      "additionalProperties": {"type": "number", "minimum": 1, "maximum": 30000}
+    },
+    "suspension": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "spring_n_per_m": {"type": "number", "minimum": 1500, "maximum": 8000, "default": 3400},
+        "damping_ns_per_m": {"type": "number", "minimum": 30, "maximum": 400, "default": 116},
+        "travel_m": {"type": "number", "minimum": 0.002, "maximum": 0.15, "default": 0.04},
+        "preload_m": {"type": "number", "minimum": 0, "maximum": 0.1}
+      }
+    },
+    "radii_m": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/corner"},
+      "additionalProperties": {"type": "number", "minimum": 0.015, "maximum": 0.25}
+    },
+    "spin_axes": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/corner"},
+      "additionalProperties": {"$ref": "#/$defs/vector"}
+    },
+    "steer_corners": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/corner"},
+      "uniqueItems": true,
+      "maxItems": 4
+    },
+    "controller": {"type": "string", "minLength": 1, "pattern": "\\.(wasm|rmcar\\.json|c|cc|cpp|cxx)$"}
+  },
+  "$defs": {
+    "corner": {"enum": ["FR", "FL", "RL", "RR"]},
+    "role": {
+      "type": "string",
+      "pattern": "^(CHASSIS|FRAME|(WHEEL|CARRIER|STEER)_(FR|FL|RL|RR)|TURRET_(YAW|PITCH)|LIDAR_ODIN1|CAMERA_MAIN|ARMOR_(FRONT|RIGHT|REAR|LEFT))$"
+    },
+    "vector": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+    "selector": {
+      "oneOf": [
+        {"type": "string", "minLength": 1},
+        {
+          "type": "object",
+          "required": ["regex"],
+          "additionalProperties": false,
+          "properties": {"regex": {"type": "string", "minLength": 1, "maxLength": 256}}
+        },
+        {
+          "type": "object",
+          "required": ["bbox_m"],
+          "additionalProperties": false,
+          "properties": {
+            "bbox_m": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/vector"}}
+          }
+        }
+      ]
+    }
+  }
+}

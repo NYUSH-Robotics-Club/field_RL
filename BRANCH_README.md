@@ -1,6 +1,14 @@
 # infantry · 哨兵、行为树与 Odin1 导航
 
-本分支保留 [V1.2（1.2.0）](README.md) 完整仿真。查找具体文件可打开 [BRANCH_FILES.txt](BRANCH_FILES.txt)，每行一个相对仓库根目录的路径。首次阅读建议从房间驱动 [nav_session.py](arena/nav_session.py) 开始，分别跟进观测、决策和车辆状态。
+本分支保留 [V1.3（1.3.0）](README.md) 完整仿真。查找具体文件可打开 [BRANCH_FILES.txt](BRANCH_FILES.txt)，每行一个相对仓库根目录的路径。首次阅读建议从房间驱动 [nav_session.py](arena/nav_session.py) 开始，分别跟进观测、决策和车辆状态。
+
+## V1.3 一键试车与团队调试
+
+用 [VS Code 任务](.vscode/tasks.json) 将哨兵 GLB、[旁注](profiles/cad-import-example.json)和示例控制器导入独立房间。先核对轮组、质量和传感器安装位置，再回到内置 `sentry` 席位复测行为树和 Odin1。自定义几何不会自动继承哨兵的自主决策。导航仍只能读取本车观测包。
+
+- [Real→Sim 与 Sim→Real 审计](docs/sim2real-audit.md)列出可复用的代码、参数和需要上车复核的项目。[导入器](tools/import_cad_robot.py)处理带标注的模型，[车辆装配](arena/custom_robot.py)将模型接入仿真。
+- 按 [VS Code 指南](deploy/vscode/README.md)运行 **RM-Sim: One-Click Real→Sim & Live Tune (Watch)**，或用 [CLI](tools/rmsim_cli.py) 的 `quickstart` 命令。保存后自动构建并检查，支持[按席刷写、调参与回滚](arena/flash.py)。仅更新仿真席位。
+- 通过房间准入检查的成员均可调试。[车型锁](arena/debug_lock.py)跨房间独占，写入冲突返回 `409 Conflict`。[房间管理](arena/rooms.py)的 `--max-rooms` 默认 4 间，含默认房，超限返回 `429 Too Many Requests`。参阅[在线复验](docs/workflow-verification.md)。
 
 ## 启动并观察
 
@@ -24,7 +32,7 @@ sh start.sh --field ul3 --profile sentry --open
 
 **零作弊范围**　导航核心从空图开始，只能消费观测包。裁判独立结算。装甲检测只使用标定相机的 RGB 图像，目标真值不会进入跟踪器或导航。排查时分别阅读[导航设计](docs/odin1-sentry-nav.md)、[隔离审计](docs/ODIN1_ZERO_CHEAT_REPORT.md)、[自主决策](docs/sentry-autonomous-decision.md)和[哨兵验收报告](docs/SENTRY_REPORT.md)。
 
-## V1.2 的计时与返航
+## 计时与返航
 
 [Odin1](arena/lidar.py) 每秒扫描 15 次，每次保留 240 × 180 条射线。并行扫描后，[栅格更新](arena/nav_grid.py) 先筛选高度，再计算平面坐标。物理步长 2 毫秒，目标 500 Hz。用[一致性测试](tests/test_scan_parity.py)核对串行结果，用[性能报告](docs/perf-and-ue-evaluation.md)对照短测和持续负载。
 
@@ -40,6 +48,9 @@ sh start.sh --field ul3 --profile sentry --open
 export UV_PROJECT_ENVIRONMENT=".venv-$(uname -s)"
 uv sync --locked --python 3.12
 . "$UV_PROJECT_ENVIRONMENT/bin/activate"
+
+# V1.3 调试锁、房间隔离与容量
+python -m unittest tests.test_workflow_v2
 
 python -B -c 'from tools.scene import reference; reference()'
 python -m unittest tests.test_scan_parity tests.test_rmul_2027_rules tests.test_sentry_adversarial

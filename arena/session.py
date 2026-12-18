@@ -5,11 +5,15 @@ from hashlib import sha256
 import json
 import logging
 import math
+import os
 import queue
 from pathlib import Path
+import sys
 import threading
 import time
-from .world import World, PERIOD, FIELDS, STOP, PROFILES, lineup
+from .world import World, PERIOD, FIELDS, STOP, lineup
+from .flash import Flash, Revision
+from .debug_lock import Debugger, DebugLocks, model_key
 from .league import AMMO_LOT, duration
 from .rmul import infantry
 from .rune import rune_display
@@ -21,8 +25,8 @@ from .nav_packet import SEAT as NAV_SEAT
 from .nav_session import NavigationSlot
 
 LOG = logging.getLogger('room')
-VERSION = "1.2.0"
-CONTROL_ZONE_VERSIONS = (VERSION, "1.1.0", "0.5.0", "0.4.0")
+VERSION = "1.3.0"
+CONTROL_ZONE_VERSIONS = (VERSION, "1.2.0", "1.1.0", "0.5.0", "0.4.0")
 FRAME_PERIOD = 1 / 60
 AssistHook = Callable[[World, int, ArmorVisionSystem, tuple, float], tuple]
 
@@ -48,6 +52,11 @@ class Room:
         self.pending_relief = False
         self.vehicle_edits = {}
         self.vehicle_rev = {}
+        self.flash = Flash()
+        self.room_id = 'default'
+        self.debug_locks = DebugLocks()
+        self.debuggers = {}
+        self.local_debugger = Debugger('offline', 'local')
         self.serial = 0
         self.loading = first
         self.members = {}
@@ -55,6 +64,8 @@ class Room:
         self.navigation = NavigationSlot(engagement_policy)
         # Offline stepping retains full sensor histories for deterministic analysis.
         self.realtime = False
+        self._profile_ticks = os.getenv('RM_SIM_PERF') == '1'
+        self._peak_tick = self._peak_vision = self._next_report = 0.
         self.input_seq = {}
         self.controls = {}
         self.step_deltas = {}
@@ -95,7 +106,10 @@ class Room:
         if self.world.vehicles:
             key = json.dumps(self.world.vehicles,sort_keys=True,ensure_ascii=True)
             extra += '-' + sha256(key.encode()).hexdigest()[:16]
-        return self.folder / (self.world.field + '-' + self.profile + extra + '-latest.json')
+        stem = self.world.field + '-' + self.profile + extra
+        if 'custom:' in stem:  # Windows forbids colon and long per-seat filenames.
+            stem = self.world.field + '-custom-' + sha256(stem.encode()).hexdigest()[:24]
+        return self.folder / (stem + '-latest.json')
 
     def close_vision(self):
         """Release GL contexts on the same thread that rendered them."""
@@ -109,9 +123,11 @@ class Room:
             camera = self.armor_visions.pop(seat)
             if camera is not None and camera is not getattr(policy, '_vision', None):
                 camera.close()
-        # Keep the autonomous camera alive when its last viewer leaves.
+        # A first seat assignment must not discard the unused warm context.
+        warm = (self.realtime and self.default_policy and policy is not None
+                and policy._vision is not None and not policy._vision.frame_count)
         if (isinstance(policy, VisionEngagementPolicy) and NAV_SEAT not in self.armor_visions
-                and (close_policy or getattr(self.navigation.driver, 'policy', None) is not policy)):
+                and (close_policy or not warm and getattr(self.navigation.driver, 'policy', None) is not policy)):
             policy.close()
 
     def _leave_armor(self, uid, seat):
@@ -162,9 +178,15 @@ class Room:
         return self.armor_visions[seat]
 
     def _update_armor(self, seats, now_s, *, frozen_wall_s=None):
+        owner = getattr(self.navigation.driver, 'policy', None)
         for seat in seats:
             try:
                 camera = self._armor_camera(seat)
+                # A viewer must not restart capture during a navigation pause.
+                # Explicit assist and paused-room latency delivery still run.
+                if (seat == NAV_SEAT and frozen_wall_s is None and seat not in self.armor_assist_seats
+                        and isinstance(owner, VisionEngagementPolicy) and camera is owner._vision):
+                    continue
                 # The driver may have run the same camera on this physics tick.
                 if camera is not None and (frozen_wall_s is not None or camera.last_update_s != now_s):
                     camera.update(self.world.data, now_s, frozen_wall_s=frozen_wall_s)
@@ -183,6 +205,32 @@ class Room:
         if self.default_policy:
             self.navigation.engagement_policy = VisionEngagementPolicy()
         self.navigation.bind(self.world)
+        if (self.realtime and self.default_policy and self.world.profile == 'sentry'
+                and has_navigation(self.world)
+                and (sys.platform == 'darwin' or os.environ.get('MUJOCO_GL') == 'egl')):
+            # Context creation belongs to field loading, outside the tick clock.
+            self._prepare_camera()
+
+    def _prepare_camera(self):
+        policy = self.navigation.engagement_policy
+        if policy._vision is not None:
+            policy._vision.defer_render = True
+            return
+        start = time.monotonic()
+        camera = policy._ensure_vision(self.world, NAV_SEAT)
+        if camera is None:
+            LOG.warning('Sentry RGB camera initialization failed')
+            return
+        camera.defer_render = True
+        elapsed = (time.monotonic() - start)*1000
+        try:
+            from OpenGL import GL
+            vendor = GL.glGetString(GL.GL_VENDOR).decode(errors='replace')
+            renderer = GL.glGetString(GL.GL_RENDERER).decode(errors='replace')
+            LOG.info('Sentry RGB %dx%d %g fps GL_VENDOR=%s GL_RENDERER=%s init=%.1f ms',
+                     camera.width, camera.height, camera.fps, vendor, renderer, elapsed)
+        except Exception as exc:
+            LOG.warning('Could not read OpenGL driver strings (%s)', type(exc).__name__)
 
     def load(self):
         self.navigation.cancel()
@@ -215,6 +263,8 @@ class Room:
             self.bind_navigation()
             self.vehicle_rev.clear()
             self.profile = self.pending_profile
+            self.flash.bind(world)
+            self.flash.refresh(self)
             self.round_id += 1
             self.cursor = None
             self.paused = False
@@ -259,7 +309,8 @@ class Room:
                 self.errors.put((None, '本局最后一帧异常，已跳过'))
         if len(self.frames) > 1:
             archive = dict(field=self.world.field, profile=self.profile, version=VERSION, frames=self.frames,
-                           seatProfiles=list(self.world.seat_profiles), vehicles=self.world.vehicles.copy(), relief=self.world.relief,
+                           seatProfiles=list(self.world.seat_profiles), vehicles=self.world.vehicles.copy(),
+                           flash=self.flash.snapshot[1], relief=self.world.relief,
                            free=self.free, duration=self.world.duration, practiceBall=bool(self.world.ball))
             try:
                 tmp = self.file().with_suffix('.tmp')
@@ -299,7 +350,7 @@ class Room:
         candidate = self.factory(self.world.field, profile=self.profile, free=free, **options,
                                  relief=self.world.relief, ball=ball)
         for seat, definition in self.world.vehicles.items():
-            candidate.set_vehicle(int(seat), parse_vehicle(definition))
+            candidate.apply_tuning(int(seat), definition)
         if candidate.vehicles:
             candidate.reset()
         if free:
@@ -307,6 +358,48 @@ class Room:
             if candidate.referee:
                 candidate.set_heat_mode(self.world.referee.heat_mode)
         return candidate
+
+    def build_lineup(self, lineup, changed, override, package):
+        """A new topology starts a round. Leave the old world intact until validated."""
+        world = self.world
+        staged = {p: world.packages[p] for p in lineup if p in world.packages}
+        if package:
+            staged[lineup[changed]] = (package[0], package[2])
+        # Restore the original preset (including its referee roster) when
+        # the last per-seat substitution has been undone.
+        preset = self.flash.original_preset
+        options = (dict(profile=preset) if all(p == preset for p in lineup)
+                   else dict(profile='mixed', seat_profiles=lineup))
+        candidate = self.factory(world.field, staged=staged, relief=world.relief,
+                                 free=self.free, ball=bool(world.ball), **options)
+        tuned = False
+        for seat, entry in self.flash.current.items():
+            cfg = override if seat == changed else entry.override
+            if cfg is not None:
+                candidate.apply_tuning(seat, cfg)
+                tuned = True
+        if tuned:
+            candidate.reset()
+        if self.free:
+            candidate.target_mode = world.target_mode
+            if candidate.referee and world.referee:
+                candidate.set_heat_mode(world.referee.heat_mode)
+        if any(w.number for w in candidate.data.warning):
+            raise ValueError('导入后物理求解不稳定')
+        return candidate
+
+    def replace_lineup(self, candidate):
+        self.navigation.cancel()
+        self.close_vision()
+        self.clear_inputs()
+        self.vision_seats.clear()
+        self.next_performance.clear()
+        self.world = candidate
+        self.profile = self.pending_profile = 'mixed' if candidate.mixed else candidate.profile
+        self.pending_seats = candidate.seat_profiles if candidate.mixed else None
+        self.fault = None
+        self.bind_navigation()
+        self.round_id += 1
 
     def clear_inputs(self, uid=None):
         for values in (self.controls, self.step_deltas, self.input_seq):
@@ -317,10 +410,24 @@ class Room:
 
     def command(self, uid, msg, when):
         op = msg.get("type")
+        if op == '_flash':
+            # Only the HTTP adapter can enqueue this private command. A
+            # cancelled, unstarted request must never apply after a timeout.
+            result = msg['result']
+            if result.set_running_or_notify_cancel():
+                try:
+                    result.set_result(self.flash.apply(self, msg['request']))
+                except Exception as exc:
+                    result.set_exception(exc)
+            return
         if op == "_join":
+            self.debuggers[uid] = msg.get('_actor') or Debugger(uid, uid)
             self.members[uid] = -1
             return
         if op == "_quit":
+            actor = self.debuggers.pop(uid, None)
+            if actor:
+                self.debug_locks.disconnect(actor)
             old_seat = self.members.get(uid, -1)
             if old_seat >= 0:
                 self.vision_seats.discard(old_seat)
@@ -337,11 +444,15 @@ class Room:
         if uid not in self.members:
             return
         if not self.world:
-            if op == 'reset' and self.fault and uid == next(iter(self.members)):
+            if op == 'reset' and self.fault:
                 self.pending = self.initial_field
             return
         if op == 'navigation':
-            return self.navigation.command(self, uid, msg, when)
+            self.navigation.command(self, uid, msg, when)
+            if (self.realtime and self.default_policy
+                    and getattr(self.navigation.driver, 'policy', None) is self.navigation.engagement_policy):
+                self._prepare_camera()
+            return
         if op in ('armorVision', 'armorAssist'):
             return self._armor_command(uid, msg)
         if op == 'vision':
@@ -419,13 +530,19 @@ class Room:
             cfg = None if raw is None else parse_vehicle(raw)
             if when - self.vehicle_edits.get(uid, -10.) < .6:
                 raise ValueError('请稍后再切换底盘')
-            self.vehicle_edits[uid] = when
-            self.clear_inputs(uid)
-            self.world.set_vehicle(i, cfg)
-            self.navigation.cancel(uid)
-            self.serial += 1
-            self.vehicle_rev[i] = self.serial
-            self.restore_archive()
+            key = model_key(self.world.seat_profiles[i])
+            with self.debug_locks.editing(key, self.debuggers[uid], self.room_id):
+                self.vehicle_edits[uid] = when
+                self.clear_inputs(uid)
+                self.world.set_vehicle(i, cfg)
+                self.navigation.cancel(uid)
+                self.serial += 1
+                self.vehicle_rev[i] = self.serial
+                self.flash.current[i] = Revision(self.world.seat_profiles[i], cfg.as_dict() if cfg else None)
+                self.flash.revisions.pop(i, None)
+                self.flash.history[i].clear()
+                self.flash.refresh(self)
+                self.restore_archive()
             return
         if op == 'input':
             if self.members[uid] >= 0 and self.cursor is None and not self.paused:
@@ -452,8 +569,6 @@ class Room:
                     py, pp = self.step_deltas.get(uid, (0., 0.))
                     self.step_deltas[uid] = (max(-0.5, min(0.5, py + ys)), max(-0.5, min(0.5, pp + ps)))
             return
-        if uid != next(iter(self.members)):
-            raise ValueError('仅房主可操作')
         value = msg.get('value') is True
         if op in ('targetMode', 'revive', 'heatMode'):
             if not self.free or self.cursor is not None or self.pending is not None:
@@ -531,7 +646,8 @@ class Room:
             self.pending_seats = lineup('mixed', count, seats)
             self.pending_profile = 'mixed'
             self.pending = self.world.field
-        elif op == 'profile' and msg.get('profile') in PROFILES:
+        elif op == 'profile':
+            lineup(msg.get('profile'), len(self.world.carts))
             self.pending_seats = None
             self.pending_profile = msg['profile']
             self.pending = self.world.field
@@ -592,16 +708,26 @@ class Room:
         seats = self.armor_subscribers.keys() | self.armor_assist_seats
         for _ in range(steps):
             if not self.world.ended:
+                if self._profile_ticks:
+                    started = time.monotonic()
                 controls = moves.copy()
+                now_s = self.world.tick * PERIOD
+                if self.realtime and self.default_policy:
+                    camera = self.navigation.engagement_policy._vision
+                    if camera is not None and camera.render_due(now_s):
+                        camera.finish_capture()
+                        if self._profile_ticks:
+                            self._peak_vision = max(self._peak_vision, time.monotonic() - started)
                 controls[NAV_SEAT] = self.navigation.step(self.world, moves[NAV_SEAT], realtime=self.realtime)
                 if seats:
-                    now_s = self.world.tick * PERIOD
                     self._update_armor(seats, now_s)
                     for seat in self.armor_assist_seats:
                         vision = self.armor_visions[seat]
                         if self.assist_hook is not None and vision is not None:
                             controls[seat] = self.assist_hook(self.world, seat, vision, controls[seat], now_s)
                 self.world.step(controls)
+                if self._profile_ticks:
+                    self._peak_tick = max(self._peak_tick, time.monotonic() - started)
                 if self.recording and self.world.tick % 16 == 0:
                     self.frames.append(self.world.frame())
                     # Bound memory even when a free session runs all day.
@@ -621,7 +747,8 @@ class Room:
             # Invalid physics/telemetry (including NaN) cannot be serialized.
             # Keep the last good snapshot and the reset channel available.
             payload = json.loads(self.packet)
-            payload.update(seq=self.seq, error=self.fault, paused=True, loading=self.loading, hz=0)
+            payload.update(seq=self.seq, error=self.fault, paused=True, loading=self.loading, hz=0,
+                           debugLocks=self.debug_locks.status())
             payload.pop('navigation', None)
             self.packet = json.dumps(payload, ensure_ascii=False, separators=(',',':'))
             return
@@ -642,7 +769,8 @@ class Room:
         drivers = {s:uid for uid,s in self.members.items() if s>=0}
         payload = dict(frame, targetMode=frame.get('targetMode', 'static'),
                        heatMode=frame.get('heatMode', 'standard'),
-                       type='state', profiles=PROFILES, chassis=getattr(self.world, 'chassis', None),
+                       type='state', room=self.room_id, debugLocks=self.debug_locks.status(),
+                       profiles=self.flash.catalog, flash=self.flash.snapshot[1], chassis=getattr(self.world, 'chassis', None),
                        seatProfiles=self.world.seat_profiles if self.world else [],
                        chassisByProfile=self.world.chassis_by_profile if self.world else {},
                        vehicleRev=self.vehicle_rev, vehicles=self.world.vehicles if self.world else {},
@@ -705,16 +833,30 @@ class Room:
                         self.fail("场地初始化失败，请重置本局")
                     last = freq = broadcast = time.monotonic()
                     ticks = 0
+                # Block on the command queue, not a polling loop. HTTP flash,
+                # a new driver and the shutdown sentinel all wake this thread.
+                first = None
+                if self.room_id != 'default' and not self.members and not self.navigation.driver:
+                    self.hz = 0
+                    self.publish()
+                    first = self.queue.get()
+                    if self.stop.is_set():
+                        if first[1].get('type') == '_flash':
+                            first[1]['result'].cancel()
+                        break
+                    last = freq = time.monotonic()
+                    broadcast = last - FRAME_PERIOD
+                    ticks = 0
                 previous_round = self.round_id
-                for _ in range(128):
+                for index in range(128):
                     try:
-                        uid, msg, when = self.queue.get_nowait()
+                        uid, msg, when = first if first and index == 0 else self.queue.get_nowait()
                     except queue.Empty:
                         break
                     try:
                         self.command(uid, msg, when)
                     except (ValueError, OverflowError, TypeError) as e:
-                        if msg.get('type') == 'reset' and uid == next(iter(self.members), None):
+                        if msg.get('type') == 'reset':
                             self.fail("本局重置失败，请重试或检查服务器日志")
                         else:
                             self.errors.put((uid,str(e)))
@@ -728,7 +870,19 @@ class Room:
                     ticks = self.hz = 0
                     broadcast = now - 2 * FRAME_PERIOD
                 before = self.world.tick if self.world else 0
-                steps = min(12, int((now-last)/PERIOD))
+                interval = FRAME_PERIOD if self.members else 1/30
+                # A newly enabled tree has no decision yet. Its first published
+                # branch and activity must both come from the first control tick.
+                driver = self.navigation.driver
+                starting = not self.paused and getattr(driver, 'bt', None) is not None and driver.board is None
+                if not starting and now-broadcast >= interval:
+                    try:
+                        self.publish()
+                    except Exception:
+                        self.fail("仿真状态异常，请重置本局")
+                    # Send due states before a potentially expensive sensor tick.
+                    broadcast = max(now-interval/2, broadcast+interval)
+                steps = min(3 if self.members else 12, int((now-last)/PERIOD))
                 if steps:
                     last = max(last+steps*PERIOD, now-.035)
                     try:
@@ -742,17 +896,19 @@ class Room:
                 if now-freq >= 1:
                     self.hz = round(ticks/(now-freq))
                     freq, ticks = now, 0
-                interval = FRAME_PERIOD if self.members else 1/30
-                if now-broadcast >= interval:
-                    try:
-                        self.publish()
-                    except Exception:
-                        self.fail("仿真状态异常，请重置本局")
-                    # Stay on the wall clock without spamming late frames.
-                    broadcast = max(now-interval/2, broadcast+interval)
+                    if self._profile_ticks and self.members and now >= self._next_report:
+                        scanner = self.navigation.sensors.scanner if self.navigation.sensors else None
+                        LOG.info('Room %d Hz peak ms tick=%.2f vision=%.2f scan=%.2f',
+                                 self.hz, 1000*self._peak_tick, 1000*self._peak_vision,
+                                 1000*scanner.peak_scan if scanner else 0.)
+                        if scanner:
+                            scanner.peak_scan = 0.
+                        self._peak_tick = self._peak_vision = 0.
+                        self._next_report = now + 5.
                 # Count the work just done against this tick. With six cars
                 # a fixed sleep after every solve can accumulate a backlog.
-                delay = last + PERIOD - time.monotonic() if self.members else .015
+                deadline = last + PERIOD if starting else min(last + PERIOD, broadcast + interval)
+                delay = deadline - time.monotonic() if self.members else .015
                 if delay > 0:
                     self.stop.wait(delay)
         finally:
