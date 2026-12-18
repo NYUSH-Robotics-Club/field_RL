@@ -48,7 +48,7 @@ const active=()=>online()&&state?.ready&&loaded&&!state.loading&&!state.paused&&
 function send(type,props={}){
   if(!online())return false;
   // Avoid queuing a seat switch behind stale input. Keep room for release.
-  if(socket.bufferedAmount>=32768&&['input','ping','seat'].includes(type))return false;
+  if(socket.bufferedAmount>=32768&&['input','ping','seat','vr_arm'].includes(type))return false;
   if(type==='input')props={...props,inSeq:++inSeq};
   try{socket.send(JSON.stringify({type,...props}));return true}
   catch{return false}
@@ -91,6 +91,7 @@ function releasePointer(){
   if(document.pointerLockElement)document.exitPointerLock?.();
 }
 function release(keepModule=false){
+  stopJog();
   if(keepModule!==true)lab?.release();
   releasePointer();
   held.clear();keyPaint();if(mine>=0)control(true);
@@ -298,12 +299,66 @@ for(const button of all('[data-choice]'))button.onclick=()=>{
   const [chassis,launcher]=button.dataset.choice.split(' ');
   send('performance',{seat:mine,chassis,launcher});
 };
+// A virtual RFU hand shares the VR clutch, watchdog, IK and latch path.
+let jog=null,showArm=false;
+const jogKeys=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown'];
+function stopJog(){
+  if(jog)send('vr_arm',{enabled:false});
+  jog=null;
+}
+function jogPacket(){
+  const [x,y,z]=jog.delta;
+  send('vr_arm',{position:[-y,x,z],clutch:true,gripper:jog.closed,tracking_valid:true});
+}
+function armKey(e){
+  if(!active()||blocked()||operating||focus!==mine)return false;
+  const arm=state.cars[mine]?.drive?.arm;
+  if(!arm||state.cars[mine].referee?.dead)return false;
+  if(e.code==='KeyI'){
+    if(!e.repeat)showArm=!showArm;
+    return true;
+  }
+  if(e.code==='KeyL'){
+    if(e.repeat)return true;
+    if(jog)stopJog();
+    else{
+      showArm=true;
+      jog={keys:new Set(),delta:[0,0,0],origin:arm.ee_m,closed:arm.gripper_closed};
+      send('vr_arm',{clutch:false});jogPacket();
+    }
+    return true;
+  }
+  if(!jog)return false;
+  if(jogKeys.includes(e.code))jog.keys.add(e.code);
+  else if(e.code==='Enter'){
+    if(!e.repeat){jog.closed=!jog.closed;jogPacket()}
+  }else if(e.code==='Digit1'||e.code==='Digit2'){
+    const spec=seatChassis(state,mine).arm;
+    const seat=e.code==='Digit1'?'stow':'dock';
+    jog.delta=spec.workspace.cells[seat][2].apex.map((v,i)=>v-jog.origin[i]);
+  }else return false;
+  return true;
+}
+setInterval(()=>{
+  if(!jog)return;
+  if(!active()||blocked()||operating||focus!==mine||!state.cars[mine]?.drive?.arm||state.cars[mine].referee?.dead){
+    stopJog();return;
+  }
+  for(const key of jog.keys){
+    const i=jogKeys.indexOf(key);
+    jog.delta[i>>1]+=i%2?-.004:.004;
+  }
+  jogPacket();
+},40);
+window.addEventListener('keyup',e=>jog?.keys.delete(e.code));
+
 window.addEventListener('keydown',e=>{
   if(e.code==='Space'&&state?.navigation?.enabled&&mine===state.navigation.seat&&document.querySelector('.menu:not([hidden])')){
     e.preventDefault();navigation.stop();return;
   }
   if(e.code==='Escape'){if(operating)cockpit(false);menus();return}
   if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest?.('input,select,textarea')||document.querySelector('dialog[open]'))return;
+  if(armKey(e)){e.preventDefault();return}
   const armed=operatorArmed();
   if((armed?axes:motionKeys).includes(e.code)&&
      (!['KeyZ','KeyX'].includes(e.code)||seatProfile(state,mine)==='cross')&&!blocked()){
@@ -315,7 +370,7 @@ window.addEventListener('keydown',e=>{
   }
   if(e.repeat)return;
   if(e.code==='KeyH'&&!blocked()&&active()&&state.cars[mine]?.drive?.arm&&!state.cars[mine].referee?.dead){
-    e.preventDefault();send('heavy_head',{action:'toggle'});return;
+    e.preventDefault();stopJog();send('heavy_head',{action:'toggle'});return;
   }
   if((e.code==='KeyT'||e.code==='KeyH')&&!blocked()&&active()&&!$('matchShop').hidden){
     e.preventDefault();$(e.code==='KeyT'?'buyAmmo':'buyRevive').click();return;
@@ -412,9 +467,9 @@ function icon(id,href,text){
   const el=$(id),u=el.querySelector('use');if(u.getAttribute('href')!=='#'+href)u.setAttribute('href','#'+href);
   if(text&&el.querySelector('span').textContent!==text)el.querySelector('span').textContent=text;
 }
-const armLabels={STOWED:'未装头',PICKING:'抓取中',LIFTING:'举升对位中',DOCKING:'举升对位中',
+const armLabels={CARRYING:'夹持中',STOWED:'未装头',PICKING:'抓取中',LIFTING:'举升对位中',DOCKING:'举升对位中',
   MOUNTED:'已锁紧装头',DETACHING:'拆卸归位中'};
-$('headButton').onclick=()=>send('heavy_head',{action:'toggle'});
+$('headButton').onclick=()=>{stopJog();send('heavy_head',{action:'toggle'})};
 function hud(s){
   const car=s.cars[focus]||s.cars[0], replay=watching(),rec=s.mode==='record',end=s.ended;
   const navLabel=navigation.update(s,mine,admin);
@@ -424,7 +479,7 @@ function hud(s){
   $('headControl').hidden=!arm;
   if(arm){
     set('headState',armLabels[arm.state]);
-    $('headButton').disabled=focus!==mine||!active()||own?.dead||!['STOWED','MOUNTED'].includes(arm.state);
+    $('headButton').disabled=focus!==mine||!active()||own?.dead||!['STOWED','MOUNTED','CARRYING'].includes(arm.state);
   }
   updateShop(!replay&&!s.free&&s.field==='ul3'?own:null,active());
   $('track').classList.toggle('videoBlocked',!!(arena.view===1&&car.referee?.video_blocked));
@@ -437,7 +492,7 @@ function hud(s){
     for(const button of all('[data-choice]'))button.setAttribute('aria-pressed',String(choice===button.dataset.choice));
   }
   $('roundStatus').hidden=!car.referee?.role;
-  if(car.referee?.role)set('roundStatus',[roundStatus(car.referee),matchStatus(arm&&car.referee.lock_reason==='module'?{...car.referee,locked:false}:car.referee)].filter(Boolean).join(' · '));
+  if(car.referee?.role)set('roundStatus',[roundStatus(car.referee),matchStatus(car.referee)].filter(Boolean).join(' · '));
   if(operating){
     opHud.update(s,car,{mine,held,online:online(),fps:rateFPS,navLabel,
       controller:lab?.controller?.()||'标准驾驶'});
@@ -593,6 +648,7 @@ async function accept(s){
   lab?.syncFlash();
   if(granted)control();
   if(focus>=s.cars.length)focus=0;
+  arena.armSeat=showArm&&focus===mine?mine:-1;
   arena.update(s);runeView.update(s,focus);lab?.vehicleTick();hud(s);
 }
 function lock(){

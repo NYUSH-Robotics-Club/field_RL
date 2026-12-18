@@ -13,7 +13,7 @@ import threading
 import time
 from .world import CAD, World, PERIOD, FIELDS, STOP, lineup
 from .flash import Flash, Revision
-from .debug_lock import Debugger, DebugLocks, model_key
+from .debug_lock import Conflict, Debugger, DebugLocks, model_key
 from .league import AMMO_LOT, duration
 from .rmul import infantry
 from .rune import rune_display
@@ -55,6 +55,7 @@ class Room:
         self.flash = Flash()
         self.room_id = 'default'
         self.debug_locks = DebugLocks()
+        self.arm_lease = None
         self.debuggers = {}
         self.local_debugger = Debugger('offline', 'local')
         self.serial = 0
@@ -401,7 +402,27 @@ class Room:
         self.bind_navigation()
         self.round_id += 1
 
+    def release_arm(self, uid):
+        seat = self.members.get(uid, -1)
+        if self.world and 0 <= seat < len(self.world.carts):
+            vr = getattr(self.world.carts[seat], 'vr', None)
+            if vr and vr.last is not None:
+                vr.exit()
+        if uid == self.arm_lease:
+            # Leave a pre-existing flash lease alone. A timed-out VR lease
+            # may already belong to another room by the time a seat changes.
+            self.arm_lease = None
+            actor = self.debuggers.get(uid)
+            if actor and not actor.closed.is_set():
+                try:
+                    self.debug_locks.release('profile:heavy', actor)
+                except Conflict:
+                    pass
+
     def clear_inputs(self, uid=None):
+        if uid is None:
+            for driver in self.members:
+                self.release_arm(driver)
         for values in (self.controls, self.step_deltas, self.input_seq):
             if uid is None:
                 values.clear()
@@ -410,6 +431,17 @@ class Room:
 
     def command(self, uid, msg, when):
         op = msg.get("type")
+        if op == '_vr_http':
+            result = msg['result']
+            if result.set_running_or_notify_cancel():
+                try:
+                    if uid not in self.members or not self.world:
+                        raise ValueError('驾驶席已断开')
+                    self.command(uid, msg['request'], when)
+                    result.set_result(dict(ok=True))
+                except Exception as exc:
+                    result.set_exception(exc)
+            return
         if op == '_flash':
             # Only the HTTP adapter can enqueue this private command. A
             # cancelled, unstarted request must never apply after a timeout.
@@ -429,6 +461,7 @@ class Room:
             if actor:
                 self.debug_locks.disconnect(actor)
             old_seat = self.members.get(uid, -1)
+            self.release_arm(uid)
             if old_seat >= 0:
                 self.vision_seats.discard(old_seat)
             self.navigation.cancel(uid)
@@ -455,13 +488,27 @@ class Room:
             return
         if op in ('armorVision', 'armorAssist'):
             return self._armor_command(uid, msg)
-        if op == 'heavy_head':
+        if op in ('heavy_head', 'vr_arm'):
             seat = self.members[uid]
             if (seat < 0 or self.cursor is not None or self.pending or self.paused
                     or self.world.ended or not self.world.alive(seat)
                     or not hasattr(self.world.carts[seat], 'heavy_head')):
                 raise ValueError('请在驾驶重装时操作机械臂')
-            self.world.carts[seat].heavy_head(msg.get('action', 'toggle'))
+            car = self.world.carts[seat]
+            if op == 'vr_arm':
+                if self.loading or self.fault or car.disabled:
+                    raise ValueError('请等待重装驾驶席就绪')
+                if self.realtime and time.monotonic()-when > .15:
+                    raise ValueError('输入已过期')
+                actor = self.debuggers[uid]
+                lease = self.debug_locks.acquire('profile:heavy', actor, self.room_id)
+                if lease['acquired']:
+                    self.arm_lease = uid
+                car.vr.accept(car, msg, when)
+                if msg.get('enabled') is False:
+                    self.release_arm(uid)
+            elif car.heavy_head(msg.get('action', 'toggle')):
+                self.release_arm(uid)
             return
         if op == 'vision':
             seat = self.members[uid]
@@ -486,6 +533,7 @@ class Room:
             if i >= 0 and i in self.members.values() and i != self.members[uid]:
                 raise ValueError('该驾驶席已有人')
             if self.members[uid] >= 0 and self.members[uid] != i:
+                self.release_arm(uid)
                 self.vision_seats.discard(self.members[uid])
             if self.members[uid] != i:
                 self.next_performance.pop(uid, None)
@@ -690,6 +738,8 @@ class Room:
         self.navigation.check(self, now)
         if self.fault or self.pending or self.loading or not self.members or not self.world:
             return
+        for car in getattr(self.world, 'heavies', ()):
+            car.vr.watchdog(now)
         if self.cursor is not None:
             if self.paused:
                 return

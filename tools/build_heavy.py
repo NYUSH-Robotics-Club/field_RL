@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from arena.heavy_arm import JOINTS, transfer
+from arena.heavy_arm import JOINTS, transfer, workspace
 from tools.build_cross import ROOT, combine, shift
 from tools.build_sentry import (ZERO, box_inertia, clean, corner, extent, glb,
                                 read_part, simplify, split_step)
@@ -61,6 +61,7 @@ def arm_geometry():
     ]
     q = transfer(arm, 0)[0]
     arm["standby_rad"] = q
+    arm["workspace"] = workspace(arm)
     return arm
 
 

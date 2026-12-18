@@ -61,11 +61,16 @@ asyncio.run(main())
   await page.goto(url);
   await page.locator('#headButton:enabled').waitFor();
   await status('未装头');
-  await page.mouse.move(950,470);
-  await page.mouse.down();await page.mouse.move(606,444,{steps:20});await page.mouse.up();
-  await page.mouse.wheel(0,-298);await page.mouse.move(1320,745);
+  async function frameHeavy(){
+    await page.mouse.move(950,470);
+    await page.mouse.down();await page.mouse.move(606,444,{steps:20});await page.mouse.up();
+    await page.mouse.wheel(0,-298);await page.mouse.move(1320,745);
+  }
+  await frameHeavy();
   await page.keyboard.press('m');
-  await page.locator('#sentryCombat').filter({hasText:'基座'}).waitFor();
+  const panel=page.locator('#sentryCombat');
+  await panel.filter({hasText:'基座'}).waitFor();
+  await panel.filter({hasText:'42 mm · 未装头禁射'}).waitFor();
   await page.keyboard.press('m');
   await capture('stowed');
   assert.equal(arm.head_mounted,false);
@@ -81,6 +86,17 @@ asyncio.run(main())
   await capture('assembling');
   await status('已锁紧装头');
   await capture('mounted');
+  await page.keyboard.press('m');
+  await panel.filter({hasText:'已锁紧装头'}).waitFor();
+  await panel.filter({hasText:'42 mm · 裁判锁定'}).waitFor();
+  await page.keyboard.press('m');
+  await page.keyboard.press('o');
+  await page.locator('[data-ref=heavyArm]').filter({hasText:'已锁紧装头'}).waitFor();
+  await page.locator('[data-ref=vr]').filter({hasText:'未连接 · 工作区内'}).waitFor();
+  await page.locator('[data-ref=posture]').filter({hasText:'42 mm · 裁判锁定'}).waitFor();
+  await page.locator('[data-ref=warning]').filter({hasText:'裁判未确认装配'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#operatorHud').waitFor({state:'hidden'});
   assert.equal(arm.head_mounted,true);
   assert.deepEqual(arm.head_pose_local.slice(0,2),[0,0]);
   await page.locator('#headButton').click();
@@ -102,6 +118,49 @@ asyncio.run(main())
   await page.keyboard.up('w');
   await page.keyboard.up('Shift');
   assert.ok(commands.some(v=>v>1.5)&&commands.every(v=>v<=1.60001),JSON.stringify(commands));
+  // Keyboard fallback runs through the same WS input and VR telemetry.
+  await page.keyboard.press('m');
+  await panel.filter({hasText:'未连接'}).waitFor();
+  // Compile the overlay before starting a time-sensitive 150 ms input stream.
+  await page.keyboard.press('i');
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>
+    requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))));
+  await page.keyboard.press('l');
+  await panel.filter({hasText:'离合器激活'}).waitFor();
+  const initial=arm.ee_m[0];
+  await page.keyboard.down('ArrowUp');
+  const jogDeadline=Date.now()+4000;
+  while(arm.ee_m[0]<=initial+.002&&Date.now()<jogDeadline)await page.waitForTimeout(25);
+  await page.keyboard.up('ArrowUp');
+  assert.ok(arm.ee_m[0]>initial+.002,JSON.stringify({arm,errors}));
+  await page.keyboard.down('PageDown');
+  await panel.filter({hasText:'越界限幅 · 车体'}).waitFor();
+  await page.keyboard.up('PageDown');
+  await page.keyboard.press('Enter');
+  await panel.filter({hasText:'夹爪闭合'}).waitFor();
+  await page.keyboard.press('i');
+  await page.keyboard.press('l');
+  await panel.filter({hasText:'未连接'}).waitFor();
+  // In practice the physical latch is the only outstanding gate at spawn.
+  await page.keyboard.press('m');
+  for(const selector of ['#field','[data-timing=free]','#apply'])await page.locator(selector).click();
+  await page.locator('#phase').filter({hasText:'自由训练'}).waitFor();
+  await page.keyboard.press('m');
+  await panel.filter({hasText:'未装头禁射 · 弹量 200/200'}).waitFor();
+  await page.keyboard.press('h');
+  await status('已锁紧装头');
+  await panel.filter({hasText:'42 mm · 已解锁'}).waitFor();
+  if(process.env.HEAVY_SCREENSHOTS)await frameHeavy();
+  await page.keyboard.press('i');
+  await page.waitForFunction(()=>document.querySelector('#sentryCombat').innerText.includes('工作区内'));
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  await capture('workspace');
+  await page.keyboard.press('i');
+  await page.keyboard.press('m');
+  await page.keyboard.press('o');
+  await page.locator('[data-ref=posture]').filter({hasText:'42 mm · 已解锁'}).waitFor();
+  await page.locator('[data-ref=weights]').filter({hasText:'权重已加载'}).waitFor();
+  await capture('operator');
   assert.deepEqual(errors,[]);
 });
 

@@ -63,7 +63,7 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
     await q(row+' small').filter({hasText:/^(驾驶中|导航中)$/}).waitFor({state:'attached'});
     await page.waitForFunction(name=>document.querySelector('#seatLabel').textContent===name,name.split(' · ')[0]);
   }
-  async function hud(name,limit,armed){
+  async function hud(name,limit,armed,assist=armed){
     await press('o');
     await q('#operatorHud').waitFor();
     assert.equal(await q('[data-ref=model]').textContent(),name);
@@ -72,7 +72,7 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
     assert.equal(await q('[data-ref=ammoRow]').isVisible(),armed);
     assert.ok(await q('[data-ref=hp]').isVisible());
     await q('[data-ref=weights]').filter({hasText:'权重已加载'}).waitFor();
-    assert.equal(await q('[data-ref=assist]').isVisible(),armed);
+    assert.equal(await q('[data-ref=assist]').isVisible(),assist);
     if(name==='过洞步兵'){
       // J exchanges supplies outside O, and only toggles the seat flag inside O.
       const coins=state.cars[1].referee.coins;
@@ -153,7 +153,7 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
   await press('m');await press('k');await q('#robotDialog').waitFor();await press('Escape');
   inputs.length=0;
   await press('z');await press('w');
-  await hud('重装',100,false);
+  await hud('重装',100,true,false);
   assert.ok(inputs.some(m=>m.f===1));
   assert.ok(inputs.every(m=>!m.posture&&!m.feed&&!m.fire));
   assert.equal(state.navigation.mode,'autonomous');
