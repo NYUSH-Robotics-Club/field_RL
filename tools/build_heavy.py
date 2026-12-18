@@ -95,7 +95,7 @@ STEEL = {3, 285, 193, 150, 227, 104, 165, 252, 156, 28, 256, 258, 75, 179}
 # Purchased units are counted once per occurrence, including surface-only cases.
 LUMPS = {243: .365, 234: .73, 316: .82, 160: .44, 39: .28, 206: .21, 0: .18,
          257: .27, 247: .27, 335: .103, 202: .19, 47: .095, 331: .038,
-         5: .17, 102: .18, 32: .054, 129: .054, 261: .39, 80: .19, 189: .09,
+         5: .17, 102: .18, 32: .054, 129: .054, 261: .39, 189: .09,
          134: .160, 222: .160}
 DENSITIES = {"steel": 7850, "carbon": 1550, "aluminum": 2700, "polymer": 1120,
              "composite": 1350}
@@ -137,7 +137,7 @@ def finish(k, path):
 def partition(path, center):
     root, k = path[1], path[-1]
     if root in {48, 283} and path[2] in {14, 21, 124}:
-        return ("Wheel" if k in {261, 64, 208, 179, 80} else "Carrier") + str(corner(center))
+        return ("Wheel" if k in {261, 64, 208, 179} else "Carrier") + str(corner(center))
     if root == 42 or (root == 272 and (path[2] == 65 or k in (22, 25, 126))):
         return "DetachHead"
     if root == 272 and path[2] in (72, 211, 280, 333, 201, 236):
@@ -278,7 +278,14 @@ def build(occurrences, catalog, parts, dest):
             inventory[k].update(volume_m3=parts[k].vol, triangles=len(parts[k].f))
         else:
             inventory[k]['children'] = sorted({o.pid for o in occurrences if len(o.path)>1 and o.path[-2]==k})
+    # The sole outboard track sprocket has an air gap to the rear-left
+    # hub. Retain the original STEP inventory, but exclude this occurrence
+    # before generating any mesh, collision bounds or mass properties.
+    excluded = []
     for o in occurrences:
+        if o.path == (290, 48, 21, 80):
+            excluded.append(dict(part=o.pid, path=list(o.path), kg=.190, reason="floating rear-left sprocket"))
+            continue
         k, root = o.pid, o.path[1] if len(o.path)>1 else None
         if k not in parts:
             continue
@@ -311,7 +318,7 @@ def build(occurrences, catalog, parts, dest):
             if span < .016:
                 cap = 0
             cap = {261: 4600, 335: 1150, 331: 470, 47: 1400, 7: 680, 27: 1600, 42: 2000, 25: 4500, 22: 1500, 126: 1200,
-                   235: 980, 9: 790, 80: 920}.get(k, cap)
+                   235: 980, 9: 790}.get(k, cap)
             geometry[k] = simplify(part.v, part.f, int(cap * .61)) if cap else None
         if geometry[k] is not None:
             v, f = geometry[k]
@@ -371,7 +378,8 @@ def build(occurrences, catalog, parts, dest):
                   source_bounds_m=extent(np.vstack(raw)), catalog=inventory, instances=accounting,
                   density_kg_m3=DENSITIES, occurrences=len(occurrences), leaves=len(raw),
                   source_triangles=sum(counts[k]*len(part.f) for k, part in parts.items()),
-                  added_kg=0.0)
+                  excluded=excluded, added_kg=0.0)
+    assert len(excluded) == 1
     assert abs(total['mass_kg']-ledger['source']['mass_kg']) < 1e-10
     head = np.vstack([v for v, _, _ in scene['DetachHead']]).astype('<f4') + arm['dock_m']
     geometry = dict(frame='vehicle_FLU', units='m', asset='heavy.glb', node='DetachHead',
