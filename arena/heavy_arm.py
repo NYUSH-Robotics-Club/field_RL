@@ -19,8 +19,14 @@ def offset(arm):
     return index(arm['grip_offset_m'])
 
 
-def solve(arm, grip):
-    """Elbow-up branch. Counter-rotate the tool so the payload stays level and keyed."""
+def solve(arm, grip, wrist_pitch_offset=0.0, tool_yaw_offset=0.0):
+    """Elbow-up IK. Index about J6 at the keyed reference grip position.
+
+    Pitch sweeps the jaws about the flange. Keep the upstream links on the
+    clearance-checked curve and report the displaced TCP through forward().
+    """
+    if not isfinite(wrist_pitch_offset) or not isfinite(tool_yaw_offset):
+        raise ValueError('无效腕部角度')
     x, y, z = (v - b for v, b in zip(grip, arm['shoulder_m']))
     y -= arm['tool_reach_m']
     z += arm['tool_drop_m']
@@ -50,7 +56,12 @@ def solve(arm, grip):
     dx, dy = x-a*cos(shoulder)*cos(yaw), y-a*cos(shoulder)*sin(yaw)
     heading = atan2(dy, dx)
     angle = atan2(z-a*sin(shoulder), hypot(dx, dy))
-    q = (yaw, shoulder, -shoulder, heading-yaw, angle, -angle, SERVICE-heading-arm['tool_index_rad'])
+    wrist, tool = -angle, SERVICE-heading-arm['tool_index_rad']
+    if wrist_pitch_offset:
+        wrist = _clip(wrist+wrist_pitch_offset, *arm['joints'][5]['range_rad'])
+    if tool_yaw_offset:
+        tool = _clip(tool+tool_yaw_offset, *arm['joints'][6]['range_rad'])
+    q = (yaw, shoulder, -shoulder, heading-yaw, angle, wrist, tool)
     if any(not j['range_rad'][0] <= value <= j['range_rad'][1] for j, value in zip(arm['joints'], q)):
         raise ValueError('关节超出硬限位')
     return q
@@ -114,8 +125,9 @@ def workspace(arm):
             cells[mode].append(dict(kind='segment', start=p, end=q))
     return dict(frame='vehicle_FLU', wrist_shell_m=shell,
                 height_m=[min(.033, paths['stow'][-1][2]), paths['carry'][1][2]],
-                ground_clearance_margin_m=.030, capture_m=.006, tcp_speed_m_s=.18,
-                smoothing_s=.080, cells=cells, paths=paths)
+                ground_clearance_margin_m=.030, capture_m=.006, tcp_speed_m_s=.40,
+                smoothing_s=.060, cells=cells, paths=paths,
+                wrist_camera=dict(position_m=[-.036, .009, -.081], vertical_fov_deg=78))
 
 
 def reachable(arm, point):
@@ -137,9 +149,16 @@ def forward(arm, angles):
     yaw, shoulder, _, swivel, elbow, *_ = angles
     x, y, z = arm['shoulder_m']
     a, b = arm['lengths_m']
+    pitch = elbow+angles[5] if len(angles) > 5 else 0.
+    drop = arm['tool_drop_m']
+    if pitch:
+        # Heavy has coaxial J6/J7 and a purely vertical tool offset.
+        x += drop*sin(pitch)*cos(yaw+swivel)
+        y += drop*sin(pitch)*sin(yaw+swivel)
+        drop *= cos(pitch)
     return (x+a*cos(shoulder)*cos(yaw)+b*cos(elbow)*cos(yaw+swivel),
             y+a*cos(shoulder)*sin(yaw)+b*cos(elbow)*sin(yaw+swivel)+arm['tool_reach_m'],
-            z+a*sin(shoulder)+b*sin(elbow)-arm['tool_drop_m'])
+            z+a*sin(shoulder)+b*sin(elbow)-drop)
 
 
 def _clip(x, lo, hi):

@@ -77,7 +77,10 @@
     <div class="output"><svg><use href="#bolt"/></svg><span>驱动输出</span><div class="meter"><div id="power"></div></div><span id="pct">0%</span></div>
   </div>
   <div id="radar" class="slab"><div class="map-caption"><strong id="scoreMetric">场地概览</strong><span id="count"></span></div><canvas id="mini" width="480" height="300"></canvas></div>
+  <div id="wristInset" hidden><span>腕部 · 6 mm</span></div>
   <div id="views" role="group" aria-label="相机视角"><button id="operatorBtn" title="选手端视角 (O)">操作手 <kbd>O</kbd></button><button data-camera="1">车载</button><button class="selected" data-camera="0">跟随</button><button data-camera="2">全场</button>
+    <button id="wristView" data-camera="3" title="腕部视角 (V)" hidden>腕部视角</button>
+    <button id="wristPip" aria-pressed="false" aria-keyshortcuts="Shift+P" title="跟随视角显示腕部画中画 (Shift+P)" hidden>画中画</button>
     <button id="runeBtn" aria-pressed="false" aria-controls="runePanel" aria-keyshortcuts="B" title="车载视角与能量机关特写 (B)" hidden>风车 <kbd>B</kbd></button>
     <button id="visionBtn" aria-pressed="false" aria-keyshortcuts="U" title="切换能量机关视觉 (U)" hidden><span id="visionLabel">视觉打符</span> <kbd>U</kbd></button>
   </div>
