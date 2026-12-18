@@ -650,6 +650,22 @@ test('Heavy CAD shares LOD buffers, interpolates the mechanism and releases each
   near(car.getObjectByName('JawB').parent.position.x,arm.finger_travel_m/2);
   near(car.getObjectByName('Wheel0').parent.position.z,wheels[0].hub_m[2]+.005);
   near(car.getObjectByName('Wheel0').rotation.y,.5);
+  // Inverting an interpolated, tilted chassis must leave the bench pose
+  // stationary. A latched module instead follows the two gimbal axes.
+  car.position.set(-4.1,1.7,.13);
+  car.rotation.set(.04,.02,-1.5);
+  const stage=[-5.4,3.64,.403];
+  pose.arm={...pose.arm,stage_world:stage,stage_quat:[Math.SQRT1_2,0,0,-Math.SQRT1_2]};
+  car.syncDrive(spec.chassis.hubs,pose,.3,drive);
+  vec(head.getWorldPosition(new V()),new V(...stage));
+  vec(new V(1,0,0).applyQuaternion(head.getWorldQuaternion(new T.Quaternion())),new V(0,-1,0));
+  pose.arm.head_mounted=true;
+  pose.gimbal={joints:{yaw:.4,pitch:.25}};
+  car.syncDrive(spec.chassis.hubs,pose,1,drive);
+  car.syncLauncher(pose,.016,false);
+  vec(head.position,new V(...arm.dock_m));
+  near(head.rotation.z,.4);
+  near(car.getObjectByName('HeadPitch').parent.parent.rotation.y,-.25);
   arena.setView(2);draw();
   for(const part of asset.parts)for(const other of arena.cars)
     assert.equal(other.getObjectByName(part.part).geometry,part.lite);

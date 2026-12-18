@@ -1,7 +1,7 @@
 import {Matrix4,Vector3} from 'three';
 import {sideOf,teamOf,displayTime,numberText,phase,result,metric,progress,padName,roundStatus} from './match.js';
 import {fields} from './arena.js';
-import {heavyStatus,vehicleName} from './vehicles.js';
+import {heavyHint,heavyStatus,vehicleName} from './vehicles.js';
 import {carLabel,hitLabel,matchStatus,powerReadings,postureLabel} from './cross.js';
 
 const pad = n => String(n).padStart(2,'0');
@@ -383,7 +383,7 @@ export function mountOperator({onExit,arena,send}){
       <div class="op-keyset" data-ref="keys">${drivingKeys.map(([code,key,desc])=>`<kbd data-key="${code}">${key}${desc?'<small>'+desc+'</small>':''}</kbd>`).join('')}</div>
       <div class="op-readonly" data-ref="readonly" hidden></div>
       <span class="op-help" data-ref="crossHelp"><span><b>WASD</b> 视角移动</span> · <span><b>Q/E</b> 底盘/小陀螺</span> · <span><b>鼠标</b> 控云台/左键连发</span> · <span><b>Z/X</b> 缩伸头</span> · <span><b>O</b> 退出</span></span>
-      <span class="op-help" data-ref="heavyHelp" hidden><span><b>H</b> 装头/拆头</span> · <span><b>鼠标</b> 控云台</span> · <span><b>左键 / F</b> 发射</span> · <span><b>O</b> 退出</span></span>
+      <span class="op-help" data-ref="heavyHelp" hidden><span><b>H</b> 装拆 · <b>J</b> 换弹</span> · <span><b>鼠标</b> 控云台</span> · <span><b>左键 / F</b> 发射</span> · <span><b>O</b> 退出</span></span>
       <span class="op-help" data-ref="driveHelp" hidden><span><b>WASD</b> 移动</span> · <span><b>Q/E</b> 转向</span> · <span><b>空格</b> 制动</span> · <span><b>O</b> 退出</span></span>
     </div>`;
   document.body.append(hud);
@@ -463,7 +463,7 @@ export function mountOperator({onExit,arena,send}){
     set('ammo',`${r.ammo??'—'} / ${r.ammo_max??'—'}`);
     set('posture',heavy?.module??postureLabel(car.drive?.gimbal));
     hide('round',!r.role);set('round',roundStatus(r));
-    const warning=matchStatus(r);
+    const warning=heavyHint(car)||matchStatus(r);
     hide('warning',!warning);set('warning',warning);
     for(const [i,key] of ['redHp','blueHp'].entries()){
       set(key,s.cars.filter(c=>c.team===i).map(c=>

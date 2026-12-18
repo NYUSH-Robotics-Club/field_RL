@@ -1,5 +1,5 @@
 """Physics for a shared driving practice session. No device connections."""
-from dataclasses import asdict, replace
+from dataclasses import asdict
 import math
 import mujoco as mj
 import numpy as np
@@ -7,7 +7,7 @@ from . import cross, heavy, sentry, cad_package, custom_robot, cross_motion
 from .cross_referee import Referee
 from .league import League, duration
 from .rune import PowerRune
-from .rmul import BUFFER_J, LIMP_LINEAR, LIMP_YAW
+from .rmul import HEAVY, BUFFER_J, LIMP_LINEAR, LIMP_YAW
 from .fiducials import MARKER_ASSET
 from .cart import PARAMETER_BOUNDS, Cart, CartProfile, body, load_profile, parse_vehicle
 
@@ -87,6 +87,9 @@ def assemble(spawns, profiles, configs, teams):
     if motors:
         mechanisms += ('<contact>' + ''.join(contacts) + '</contact>'
                        '<actuator>' + ''.join(motors) + '</actuator>')
+    for i, profile in enumerate(profiles):
+        if profile == 'heavy' and profile in CAD:
+            mechanisms += heavy.constraints(i, configs[profile][0])
     return ''.join(bodies + pools), mechanisms
 
 
@@ -112,6 +115,10 @@ class World:
         # A pending HTTP import can be built and settled before publishing its directory.
         self.packages = dict(staged or {})
         self.seat_profiles = lineup(profile, len(self.spawns), seat_profiles, staged=self.packages)
+        self.stages = {}
+        if 'heavy' in self.seat_profiles and heavy.INSTALLED:
+            from . import terrain as standard
+            self.stages = heavy.staging(self.spawns, self.seat_profiles, field if terrain is standard else None)
         self.configs = {}
         for p in dict.fromkeys(self.seat_profiles):
             if p.startswith('custom:'):
@@ -150,6 +157,8 @@ class World:
             if p in CAD:
                 _, cls = CAD[p]
                 car = cls(self.model, i, cfg, shooter, gimbal, team=self.teams[i])
+                if isinstance(car, heavy.HeavyCart):
+                    car.configure_stage(*self.stages[i])
                 if p not in self.chassis_by_profile:
                     self.chassis_by_profile[p] = car.info(cfg)
                 if isinstance(car, heavy.HeavyCart):
@@ -344,6 +353,8 @@ class World:
         self.output = [0.] * len(self.carts)
         for car in self.carts:
             car.reset()
+            if isinstance(car, heavy.HeavyCart):
+                car.locate(self.data, reset=True)
         if self.referee:
             self.referee.free = self.free
             if not self.free:
@@ -356,11 +367,10 @@ class World:
             self.power_w = [3.] * len(self.carts)
             self.power_limited = [False] * len(self.carts)
             for i, cart in enumerate(self.carts):
-                if self.match and isinstance(cart, heavy.HeavyCart):
+                if self.match and not self.match.duel and isinstance(cart, heavy.HeavyCart):
                     seat = self.match.seats[i]
-                    seat.stats = replace(seat.stats, role='heavy', number=1, hp=400, watts=100,
-                                         allowance=0, heat=0, cooling=0, speed=0)
-                    seat.total_allowance = 0
+                    seat.stats = HEAVY
+                    seat.total_allowance = HEAVY.allowance
                 self.referee.register(i, cart.projectile_type, self.specs[i])
             self.output = [3. / self.power_limit(i) for i in range(len(self.carts))]
             if self.field == 'ul3':
@@ -513,6 +523,9 @@ class World:
                         limping.append(car)
                         self._cap_limp_speed(car)
                 car.prepare(data)
+                if self.match and not self.match.duel and isinstance(car, heavy.HeavyCart):
+                    if car.head_mounted != self.match.seats[i].installed:
+                        self.match.workbench(i, car.head_mounted, at_bench=car.at_stage)
         if self.has_cad:
             mj.mj_step1(self.model, data)
         shots = []

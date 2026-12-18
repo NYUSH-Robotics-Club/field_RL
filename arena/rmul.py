@@ -275,11 +275,14 @@ class Match:
                 or (s.disabled_since is not None and self.now - s.disabled_since >= 3000))
 
     def workbench(self, i, installed, *, at_bench):
-        """External referee event. The supplied cart assets have no modular hardware."""
+        """Accept a local latch event. Upgrading capacity never heals damage."""
         s = self.seats[i]
         if not s.heavy or not self.live(i) or not at_bench:
             raise ValueError('重装模块只能在工作台更换')
         s.installed = installed
+        if installed and s.stats == HEAVY and self.ref.cars[i] == 'large':
+            s.stats = UPGRADED
+            self.ref.max[i] = UPGRADED.hp
 
     def power(self, i, watts, now):
         """One 100 ms settlement per call, Fig. 3-13."""

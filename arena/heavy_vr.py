@@ -3,7 +3,7 @@ from collections import deque
 from math import dist, isfinite
 import time
 
-from .heavy_arm import forward, project, project_cell, solve, transfer, waypoint
+from .heavy_arm import ABOVE, DURATION, LATCH, OVER, PICK, forward, project, project_cell, solve, transfer, waypoint
 
 TIMEOUT = .150
 
@@ -181,11 +181,11 @@ class Teleop:
                 phase = car.phase
                 if car.direction:
                     for i in range(20):
-                        phase = max(0, min(3900, phase+car.direction*(19.5-i)/20))
+                        phase = max(0, min(DURATION, phase+car.direction*(19.5-i)/20))
                         self.coast.append(phase)
                     phase = round(phase)
                 q, _, self.clamp = transfer(self.arm, phase*self.dt)
-                self.mode = 'dock' if phase >= 2750 else 'carry' if phase >= 1150 else 'stow'
+                self.mode = 'dock' if phase >= LATCH else 'carry' if phase >= PICK else 'stow'
                 self.source = 'dock' if car.direction < 0 else 'stow'
                 self.motion = Motion(self.arm, forward(self.arm, q), self.dt)
                 self.closed = self.clamp >= .5
@@ -199,10 +199,15 @@ class Teleop:
             self.align = None
             for seat in ('dock', 'stow'):
                 if (self.mode == seat and closed or self.mode == 'carry' and not closed) and self.near(seat):
+                    if not car.at_stage:
+                        car.hint = car.stage_hint
+                        self.reason = 'reach'
+                        self.closed = self.mode == 'carry'
+                        break
                     self.align = seat
 
     def seat_tip(self, seat):
-        return self.spec['cells'][seat][2]['apex']
+        return self.spec['paths'][seat][-1]
 
     def near(self, seat):
         return dist(self.motion.tip, self.seat_tip(seat)) <= self.spec['capture_m']
@@ -229,22 +234,22 @@ class Teleop:
         goal = None
         if self.returning:
             if carrying:
-                phase = 2250 if self.returning > 0 else 1600
+                phase = OVER if self.returning > 0 else ABOVE
                 goal = forward(self.arm, transfer(self.arm, phase*self.dt)[0])
             else:
-                phase = 3900 if self.mode == 'dock' else 0
+                phase = DURATION if self.mode == 'dock' else 0
                 goal = self.arm['park_grip_m']
             self.closed = carrying
         elif active:
             goal = self.seat_tip(self.align) if self.align else self.target
         m.advance(self.mode, goal)
         seated = goal is not None and not m.remaining and dist(m.tip, goal) < 1e-9
-        # Close only after centring on the lug. Keep it seated until the jaws
+        # Close only after centring on the CAD rim. Keep it seated until the jaws
         # finish closing, and lock it before beginning to open.
         desired = float(carrying or (self.closed and (not self.align or seated)))
         if active or self.returning:
             self.clamp += max(-self.dt/.15, min(self.dt/.15, desired-self.clamp))
-        if seated and self.align and self.clamp == 1.:
+        if seated and self.align and self.clamp == 1. and car.at_stage:
             if carrying:
                 self.mode = self.align
             else:
@@ -256,7 +261,7 @@ class Teleop:
             self.motion = None
             self.returning = 0
             car._pose()
-            if phase == 0 and car.direction < 0 or phase == 3900 and car.direction > 0:
+            if phase == 0 and car.direction < 0 or phase == DURATION and car.direction > 0:
                 car.direction = 0
             return
         head = (tuple(v-d for v, d in zip(m.tip, self.arm['grip_offset_m'])) if carrying
@@ -266,8 +271,14 @@ class Teleop:
     def telemetry(self, car):
         tip = forward(self.arm, car.pose)
         manual = self.motion and not self.coast
-        mode = self.mode if manual else 'dock' if car.phase >= 2750 else 'carry' if car.phase >= 1150 else 'stow'
-        return dict(ee_m=tip, target_m=self.target if manual and self.anchor else tip,
+        mode = self.mode if manual else 'dock' if car.phase >= LATCH else 'carry' if car.phase >= PICK else 'stow'
+        target = tip
+        if manual and self.anchor:
+            target = self.target
+            correction = car.stage_correction(target)
+            if correction is not None:
+                target = tuple(v+d for v, d in zip(target, correction))
+        return dict(ee_m=tip, stow_tip=self.seat_tip('stow'), dock_tip=self.seat_tip('dock'), target_m=target,
                     workspace_mode=mode, workspace_clamped=bool(self.reason), clamp_reason=self.reason,
                     dock_aligned=dist(tip, self.seat_tip('dock')) <= self.spec['capture_m'],
                     holding_head=mode=='carry', gripper_closed=car.clamp >= .5,

@@ -16,9 +16,9 @@
 
 ### 混编比赛与回放
 
-- **三车型混编**　UL3 默认每队一台哨兵、一台过洞步兵和一台[真实 CAD「重装」](docs/HEAVY_REPORT.md)。重装使用四轮麦克纳姆悬挂，按 **H** 让机械臂装头，归位后再按 **H** 拆头。两队可独立换车。按场地和阵容保存录像，兼容 `0.4.0`、`0.5.0`、`1.1.0` 和 `1.2.0` 的控区回放。
-- **[重装 VR 机械臂](docs/heavy-vr-arm-report.md)**　[桥接程序](tools/vr_heavy_bridge.py) 通过 WebSocket `vr_arm` 或 `POST /api/vr-arm` 接入[仿真控制器](arena/heavy_vr.py)。工作区水平肩距 0.272–0.457083 m，车体坐标 Z 为 0.158–0.460 m，方位角 −0.705568 至 +0.566491 rad。各姿态只允许当前工作区内的组合。越界目标投影到最近可达点，末端限速 0.18 m/s，丢失追踪后 150 ms 内停止。
-- **[重装 42 mm 模块](docs/HEAVY_REPORT.md#42-mm-module-and-interlocks)**　[重装模型](arena/heavy.py)与[物理世界](arena/world.py)接入双轴云台和[大弹配置](local-models/heavy-shooter.json)。弹径 42.5 mm，质量 44.5 g，初速上限 16.5 m/s，命中扣 200 HP，每发增加 100 热量。模块配置为每局 100 发，自由训练有 200 发。RMUL 2027 UL3 正赛开局已发放额度为 0，裁判另行确认工作台装配。`head_mounted` 为假时，云台保持回中，供弹和发射锁定。装头不会自动发放额度或解除裁判锁定。见[三维显示](web/arena.js)和[操作手界面](web/operator.js)。
+- **三车型混编**　UL3 每队默认一台哨兵、一台过洞步兵和一台 [CAD 重装](docs/HEAVY_REPORT.md)。重装车头单独放在己方装配区原有的工作台上。选择红方或蓝方 03，留在出生位按 **H** 自动装头。机械臂用 21 秒完成抓取、锁紧和收臂。回到原位再按 **H** 即可拆回工作台。
+- **[重装 VR 机械臂](docs/heavy-vr-arm-report.md)**　[桥接程序](tools/vr_heavy_bridge.py) 通过 WebSocket `vr_arm` 或 `POST /api/vr-arm` 接入[仿真控制器](arena/heavy_vr.py)。也可按 **L** 点动，按 **1** 到取放点，**Enter** 夹紧，**2** 到安装面，确认已对准后按 **Enter** 松爪。**I** 显示工作区。末端限速 0.18 m/s，丢失追踪后 150 ms 内停止。
+- **[重装 42 mm 模块](docs/HEAVY_REPORT.md#42-mm-module-and-interlocks)**　锁紧后裁判自动确认装配。UL3 正赛开局 0 发、全队 200 金币，在补给区按 **J** 用 10 金币兑换 1 发。自由训练开局 200 发。按 **F** 或进入 **O** 操作手视角点左键发射。弹径 42.5 mm，质量 44.5 g，初速约 15.37 m/s，每发增加 100 热量，命中装甲基础伤害 200 HP。
 - **[RMUL 2027 单局规则](docs/rmul-2027-rules.md)**　覆盖 UL3 控区、角色、补给、判罚和结算，以及 UL1 单挑。UL3 全队共享金币，可按角色购买额度。金币买活和战亡后仅靠底盘低速返航是仿真扩展。战亡或停用时装甲灯熄灭。
 - **[Odin1 导航](docs/ODIN1_ZERO_CHEAT_REPORT.md)**　从空图开始，仅用本车观测。全分辨率射线并行计算，建图减少临时分配。物理目标为 500 Hz，雷达以 15 Hz 扫描。红方 01 哨兵的行为树负责出发、争夺控区和返航，见[对抗训练记录](docs/sentry-adversarial-report.md)。
 - **[操作手视觉](docs/camera.md)**　每席的 `ArmorVisionSystem` 用标定相机的 RGB 图像识别装甲，卡尔曼跟踪不读取目标真值。HUD 显示检测、估计和预测。哨兵和过洞步兵均支持装甲辅瞄与 [UC 能量机关跟踪](docs/uc-rune.md)。
@@ -101,8 +101,8 @@ sh start.sh --field ul3 --profile mixed --open
 | O、Esc | 进入操作手视角、返回。U 在 RMUC 哨兵和过洞步兵驾驶席切换「视觉打符」，其他情况下开关队内状态图层 |
 | N、J | [操作手视角](docs/screenshots/sentry/ul3-operator-armor-vision.png)中，N 开关装甲视觉。驾驶哨兵或过洞步兵时，J 切换辅瞄状态，两种车型共用仿真辅瞄。退出视角后 J 恢复补给兑换 |
 | T、H | UL3 正赛中按提示购买额度或用队伍金币买活，桌面和操作手界面均可用 |
-| H、M | 驾驶重装时，H 控制机械臂装头或拆头，M 查看四轮、关节、云台和初速。M 和 O 均显示装头、VR、限幅及 42 mm 模块状态。战亡后 H 按裁判提示买活 |
-| L、I | 退出 O 后，L 切换机械臂点动，I 显示工作区。方向键和 PgUp / PgDn 移动，1、2 选择取放架和顶座，Enter 开合夹爪 |
+| H、M | 驾驶重装时，在装配区出生位按 H 装头或拆头，正赛按 J 换弹，M 查看四轮、关节、云台和初速。M 和 O 均显示装头、VR、限幅及 42 mm 模块状态。战亡后 H 按裁判提示买活 |
+| L、I | 退出 O 后，L 切换机械臂点动，I 显示工作区。方向键和 PgUp / PgDn 移动，1、2 选择车头取放点和安装面，Enter 开合夹爪 |
 | K | 哨兵、过洞步兵和重装打开刷写、调参与回滚，样车打开本席车辆和离线自检 |
 | C、U、F | 选择驾驶席、切换队内状态图层、全屏 |
 | G、F | 过洞步兵、哨兵和已装头重装供弹、发射。重装退出点动后可用方向键控制云台，在 O 中用鼠标瞄准、左键发射 |
@@ -146,7 +146,7 @@ sh start.sh --field ul3 --profile mixed --open
 
 ## 复测
 
-重装 VR 与 42 mm 模块本次在 macOS 上通过 **399/399 项 Python 测试**和 **39/39 项 Node.js 与 Chrome 联机测试**，两组均无跳过。见[验收记录](docs/HEAVY_REPORT.md#verification-results)。
+重装验收覆盖原始 STEP 重建、装配区取放、VR 抓取、正赛兑换和自由训练实弹命中。见[测试与实拍记录](docs/HEAVY_REPORT.md#verification-results)。
 
 在仓库根目录运行。首次执行 UC 测试前请预取参考几何，否则依赖它的用例会跳过。
 
