@@ -166,7 +166,13 @@ class OperatorCameras(HudAssertions, unittest.TestCase):
                         np.testing.assert_allclose(mid, face['face']+.0047*face['normal'], atol=1e-9)
                 for _ in range(30):
                     self.assertEqual(w.data.ncon, before.data.ncon)
-                    self.assertEqual(w.data.ncon, 4*len(w.carts))
+                    # Separate floor-staged modules also have support contacts.
+                    support = [p for p in w.data.contact if any(
+                        m.geom(j).name.endswith('_headBase') for j in p.geom)]
+                    for pair in support:
+                        self.assertTrue(any(m.geom(j).name in ('red_pad', 'blue_pad') for j in pair.geom))
+                        self.assertAlmostEqual(pair.dist, 0., places=8)
+                    self.assertEqual(w.data.ncon-len(support), 4*len(w.carts))
                     np.testing.assert_array_equal(w.data.M, before.data.M)
                     np.testing.assert_array_equal(w.data.qpos, before.data.qpos)
                     for scene in (w, before):

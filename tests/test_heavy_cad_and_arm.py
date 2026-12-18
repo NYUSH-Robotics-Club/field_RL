@@ -28,7 +28,13 @@ class HeavyTests(unittest.TestCase):
         self.assertLess(size, 3_000_000)
         nodes = {n['name'] for n in json.loads(glb[20:20+length])['nodes']}
         self.assertEqual(nodes, spec['groups'].keys())
-        self.assertTrue({'ArmBase','ArmLower','ArmUpper','ArmWrist','DetachHead','HeadDock'} <= nodes)
+        self.assertTrue({'ArmBase','ArmLower','ArmUpper','ArmWrist','DetachHead','JawA','JawB'} <= nodes)
+        self.assertNotIn('HeadDock', nodes)
+        self.assertEqual(ledger['added_kg'], 0.)
+        self.assertEqual(ledger['total']['mass_kg'], ledger['source']['mass_kg'])
+        self.assertEqual(ledger['glb']['triangles'], 155676)
+        self.assertFalse({'pickup','collar'} & {b['name'] for b in spec['boxes']})
+        self.assertAlmostEqual(spec['arm']['dock_m'][2], .05813981443)
         self.assertEqual((len(ledger['catalog']), ledger['occurrences']), (338, 680))
         chassis = spec['chassis']
         self.assertAlmostEqual(chassis['mass_kg'], sum(g['mass_kg'] for g in spec['groups'].values()))
@@ -75,10 +81,15 @@ class HeavyTests(unittest.TestCase):
         w = World('ul3', lane, profile='heavy', free=True)
         car, data = w.carts[0], w.data
         np.testing.assert_allclose(data.qpos[car.slides], 0., atol=.0002)
-        self.assertAlmostEqual(w.model.body_subtreemass[car.body_id], car.config.chassis_mass_kg)
+        self.assertAlmostEqual(w.model.body_mass[car.body_ids].sum(), car.config.chassis_mass_kg)
         for x,y,r,boost in [(1,0,0,False),(1,0,0,True),(-1,0,0,True),(0,1,0,True),
                             (0,-1,0,True),(1,-1,0,True),(0,0,1,True),(0,0,-1,True)]:
             w.reset()
+            # Keep the reverse driving lane clear of the floor-staged head.
+            car.phase = heavy.DURATION
+            car._pose()
+            for _ in range(300):
+                w.step([STOP])
             for _ in range(550):
                 w.step([(x,y,r,boost,False)])
             vx,vy,_ = data.xmat[car.body_id].reshape(3,3).T @ data.qvel[:3]
@@ -116,13 +127,17 @@ class HeavyTests(unittest.TestCase):
                 if c.phase % 25 == 0:
                     matrix = d.xmat[base].reshape(3,3).T
                     np.testing.assert_allclose(matrix@(d.xpos[head]-d.xpos[base]), c.head, atol=1e-8)
-                    if c.clamp == 1.:
-                        tip = d.xpos[grip]-c.arm['tool_drop_m']*d.xmat[grip].reshape(3,3)[:,2]
+                    if c.carrying:
+                        tip = d.xpos[grip]+d.xmat[grip].reshape(3,3) @ [
+                            0, c.arm['tool_reach_m'], -c.arm['tool_drop_m']]
                         np.testing.assert_allclose(matrix@(tip-d.xpos[head]), c.arm['grip_offset_m'], atol=1e-8)
-                    self.assertGreaterEqual(c.head[2], c.arm['dock_m'][2])
+                    self.assertGreater(c.head[2], -.145)
                     self.assertLess(max(abs(d.qpos[c.slides])), .006)
             self.assertEqual(observed, states)
-            self.assertEqual(list(c.head), c.arm[target])
+            if action == 'mount':
+                self.assertEqual(list(c.head), c.arm[target])
+            else:
+                np.testing.assert_allclose(d.xpos[head], c.stage_xyz, atol=1e-9)
             self.assertEqual(c.head_mounted, action == 'mount')
             self.assertFalse(any(x.number for x in d.warning))
         c.heavy_head()
@@ -148,8 +163,8 @@ class HeavyTests(unittest.TestCase):
             c = w.carts[2]
             room.command('driver', dict(type='input', velocity_cmd=True, f=1.4, l=0., r=-.2), .1)
             room.advance(.1, 1)
-            np.testing.assert_allclose(c.controller.clock.command, (1.4, 0., -.2))
-            self.assertEqual((w.referee.hp[2], w.power_limit(2), w.buffers[2]), (400,100,60))
+            np.testing.assert_allclose(c.controller.clock.command, (0., 0., 0.))  # assembly brake
+            self.assertEqual((w.referee.hp[2], w.power_limit(2), w.buffers[2]), (100,50,60))
             self.assertEqual(len(c.armor_world(w.data)), 4)
             self.assertEqual(len(c.led_geom_ids), 8)
             c.disable(w.data)
@@ -193,10 +208,10 @@ class HeavyTests(unittest.TestCase):
                 body = d.body('cart_0_'+link)
                 v, edges, _, _ = meshes[link]
                 vertices = v@body.xmat.reshape(3,3).T + body.xpos
-                for target in ('Frame','HeadDock','DetachHead','Carrier3','Wheel3'):
+                for target in ('Frame','DetachHead','Carrier3','Wheel3','Carrier2','Wheel2'):
                     if link == target:
                         continue
-                    suffix = target.lower() if target.endswith('3') else target
+                    suffix = target.lower() if target[-1].isdigit() else target
                     other = d.body('cart_0' if target == 'Frame' else 'cart_0_'+suffix)
                     points, _, scene, _ = meshes[target]
                     local = ((vertices-other.xpos)@other.xmat.reshape(3,3)).astype('f')
@@ -207,10 +222,10 @@ class HeavyTests(unittest.TestCase):
                     delta = local[edges[:,1]]-start
                     dist = scene.run(start, delta, query='DISTANCE')
                     hit = (dist>1e-5)&(dist<.99999)
-                    if hit.any() and link == 'DetachHead' and target == 'HeadDock':
+                    if hit.any() and link in ('ArmBase','DetachHead') and target == 'Frame':
                         contacts = start[hit]+delta[hit]*dist[hit,None]
-                        self.assertIn(c.head, (c.arm['dock_m'], c.arm['stow_m']))
-                        np.testing.assert_allclose(contacts[:,2], c.head[2], atol=.0001)
+                        z = .01813981443 if link == 'ArmBase' else c.arm['dock_m'][2]
+                        np.testing.assert_allclose(contacts[:,2], z, atol=.0001)
                     elif hit.any() and link.startswith('Jaw') and target == 'DetachHead' and c.clamp:
                         contacts = start[hit]+delta[hit]*dist[hit,None]
                         self.assertLess(np.linalg.norm(contacts-c.arm['grip_offset_m'], axis=1).max(), .03)

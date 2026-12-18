@@ -509,6 +509,8 @@ class Room:
                     self.release_arm(uid)
             elif car.heavy_head(msg.get('action', 'toggle')):
                 self.release_arm(uid)
+            elif car.hint:
+                raise ValueError(car.hint)
             return
         if op == 'vision':
             seat = self.members[uid]
