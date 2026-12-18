@@ -19,6 +19,7 @@ arena/feeds.py
 arena/flash.py
 arena/heavy.py
 arena/heavy_arm.py
+arena/heavy_dock.py
 arena/heavy_vr.py
 arena/league.py
 arena/nav_adapter.py
@@ -107,6 +108,7 @@ tests/test_desktop_browser.py
 tests/test_flash_ui.mjs
 tests/test_heavy_42mm_launcher.py
 tests/test_heavy_cad_and_arm.py
+tests/test_heavy_dock_loads.py
 tests/test_heavy_ui.mjs
 tests/test_heavy_vr_arm.py
 tests/test_heavy_workbench.py
@@ -137,6 +139,7 @@ tools/build_drive.py
 tools/build_heavy.py
 tools/cad_sources.py
 tools/check_live_ui.py
+tools/heavy_dock_cad.py
 tools/import_cad_robot.py
 tools/quickstart.py
 tools/rmsim_cli.py

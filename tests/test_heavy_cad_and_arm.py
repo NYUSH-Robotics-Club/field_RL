@@ -117,6 +117,7 @@ class HeavyTests(unittest.TestCase):
             self.assertTrue(c.heavy_head(action))
             self.assertFalse(c.heavy_head('toggle'))
             observed, last = [], c.pose
+            rear_compression = 0.
             for _ in range(heavy.DURATION):
                 w.step([STOP]*2)
                 if not observed or c.state != observed[-1]:
@@ -132,7 +133,17 @@ class HeavyTests(unittest.TestCase):
                             0, c.arm['tool_reach_m'], -c.arm['tool_drop_m']]
                         np.testing.assert_allclose(matrix@(tip-d.xpos[head]), c.arm['grip_offset_m'], atol=1e-8)
                     self.assertGreater(c.head[2], -.145)
-                    self.assertLess(max(abs(d.qpos[c.slides])), .006)
+                    # Full wrist load at 0.54 m aft loads the rear-left
+                    # spring well beyond the parked 6 mm envelope. Include
+                    # rebound while returning the load to its support.
+                    travel = d.qpos[c.slides]
+                    if heavy.PICK-300 < c.phase < heavy.OVER:
+                        rear_compression = max(rear_compression, travel[2])
+                        self.assertGreater(min(travel), -.010)
+                        self.assertLess(max(travel), .016)
+                    else:
+                        self.assertLess(max(abs(travel)), .006)
+            self.assertGreater(rear_compression, .010)
             self.assertEqual(observed, states)
             if action == 'mount':
                 self.assertEqual(list(c.head), c.arm[target])
