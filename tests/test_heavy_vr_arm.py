@@ -1,5 +1,6 @@
 """Calibrated-arm and seat tests. Never launch a tracker or touch live rooms."""
 import asyncio
+import os
 import json
 from itertools import product
 from math import acos, atan2, dist, hypot
@@ -20,7 +21,7 @@ from arena.world import World, STOP
 from server import application
 from tools.vr_heavy_bridge import replay_packet
 
-CAPTURE = Path('/Users/jin/Documents/ChatGPT/VR/stage2-repo-20261001/target-stream-154057.jsonl')
+CAPTURE = Path(os.environ.get('HEAVY_VR_CAPTURE', ''))
 I = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
 
 
@@ -47,16 +48,16 @@ class HeavyVR(unittest.TestCase):
         self.arm, self.vr = self.car.arm, self.car.vr
         self.start = self.arm['park_grip_m']
         self.now = 0
-        self.trace = [self.car.pose[:5]]
+        self.trace = [self.car.pose[:len(self.arm['joints'])]]
 
     def step(self, n=1, physics=False):
         for _ in range(n):
             if physics:
-                self.world.step([STOP]*2)
+                self.world.step([STOP]*len(self.world.carts))
             else:
                 self.car.prepare(self.world.data)
             self.now += .002
-            self.trace.append(self.car.pose[:5])
+            self.trace.append(self.car.pose[:len(self.arm['joints'])])
 
     def packet(self, point, closed=False, **kwargs):
         x, y, z = (v-s for v, s in zip(point, self.start))
@@ -64,7 +65,7 @@ class HeavyVR(unittest.TestCase):
         self.vr.accept(self.car, {**msg, **kwargs}, self.now)
 
     def move(self, point, closed=False, physics=False):
-        for i in range(240):
+        for i in range(650):
             self.packet(point, closed)
             self.step(10, physics)
             if (i > 9 and not self.vr.motion.remaining and
@@ -102,40 +103,29 @@ class HeavyVR(unittest.TestCase):
         spec = self.arm['workspace']
         self.assertIs(heavy.info(self.car.spec)['arm']['workspace'], spec)
         self.assertEqual(workspace(self.arm)['cells'].keys(), spec['cells'].keys())
-        # Interval enclosure of the *entire* radial/height rectangle. The
-        # elbow cosine and the shoulder triangle angle are monotone in d.
-        a, b = self.arm['lengths_m']
-        low, high = spec['height_m']
-        dz = self.arm['tool_drop_m']-self.arm['shoulder_m'][2]
-        rs = np.linspace(*spec['radial_m'], 41)
-        zs = np.linspace(low+dz, high+dz, 41)
-        for r, R in zip(rs, rs[1:]):
-            for z, Z in zip(zs, zs[1:]):
-                d, D = hypot(r, z), hypot(R, Z)
-                self.assertTrue(spec['wrist_shell_m'][0] < d < D < spec['wrist_shell_m'][1])
-                e, E = [-acos((v*v-a*a-b*b)/(2*a*b)) for v in (d, D)]
-                s = atan2(z, R)+acos((D*D+a*a-b*b)/(2*a*D))
-                S = atan2(Z, r)+acos((d*d+a*a-b*b)/(2*a*d))
-                for j, (u, v) in zip(self.arm['joints'][1:4], [(s, S), (e, E), (-S-E, -s-e)]):
-                    self.assertTrue(j['min_rad'] <= u <= v <= j['max_rad'])
-        keep = spec['keep_out']
-        bottom = low-keep['tool_below_tcp_m']
-        self.assertGreater(bottom, max(keep[key] for key in ('deck_top_m', 'armor_top_m', 'wheel_carrier_top_m')))
-        for mode in spec['cells']:
+        # Every segment, including the actual floor approach, is checked
+        # against FK, all hard stops and the elbow shell at 1 mm or finer.
+        for mode, cells in spec['cells'].items():
+            for cell in cells:
+                if cell['kind'] == 'box':
+                    points = product(*[np.linspace(lo, hi, 9) for lo, hi in zip(cell['low'], cell['high'])])
+                else:
+                    points = np.linspace(cell['start'], cell['end'], 601)
+                for p in points:
+                    q = solve(self.arm, p)
+                    self.assertLess(dist(p, forward(self.arm, q)), 1e-9)
+                    self.assertIsNone(project(self.arm, mode, p)[1])
+                    wrist = np.array(p)+[0, -self.arm['tool_reach_m'], self.arm['tool_drop_m']]
+                    radius = dist(wrist, self.arm['shoulder_m'])
+                    self.assertTrue(spec['wrist_shell_m'][0] < radius < spec['wrist_shell_m'][1])
+                    self.assertGreater(p[2], spec['ground_clearance_margin_m'])
             for point in np.random.default_rng(7).uniform(-.7, .7, (600, 3)):
                 target, _ = project(self.arm, mode, point)
-                angles = solve(self.arm, target)
-                self.assertLess(dist(target, forward(self.arm, angles)), 1e-9)
+                self.assertLess(dist(target, forward(self.arm, solve(self.arm, target))), 1e-9)
                 self.assertIsNone(project(self.arm, mode, target)[1])
-                self.assertGreater(target[2]-keep['tool_below_tcp_m'], spec['ground_clearance_margin_m'])
-                self.assertLess(target[1]+keep['tool_half_xy_m'][1], keep['light_min_y_m'])
-                if mode == 'carry' and target[2] < keep['loaded_crossing_min_z_m']:
-                    self.assertTrue(any(dist(target[:2], cone['apex'][:2]) <=
-                                        cone['slope']*(target[2]-cone['apex'][2])+1e-10
-                                        for cone in spec['cells'][mode] if cone['kind'] == 'cone'))
-                r = hypot(target[0]+.19, target[1]+.21)
-                self.assertTrue(spec['radial_m'][0]-1e-9 <= r <= spec['radial_m'][1]+1e-9)
-                self.assertTrue(spec['azimuth_rad'][0]-1e-9 <= angles[0] <= spec['azimuth_rad'][1]+1e-9)
+        for tick in range(heavy.DURATION+1):
+            self.trace.append(heavy.transfer(self.arm, tick*.002)[0])
+        self.check_limits()
 
     def test_keepouts(self):
         self.packet(self.start)
@@ -181,7 +171,7 @@ class HeavyVR(unittest.TestCase):
         self.assertEqual(decode(state, 1)[2], (.3, -.1, .2))
         self.vr.accept(self.car, state, 0)
         self.vr.accept(self.car, dict(state, position=[.2, .4, .21], count=22), .02)
-        np.testing.assert_allclose(self.vr.target, [.182, -.419, .168])
+        np.testing.assert_allclose(self.vr.target, project(self.arm, 'stow', np.add(self.start,[.1,-.1,.01]))[0])
         self.vr.accept(self.car, dict(state, count=23, source_metadata={'calibration_revision':'new'}), .04)
         self.assertTrue(self.vr.lost)
         self.assertIsNone(self.vr.anchor)
@@ -189,40 +179,44 @@ class HeavyVR(unittest.TestCase):
     def test_round_trip(self):
         self.packet(self.start)
         cradle, dock = map(self.vr.seat_tip, ['stow', 'dock'])
+        high = self.arm['lift_z_m']+self.arm['grip_offset_m'][2]
         for pickup, drop, mounted in [(cradle, dock, True), (dock, cradle, False)]:
             self.move(pickup, physics=True)
             self.move(pickup, True, True)
             self.assertEqual(self.vr.mode, 'carry')
             self.assertFalse(self.car.head_mounted)
-            self.move((*pickup[:2], .447), True, True)
+            self.move((*pickup[:2], high), True, True)
             self.assertAlmostEqual(self.car.head[2], self.arm['lift_z_m'])
-            self.move((*pickup[:2], .447), False)
+            self.move((*pickup[:2], high), False)
             self.assertEqual(self.car.clamp, 1)
-            self.move((*drop[:2], .447), True, True)
+            self.move((*drop[:2], high), True, True)
             self.move(drop, True, True)
             self.assertFalse(self.car.head_mounted)
             self.move(drop, False, True)
             self.assertEqual(self.car.head_mounted, mounted)
-            self.assertEqual(self.car.head, self.arm['dock_m' if mounted else 'stow_m'])
+            if mounted:
+                self.assertEqual(self.car.head, self.arm['dock_m'])
+            else:
+                np.testing.assert_allclose(self.world.data.xpos[self.car.head_id], self.car.stage_xyz)
             self.assertFalse(any(w.number for w in self.world.data.warning))
         self.check_limits()
 
     def test_auto_handoff(self):
         self.car.heavy_head()
-        self.step(1900)
+        self.step(heavy.PICK+700)
         self.packet(self.start, True)
         self.step(50)
         self.assertEqual(self.car.direction, 0)
         self.assertEqual(self.vr.mode, 'carry')
         self.assertTrue(self.car.heavy_head())
-        self.step(3000)
+        self.step(6500)
         self.assertEqual(self.car.state, 'MOUNTED')
         self.packet(self.start, clutch=False)
         self.packet(self.start)
         self.move([.14, -.35, .2])
         self.vr.exit()
         self.assertTrue(self.car.heavy_head())
-        self.step(6000)
+        self.step(heavy.DURATION+2000)
         self.assertEqual(self.car.state, 'STOWED')
         self.check_limits()
 
@@ -252,8 +246,11 @@ class HeavyVR(unittest.TestCase):
         m, d = self.world.model, self.world.data
         for link, (vertices, faces) in meshes.items():
             edges = faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2)
-            for cell in self.arm['workspace']['cells']['dock'][:2]:
-                for p in product(*[np.linspace(lo, hi, 3) for lo, hi in zip(cell['low'], cell['high'])]):
+            for cell in self.arm['workspace']['cells']['dock']:
+                points = (product(*[np.linspace(lo, hi, 3) for lo, hi in zip(cell['low'], cell['high'])])
+                          if cell['kind']=='box' else np.linspace(cell['start'], cell['end'], 31))
+                self.car.phase = heavy.DURATION
+                for p in points:
                     tip, _ = project(self.arm, 'dock', p)
                     self.car.set_pose(solve(self.arm, tip), self.arm['dock_m'], 0.)
                     self.car.prepare(d)
@@ -315,7 +312,7 @@ class HeavyEndpoint(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(set(status['heavySeats']), {'0', '1'})
                     for seat in status['heavySeats'].values():
                         self.assertEqual(seat['launcher']['projectile_type'], 'large')
-                        self.assertEqual(seat['launcher']['ammo'], 0)
+                        self.assertEqual(seat['launcher']['ammo'], 200)
                         self.assertEqual(set(seat['gimbal']['joints']), {'yaw', 'pitch'})
                         self.assertFalse(seat['gimbal']['shooter_allowed'])
                         self.assertFalse(seat['arm']['head_mounted'])

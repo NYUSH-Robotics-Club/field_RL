@@ -53,9 +53,9 @@ class Heavy42mmLauncherTests(unittest.TestCase):
         self.assertGreater(joints['pitch'], 0.15)
 
         # 4. Aim back at opponent front armor plate and fire 42 mm large projectile.
-        # Muzzle at -0.06 rad lands right on opponent front armor center (z≈0.139 m at x≈-2.586 m).
+        # Muzzle at -0.10 rad targets the front plate from the CAD bore height.
         car0.gimbal.target['yaw'] = 0.0
-        car0.gimbal.target['pitch'] = -0.06
+        car0.gimbal.target['pitch'] = -0.10
         for _ in range(150):
             w.step([(0., 0., 0., False, True, False, True, 0., 0., None), STOP])
         fire_level = (0., 0., 0., False, True, True, True, 0., 0., None)

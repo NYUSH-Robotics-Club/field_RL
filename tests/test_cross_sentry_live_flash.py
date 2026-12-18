@@ -72,8 +72,10 @@ class MatchHTTP(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(world.tuning(i+3), before['tuning'])
             cfg = bundle['vehicle']
             self.assertEqual(world.tuning(i)['max_linear_mps'], cfg['max_linear_mps'])
-            masses = world.model.body_subtreemass if i == 2 else world.model.body_mass
-            self.assertAlmostEqual(masses[world.carts[i].body_id], cfg['chassis_mass_kg'])
+            car = world.carts[i]
+            mass = (world.model.body_subtreemass[[car.body_id, car.head_id]].sum()
+                    if i == 2 else world.model.body_mass[car.body_id])
+            self.assertAlmostEqual(mass, cfg['chassis_mass_kg'])
             if i == 2:
                 self.assertEqual(updated['cad'], heavy.definition()['hash'])
                 blue = await post(5, bundle=build(ROOT/'profiles/heavy-ethercat.rmcar.json'))
@@ -128,26 +130,24 @@ class MixedDrive(unittest.TestCase):
         car, blue = w.carts[2], w.carts[5]
         original = dynamics(w)
         self.send(2, 'heavy_head', action='toggle')
-        self.step(1200)
+        self.step(heavy.PICK+200)
         q, v = w.data.qpos.copy(), w.data.qvel.copy()
         tune = dict(max_linear_mps=1.2, max_angular_radps=1.8, linear_accel_mps2=2.,
                     angular_accel_radps2=3., wheel_torque_nm=.6, chassis_mass_kg=22.,
                     spring_n_per_m=5300., damping_ns_per_m=160.)
         rev = self.flash(2, tune=tune)
         self.assertEqual(rev['tuning'], tune)
-        self.assertEqual((car.phase, car.state), (1200, 'LIFTING'))
+        self.assertEqual((car.phase, car.state), (heavy.PICK+200, 'LIFTING'))
         np.testing.assert_array_equal(w.data.qpos, q)
         np.testing.assert_array_equal(w.data.qvel, v)
-        self.assertAlmostEqual(w.model.body_subtreemass[car.body_id], 22.)
+        self.assertAlmostEqual(w.model.body_subtreemass[[car.body_id, car.head_id]].sum(), 22.)
         np.testing.assert_array_equal(w.model.jnt_stiffness[car.slide_ids], 5300.)
         np.testing.assert_array_equal(w.model.dof_damping[w.model.jnt_dofadr[car.slide_ids]], 160.)
         np.testing.assert_array_equal(abs(w.model.actuator_ctrlrange[car.motors]), .6)
+        # A live flash must not defeat the workbench interlock.
         self.send(2, f=5, r=-12, velocity=True)
         self.step(10)
-        np.testing.assert_allclose(car.controller.clock.command, [.04, 0., -.06])
-        self.step(300)
-        np.testing.assert_allclose(car.controller.clock.command, [1.2, 0., -1.8])
-        self.assertLessEqual(abs(w.data.ctrl[car.motors]).max(), .6)
+        np.testing.assert_allclose(car.controller.clock.command, [0., 0., 0.])
         self.send(2, velocity=True, brake=True)
         self.step(heavy.DURATION-car.phase)
         self.assertEqual(car.state, 'MOUNTED')
@@ -162,6 +162,14 @@ class MixedDrive(unittest.TestCase):
             np.testing.assert_array_equal(a, b)
         self.step(car.phase)
         self.assertEqual(car.state, 'STOWED')
+        # Exercise the same SI targets with the arm parked.
+        self.flash(2, tune=tune)
+        self.send(2, f=5, r=-12, velocity=True)
+        self.step(10)
+        np.testing.assert_allclose(car.controller.clock.command, [.04, 0., -.06])
+        self.step(300)
+        np.testing.assert_allclose(car.controller.clock.command, [1.2, 0., -1.8])
+        self.assertLessEqual(abs(w.data.ctrl[car.motors]).max(), .6)
         self.assertFalse(any(x.number for x in w.data.warning))
 
     def test_keyboard_slew_torque_and_independent_reset(self):

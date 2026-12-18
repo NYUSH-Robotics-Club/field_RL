@@ -3,7 +3,7 @@ import {Arena,fields,teams} from './arena.js';
 import {updateCross,matchStatus} from './cross.js';
 import {mountMatchShop,updateTeamUI} from './team-ui.js';
 import {mountLab,startControlLoop} from './lab.js';
-import {profileNames,profileName,customProfile,vehicleName,seatProfile,seatChassis,roomKey,roomQuery} from './vehicles.js';
+import {heavyHint,profileNames,profileName,customProfile,vehicleName,seatProfile,seatChassis,roomKey,roomQuery} from './vehicles.js';
 import {mountRooms,roomLink} from './rooms.js';
 import {mountNavigation} from './navigation.js';
 import {mountOperator} from './operator.js';
@@ -63,6 +63,23 @@ function toast(text){
   toastTimer=setTimeout(()=>$('notice').classList.remove('on'),2800);
 }
 const operatorArmed=()=>seatProfile(state,mine)==='cross'||!!seatChassis(state,mine)?.launcher;
+// A tap lasts through spin-up for one round. Release the request on
+// first debit, loss of control, interlock, reset or timeout.
+let shotRequest=null;
+// J can be acknowledged between render frames. Check the latest same-round
+// ledger for both the mouse-down edge and the spin-up request.
+function triggerSeat(){
+  return (newest?.roundId===state?.roundId&&newest?.cars?newest:state)?.cars?.[mine];
+}
+function triggerHeavy(){
+  const car=triggerSeat();
+  if(!car?.drive?.arm||!active())return;
+  const hint=heavyHint(car);
+  if(hint){toast(hint);return}
+  if(car.referee?.ammo>0&&!car.referee.locked){
+    shotRequest={seat:mine,round:state.roundId,ammo:car.referee.ammo,until:performance.now()+1100};
+  }
+}
 function control(force=false){
   if(!active()&&!force)return;
   const k=code=>Number(held.has(code));
@@ -73,7 +90,11 @@ function control(force=false){
   const yaw=k('ArrowLeft')-k('ArrowRight');
   const pitch=k('ArrowUp')-k('ArrowDown');
   const yaw_step=mouseYawStep,pitch_step=mousePitchStep;
-  const fireKey=k('KeyF')>0;
+  const own=triggerSeat();
+  if(shotRequest&&(shotRequest.seat!==mine||shotRequest.round!==state.roundId||
+      !own?.drive?.arm?.head_mounted||own.referee.locked||own.referee.dead||
+      own.referee.ammo!==shotRequest.ammo||performance.now()>shotRequest.until))shotRequest=null;
+  const fireKey=k('KeyF')>0||!!shotRequest;
   const inputs={...motion,
     feed:k('KeyG')>0||fireKey||mouseLeft,fire:fireKey||mouseLeft||mouseRight,
     // Turret: yaw positive turns counter-clockwise, pitch positive raises the muzzle.
@@ -91,6 +112,7 @@ function releasePointer(){
   if(document.pointerLockElement)document.exitPointerLock?.();
 }
 function release(keepModule=false){
+  shotRequest=null;
   stopJog();
   if(keepModule!==true)lab?.release();
   releasePointer();
@@ -333,9 +355,9 @@ function armKey(e){
   else if(e.code==='Enter'){
     if(!e.repeat){jog.closed=!jog.closed;jogPacket()}
   }else if(e.code==='Digit1'||e.code==='Digit2'){
-    const spec=seatChassis(state,mine).arm;
-    const seat=e.code==='Digit1'?'stow':'dock';
-    jog.delta=spec.workspace.cells[seat][2].apex.map((v,i)=>v-jog.origin[i]);
+    if(!arm.at_stage){toast('请先开到己方装配区取放位置');return true}
+    const tip=e.code==='Digit1'?arm.stow_tip:arm.dock_tip;
+    jog.delta=tip.map((v,i)=>v-jog.origin[i]);
   }else return false;
   return true;
 }
@@ -366,7 +388,7 @@ window.addEventListener('keydown',e=>{
   }
   // Driving an armed profile takes F for the launcher in every view; otherwise F stays fullscreen.
   if(e.code==='KeyF'&&!blocked()&&armed&&(operating||(mine>=0&&!watching()))){
-    e.preventDefault();if(!e.repeat)press(e.code,true);return;
+    e.preventDefault();if(!e.repeat){triggerHeavy();press(e.code,true)}return;
   }
   if(e.repeat)return;
   if(e.code==='KeyH'&&!blocked()&&active()&&state.cars[mine]?.drive?.arm&&!state.cars[mine].referee?.dead){
@@ -374,6 +396,12 @@ window.addEventListener('keydown',e=>{
   }
   if((e.code==='KeyT'||e.code==='KeyH')&&!blocked()&&active()&&!$('matchShop').hidden){
     e.preventDefault();$(e.code==='KeyT'?'buyAmmo':'buyRevive').click();return;
+  }
+  if(e.code==='KeyJ'&&!blocked()&&active()&&state.cars[mine]?.drive?.arm&&state.field==='ul3'&&!state.free){
+    e.preventDefault();
+    if(state.cars[mine].referee?.can_exchange)send('exchange',{seat:mine,lots:1});
+    else toast('请在己方补给区兑换，每发需 10 金币');
+    return;
   }
   if(operating&&!blocked()&&opHud.key(e.code)){e.preventDefault();return}
   if(e.code==='KeyJ'&&!blocked()&&active()&&state.cars[mine]?.referee?.can_exchange){
@@ -400,6 +428,9 @@ function lockRefused(){
 document.addEventListener('pointerlockerror',lockRefused);
 trackEl.addEventListener('mousedown',e=>{
   if(!operating||!operatorArmed()||!active()||blocked())return;
+  if(e.button===0&&state.cars[mine]?.drive?.arm){
+    triggerHeavy();mouseLeft=true;control();
+  }
   if(document.pointerLockElement!==trackEl){
     try{
       if(trackEl.requestPointerLock)trackEl.requestPointerLock()?.catch(lockRefused);

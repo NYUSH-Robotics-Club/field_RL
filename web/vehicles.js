@@ -53,7 +53,14 @@ export function wheelReadings(drive,i,steer=i%2){
   return [read('rpm',1),steer?read('steer',180/Math.PI):'固定',read('travel',1000)];
 }
 const clampLabels={floor:'地面',chassis:'车体',transfer_clearance:'搬运净空',
-  stow_approach:'取放架',dock_approach:'顶座',reach:'臂展'};
+  stow_approach:'装配区',dock_approach:'安装面',reach:'臂展'};
+export function heavyHint(car){
+  const arm=car?.drive?.arm,r=car?.referee;
+  if(!arm||r?.dead)return '';
+  if(!arm.head_mounted)return arm.hint||'未装头：请先在装配区按 H 装头';
+  if(r?.ammo===0&&r.role==='heavy')return '弹量 0：在补给区按 J 兑换 42 mm 弹丸，或切换自由训练';
+  return '';
+}
 export function heavyStatus(car){
   const {arm,launcher,gimbal}=car.drive,vr=arm.vr;
   const link=vr?.tracking_lost?'追踪丢失保护':vr?.clutch?'离合器激活':vr?.connected?'已连接':'未连接';
@@ -110,12 +117,12 @@ function sentryTelemetry(api){
       const lines=[
         status.vr,
         '末端 XYZ  '+pos+' m',
-        '基座 / 肩 / 肘 / 腕 / 工具  '+deg.join(' / '),
+        '基座 / 肩 / 调平 / 回转 / 肘 / 腕 / 工具  '+deg.join(' / '),
         (arm.gripper_closed?'夹爪闭合':'夹爪张开')+' · '+status.latch+(arm.dock_aligned?' · 已对准':''),
         status.module+(l?' · 弹量 '+l.ammo+'/'+l.ammo_max+' · 热量 '+r?.heat+'/'+r?.heat_max:''),
         ...(j?['云台 Y '+angle(j.yaw)+' / P '+angle(j.pitch)+' · 初速 '+Number(l?.launch_speed??0).toFixed(1)+' m/s']:[]),
         'I 工作区 · L 点动开关 · 方向键 XY · PgUp/Dn Z',
-        '1 取放架 · 2 顶座 · Enter 夹爪 · H 自动'
+        '1 取放点 · 2 安装面 · Enter 夹爪 · H 自动'
       ];
       const text=lines.join('\n');
       if(combatLine.textContent!==text)combatLine.textContent=text;

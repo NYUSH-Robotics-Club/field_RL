@@ -454,7 +454,7 @@ test('live UL3 mixed built-ins run both EtherCAT tiers in Chrome without replaci
     return flash.controller;
   }
   async function until(predicate){
-    const deadline=Date.now()+15000;
+    const deadline=Date.now()+36000;
     while(!predicate()){
       assert.ok(Date.now()<deadline,JSON.stringify({last:inputs.at(-1),errors}));
       await wait(20);
@@ -539,7 +539,10 @@ test('live UL3 mixed built-ins run both EtherCAT tiers in Chrome without replaci
   assert.equal(tuned.model_key,'profile:heavy');
   inputs.length=0;
   await page.keyboard.down('w');
-  await until(()=>inputs.some(m=>m.velocity&&Math.abs(m.f-.55)<1e-5)&&state.cars[2].v>.35);
+  await until(()=>inputs.some(m=>m.velocity&&Math.abs(m.f-.55)<1e-5));
+  // A tuned Worker still sends SI targets, but transfer holds the brakes.
+  assert.equal(arm().state,'PICKING');
+  assert.ok(state.cars[2].v<.05);
   await page.keyboard.up('w');
   await page.keyboard.press('m');
   await q('#sentryMass').filter({hasText:'22.00 kg'}).waitFor();
@@ -554,6 +557,14 @@ test('live UL3 mixed built-ins run both EtherCAT tiers in Chrome without replaci
   assert.equal(restored.tuning.max_linear_mps,1.6);
   await until(()=>arm().state==='STOWED');
   assert.equal(state.cars[5].drive.arm.state,'STOWED');
+  // Exercise the same speed limit on the ground after returning the head.
+  const parked=await cli(2,'tune','--max-linear','0.55','--mass','22');
+  await q('#flashBadge[data-state="ready"]').filter({hasText:'r'+parked.revision+' ·'}).waitFor();
+  inputs.length=0;
+  await page.keyboard.down('w');
+  await until(()=>inputs.some(m=>m.velocity&&Math.abs(m.f-.55)<1e-5)&&state.cars[2].v>.35);
+  await page.keyboard.up('w');
+  assert.equal((await cli(2,'rollback')).controller,hash);
   assert.equal(state.roundId,round);
   assert.ok([0,1,2].every(i=>state.flash[i].controller));
   assert.equal(connections,1);

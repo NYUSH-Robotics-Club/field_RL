@@ -715,7 +715,10 @@ function prepareArticulated(asset,chassis,software){
       parts.push({part,full,mid:keep?full:compactGeometry(points,rgb,indices,.013,rim),
         lite:keep?full:compactGeometry(points,rgb,indices,heavy ? .041 : .029,rim)});
     }
-    if(heavy&&name==='Frame'){
+    if(heavy&&name==='DetachHead'&&chassis.arm.pitch_index){
+      batch(name,index.slice(0,chassis.arm.pitch_index));
+      batch('HeadPitch',index.slice(chassis.arm.pitch_index));
+    }else if(heavy&&name==='Frame'){
       const frame=[],paint=[];
       for(let j=0;j<index.length;j+=3){
         const i=index[j];
@@ -777,17 +780,13 @@ function armOverlay(base,arm){
   const root=add(base,new T.Group());
   root.name='HeavyWorkspace';
   const line=new T.LineBasicMaterial({color:cyan,transparent:true,opacity:.32,depthWrite:false});
+  const nominal=arm.workspace.paths.stow.at(-1);
   function wire(cells){
     const points=[];
     const edge=(p,q)=>points.push(new V(...p),new V(...q));
     for(const cell of cells){
-      if(cell.kind==='cone'){
-        const [x,y,z]=cell.apex,r=cell.height*cell.slope;
-        const rim=i=>[x+r*Math.cos(i*PI/8),y+r*Math.sin(i*PI/8),z+cell.height];
-        for(let i=0;i<16;i++){
-          edge(rim(i),rim(i+1));
-          if(i%4===0)edge(cell.apex,rim(i));
-        }
+      if(cell.kind==='segment'){
+        edge(cell.start,cell.end);
         continue;
       }
       const [a,b,c]=cell.low,[x,y,z]=cell.high;
@@ -797,15 +796,29 @@ function armOverlay(base,arm){
         edge(l[i],l[(i+1)%4]);edge(h[i],h[(i+1)%4]);edge(l[i],h[i]);
       }
     }
-    return add(root,new T.LineSegments(new T.BufferGeometry().setFromPoints(points),line));
+    const mesh=add(root,new T.LineSegments(new T.BufferGeometry().setFromPoints(points),line));
+    // Move the pickup and approach vertices to the per-seat route. Keep
+    // the crossing height and the dock fixed for both floor and UL3.
+    const pickup=points.flatMap((p,i)=>p.x===nominal[0]?[i]:[]);
+    return {mesh,points,pickup};
   }
   const layers=Object.entries(arm.workspace.cells).map(([key,cells])=>[key,wire(cells)]);
   const marker=make(root,new T.SphereGeometry(.010,12,8),basic(cyan));
-  const ring=make(root,new T.TorusGeometry(.032,.002,6,32),basic(0xffbd63),...arm.workspace.cells.dock[2].apex);
+  const ring=make(root,new T.TorusGeometry(.032,.002,6,32),basic(0xffbd63),...arm.workspace.paths.dock.at(-1));
   return state=>{
     root.visible=!!state;
     if(!state)return;
-    for(const [key,mesh] of layers)mesh.visible=state.workspace_mode===key;
+    for(const [key,{mesh,points,pickup}] of layers){
+      mesh.visible=state.workspace_mode===key;
+      if(!mesh.visible||!pickup.length||!state.stow_tip)continue;
+      const [x,y,z]=state.stow_tip,position=mesh.geometry.attributes.position;
+      for(const i of pickup){
+        const p=points[i];
+        position.setXYZ(i,x,p.y+y-nominal[1],p.z===nominal[2]?z:p.z);
+      }
+      position.needsUpdate=true;
+      mesh.geometry.computeBoundingSphere();
+    }
     marker.position.fromArray(state.target_m);
     marker.material.color.set(state.workspace_clamped?0xff9f43:cyan);
     ring.material.color.set(state.dock_aligned?0x52ff94:0xffbd63);
@@ -824,8 +837,8 @@ function mountArm(base,parents,arm){
     parents[j.node]=pivot;
     return {pivot,axis:new V(...j.axis),key:j.name};
   });
-  parents.HeadDock=base;
   const head=parents.DetachHead=add(base,new T.Group(),...arm.stow_m);
+  const inv=new T.Quaternion(),orientation=new T.Quaternion();
   const a=parents.JawA=add(pivot,new T.Group());
   const b=parents.JawB=add(pivot,new T.Group());
   const lerp=T.MathUtils.lerp;
@@ -836,6 +849,15 @@ function mountArm(base,parents,arm){
     }
     const p=to?.head_pose_local??arm.stow_m,q=from?.head_pose_local??p;
     head.position.set(lerp(q[0],p[0],t),lerp(q[1],p[1],t),lerp(q[2],p[2],t));
+    head.quaternion.identity();
+    if(to?.stage_world&&!to.head_mounted&&!to.holding_head){
+      // Invert the interpolated base, so even sub-frame turns leave the
+      // module resting on the field, with its original world orientation.
+      inv.copy(base.quaternion).invert();
+      head.position.fromArray(to.stage_world).sub(base.position).applyQuaternion(inv);
+      const [w,x,y,z]=to.stage_quat;
+      head.quaternion.copy(inv).multiply(orientation.set(x,y,z,w));
+    }
     b.position.x=arm.finger_travel_m*lerp(from?.clamp??0,to?.clamp??0,t);
     a.position.x=-b.position.x;
   };
@@ -858,6 +880,14 @@ function articulatedRobot(asset,car,number,chassis){
   headGroup.name='TurretHead';
   if(gimbal)base.turret={yawGroup,headGroup,yawAxis,pitchAxis};
 
+  let payloadPitch;
+  const [cadYaw,cadPitch]=gimbal?.cad_bore_rad??[0,0];
+  const pitchInCAD=new V().copy(pitchAxis).applyAxisAngle(Z,cadYaw);
+  if(syncArm){
+    const offset=new V(...pitchPivot).sub(new V(...chassis.arm.dock_m)).applyAxisAngle(Z,cadYaw);
+    payloadPitch=add(parents.DetachHead,new T.Group(),...offset.toArray());
+    parents.HeadPitch=add(payloadPitch,new T.Group(),...offset.negate().toArray());
+  }
   let flash=null;
   if(chassis?.launcher){
     const tip=gimbal?.muzzle_tip??[.2,0,0];
@@ -917,6 +947,10 @@ function articulatedRobot(asset,car,number,chassis){
     for(let i=0;i<meshes.length;i++)meshes[i].geometry=asset.parts[i][level];
   };
   const shade=shadow(base,chassis.ground_z_m+.004,asset.shadowMap);
+  if(syncArm){
+    const chassisParts=[badges,shade,...meshes.filter(m=>!['DetachHead','HeadPitch'].includes(m.name))];
+    base.showChassis=visible=>{for(const part of chassisParts)part.visible=visible};
+  }
   base.syncDrive=(hubs,drive,blend=1,prev=drive)=>{
     syncArm?.(drive.arm,blend,prev.arm);
     let travel=0;
@@ -941,8 +975,15 @@ function articulatedRobot(asset,car,number,chassis){
     headGroup.quaternion.setFromAxisAngle(pitchAxis,from?.pitch??0)
       .slerp(target.setFromAxisAngle(pitchAxis,joints?.pitch??0),t);
     if(syncArm&&parents.DetachHead){
-      if(drive?.arm?.head_mounted)parents.DetachHead.quaternion.copy(yawGroup.quaternion);
-      else parents.DetachHead.quaternion.identity();
+      if(drive?.arm?.head_mounted){
+        // The p162 bore is pitched and yawed in STEP. Zero the two CAD
+        // rotations as the jaws release, then apply the measured encoders.
+        const open=1-T.MathUtils.lerp(prev.arm?.clamp??0,drive.arm.clamp,t);
+        parents.DetachHead.quaternion.copy(yawGroup.quaternion)
+          .multiply(target.setFromAxisAngle(Z,-cadYaw*open));
+        payloadPitch.quaternion.setFromAxisAngle(pitchInCAD,
+          T.MathUtils.lerp(from?.pitch??0,joints?.pitch??0,t)-cadPitch*open);
+      }else payloadPitch.quaternion.identity();
     }
     if(!flash)return;
     const l=drive?.launcher;
@@ -1443,7 +1484,10 @@ export class Arena{
     for(let i=0;i<this.cars.length;i++){
       const obj=this.cars[i],car=state.cars[i];
       if(!obj)continue;
-      obj.visible=this.view!==1||obj!==focus;
+      const cockpit=this.view===1&&obj===focus;
+      const loose=car?.drive?.arm?.stage_world&&!car.drive.arm.head_mounted;
+      obj.visible=!cockpit||!!loose;
+      obj.showChassis?.(!cockpit);
       if(obj.missingPose)continue;
       let amount=blend,drive=car?.drive,fromDrive;
       if(obj.poses){
@@ -1488,7 +1532,8 @@ export class Arena{
       far=Math.max(150,height+20);
       cam.position.set(0,0,height);cam.up.set(0,1,0);cam.lookAt(0,0,0);
     }else if(this.view===1){
-      const head=focus.cameraMount??focus.turret?.headGroup;
+      const parked=focus.profile==='heavy'&&!focus.currDrive?.arm?.head_mounted;
+      const head=parked?null:focus.cameraMount??focus.turret?.headGroup;
       dir.set(1,0,0);
       if(head){
         head.updateWorldMatrix(true,false);
@@ -1498,8 +1543,8 @@ export class Arena{
         else cam.position.set(.05,0,.045).applyQuaternion(quat).add(pos);
       }else{
         quat.copy(focus.quaternion);
-        dir.applyAxisAngle(Y,PI*8/180+this.pitch).applyAxisAngle(Z,this.orbit);
-        cam.position.set(.16,0,.21).applyQuaternion(quat).add(focus.position);
+        dir.applyAxisAngle(Y,(parked?0:PI*8/180)+this.pitch).applyAxisAngle(Z,this.orbit);
+        cam.position.set(parked?.24:.16,0,parked?.20:.21).applyQuaternion(quat).add(focus.position);
       }
       // Follow the head's forward axis while keeping the horizon level over bumps.
       cam.up.copy(Z);

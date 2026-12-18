@@ -46,18 +46,24 @@ def pitch(a):
     return np.array([[cos(a), 0, -sin(a)], [0, 1, 0], [sin(a), 0, cos(a)]])
 
 
+# p44 upper face against p287. The J2 shaft intersects the p87 yaw axis.
+DOCK_Z = .05813981443
+SHOULDER = np.array([-.190, -.137, DOCK_Z+.042])
+
+
 def arm_geometry():
-    arm = dict(shoulder_m=[-.190, -.210, .20214], lengths_m=[.190, .410],
-               tool_drop_m=.096, grip_offset_m=[.105, -.207, .165],
-               stow_m=[0, .170, .190], dock_m=[0, 0, .128], lift_z_m=.282,
-               park_grip_m=[.082, -.319, .158], finger_travel_m=.013)
+    arm = dict(shoulder_m=SHOULDER.tolist(), lengths_m=[.190, .410],
+               tool_drop_m=.010, tool_reach_m=.102,
+               grip_offset_m=[.105, -.077, .238], dock_m=[0, 0, DOCK_Z],
+               stow_m=[-.54, .22, .27033651513], lift_z_m=.300,
+               park_grip_m=[.082, -.235, .210], finger_travel_m=.013)
     a, b = arm["lengths_m"]
     arm["joints"] = [
         dict(name=name, node=node, pivot_m=pivot, axis=axis, range_rad=limits)
         for name, node, pivot, axis, limits in zip(
-            JOINTS, ["ArmBase", "ArmLower", "ArmUpper", "ArmWrist", "Gripper"],
-            [arm["shoulder_m"], ZERO, X*a, X*b, ZERO], [Z, -Y, -Y, -Y, Z],
-            [(-1, 1), (.1, 2.8), (-2.7, -.1), (-1.8, 1.8), (-1, 1)])
+            JOINTS, ["ArmBase", "ArmLower", "Level", "Swivel", "ArmUpper", "ArmWrist", "Gripper"],
+            [arm["shoulder_m"], ZERO, X*a, ZERO, ZERO, X*b, ZERO], [Z, -Y, -Y, Z, -Y, -Y, Z],
+            [(-1, 3.12), (.1, 2.8), (-2.8, -.1), (-2, 2), (-1.8, 1.8), (-1.8, 1.8), (-3.12, 1)])
     ]
     q = transfer(arm, 0)[0]
     arm["standby_rad"] = q
@@ -128,11 +134,11 @@ def partition(path, center):
 
 def placement(group, root, arm, wheel):
     """Map exported positions into each rigid link's joint frame."""
-    base = np.array([-.190, -.137, .10014])
+    base = SHOULDER
     if group == "Frame":
         return np.eye(3), ZERO
     if group == "DetachHead":
-        return np.eye(3), -.05813981443*Z
+        return np.eye(3), -DOCK_Z*Z
     if group.startswith(("Wheel", "Carrier")):
         return np.eye(3), -wheel["cad_hub_m"]
     if group in ("ArmBase", "ArmLower"):
@@ -149,56 +155,24 @@ def placement(group, root, arm, wheel):
         R = pitch(-.118) @ rz(.056834)
         return R, -R @ [-.005, -.1265, .05368]
     R = np.diag([1, -1, -1]) @ rz(-.374 if root == 58 else -.0568)
+    if root == 58:
+        # Orient the original claw towards the exposed pitch bracket.
+        t = np.arctan2(arm['tool_reach_m'], arm['tool_drop_m'])
+        R = np.array([[1, 0, 0], [0, cos(t), -sin(t)], [0, sin(t), cos(t)]]) @ R
     return R, -R @ [.1665, .0896, .073]
 
 
 def poses(arm):
     """GLB rest transforms (xyzw), independent of parent order in the reader."""
     p = np.array(arm['shoulder_m'])
-    yaw, lower, elbow, _, _ = arm['standby_rad']
-    out = dict(HeadDock=(ZERO, 0, 0), DetachHead=(np.array(arm['stow_m']), 0, 0))
+    yaw, lower, _, swivel, elbow, _, _ = arm['standby_rad']
+    out = dict(DetachHead=(np.array(arm['dock_m']), 0, 0))
     for group, y, a, length in [('ArmBase', yaw, 0, 0), ('ArmLower', yaw, lower, .19),
-                                ('ArmUpper', yaw, lower+elbow, .41), ('ArmWrist', yaw, 0, 0),
+                                ('ArmUpper', yaw+swivel, elbow, .41), ('ArmWrist', yaw+swivel, 0, 0),
                                 ('Gripper', 0, 0, 0), ('JawA', 0, 0, 0), ('JawB', 0, 0, 0)]:
         out[group] = (p, y, a)
         p = p + length * (rz(y) @ pitch(a) @ X)
     return out
-
-
-def hardware(scene, records):
-    """Keyed docking rings, bridge posts, cradle and outboard pickup lug."""
-    def prism(group, center, radius, height, color, sides=32, scale=1.):
-        a = np.arange(sides) * (2*pi/sides) + pi/sides
-        xy = radius*np.array([np.cos(a), scale*np.sin(a)]).T
-        v = np.array([(*point, z) for z in (-height/2, height/2) for point in xy]) + center
-        f = []
-        for i in range(sides):
-            j = (i+1) % sides
-            f.extend([(i, j, i+sides), (i+sides, j, j+sides)])
-        for i in range(1, sides-1):
-            f.extend([(0, i+1, i), (sides, sides+i, sides+i+1)])
-        scene[group].append((v, np.array(f), color))
-        mass = radius**2 * scale * sides/2 * sin(2*pi/sides) * height * 620
-        records[group].append((mass, np.array(center), box_inertia(mass, extent(v))))
-
-    # Bridge from the exported J0 seat, above the rear shock and wheel sweep.
-    prism("HeadDock", [-.190, -.137, .062], .028, .088, SLATE, 12)
-    prism("HeadDock", [-.190, -.137, .032], .033, .008, GOLD)
-    prism("HeadDock", [-.190, -.1735, .113], .045, .014, CARBON, 4, 2.)
-    prism("HeadDock", [-.190, -.210, .118], .033, .004, GOLD)
-    for y, z, start in [(0, .128, .058), (.17, .190, .059)]:
-        for dx in (-.049, .049):
-            for dy in (-.032, .032):
-                prism("HeadDock", [dx, y+dy, (start+z-.026)/2], .010, z-start-.026, ALLOY, 8)
-        for r, dz, h, c in [(.079, -.021, .010, SLATE), (.074, -.012, .008, GOLD),
-                            (.078, -.004, .008, CARBON)]:
-            prism("HeadDock", [0, y, z+dz], r, h, c)
-        for i in range(8):
-            a = i*pi/4
-            prism("HeadDock", [.073*cos(a), y+.073*sin(a), z-.004], .0035, .007, TEAL, 6)
-    prism("DetachHead", [.061, -.136, .094], .078, .018, SLATE, 4, 1.65)
-    prism("DetachHead", [.104, -.206, .127], .014, .060, ALLOY)
-    prism("DetachHead", [.105, -.207, .165], .023, .026, GOLD, 12)
 
 
 def contact_boxes():
@@ -215,14 +189,14 @@ def contact_boxes():
         "battery": (-215, -123, -33, 162, 18, 69),
         "light": (-147, 138, 167, 254, 67, 176),
         "deck": (-105, 105, 60, 210, 21, 121),
-        "collar": (-75, 75, -75, 75, 21, 128),
+        "yawBearing": (-60, 60, -60, 60, 21, 58),
     }
     head = {
         "headBase": (-80, 82, -74, 75, 0, 151),
-        "headBody": (-309, 258, -126, 93, 151, 324),
+        "headBody": (-309, 138, -127, 93, 142, 324),
+        "muzzle": (138, 258, -30, 52, 205, 301),
         "headBack": (-315, -140, -119, 88, 324, 359),
         "headTop": (-338, -72, -54, 40, 359, 568),
-        "pickup": (6, 128, -229, -45, 85, 178),
     }
     for group, sections in (("Frame", frame), ("DetachHead", head)):
         for name, bounds in sections.items():
@@ -260,6 +234,7 @@ def build(occurrences, catalog, parts, dest):
     buckets, scene, records, regions = (defaultdict(list) for _ in range(4))
     raw, accounting, source, inventory = [], [], [], {}
     geometry = {}
+    pitch_batches = []
     counts = Counter(o.pid for o in occurrences)
     for k, name in catalog.items():
         inventory[k] = dict(name=name, count=counts[k], assembly=k not in parts)
@@ -301,7 +276,11 @@ def build(occurrences, catalog, parts, dest):
         if geometry[k] is not None:
             v, f = geometry[k]
             if len(f):
-                scene[group].append(((v @ o.R.T + o.p) @ R.T + p, f, finish(k, o.path)))
+                # Keep one GLB node for the removable module, with an index
+                # boundary between the yaw cradle and pitched CAD parts.
+                pitched = root == 42 or (root == 272 and o.path[2] in (65, 72, 211, 280, 333))
+                batch = pitch_batches if pitched else scene[group]
+                batch.append(((v @ o.R.T + o.p) @ R.T + p, f, finish(k, o.path)))
 
     for (group, unit, key), items in buckets.items():
         vol = sum(i[0] for i in items)
@@ -319,7 +298,9 @@ def build(occurrences, catalog, parts, dest):
         source.append((mass, c, tensor))
         records[group].append((mass, R@c+p, R@tensor@R.T))
         accounting.append(dict(part=unit, usage=key, group=group, kg=mass, kind=kind))
-    hardware(scene, records)
+
+    arm['pitch_index'] = sum(f.size for _, f, _ in scene['DetachHead'])
+    scene['DetachHead'].extend(pitch_batches)
     transforms = poses(arm)
     groups, rest, nodes = {}, [], {}
     for group, items in records.items():
@@ -356,10 +337,20 @@ def build(occurrences, catalog, parts, dest):
                   source_bounds_m=extent(np.vstack(raw)), catalog=inventory, instances=accounting,
                   density_kg_m3=DENSITIES, occurrences=len(occurrences), leaves=len(raw),
                   source_triangles=sum(counts[k]*len(part.f) for k, part in parts.items()),
-                  added_kg=total['mass_kg']-combine(source, ZERO)['mass_kg'])
+                  added_kg=0.0)
+    assert abs(total['mass_kg']-ledger['source']['mass_kg']) < 1e-10
+    head = np.vstack([v for v, _, _ in scene['DetachHead']]).astype('<f4') + arm['dock_m']
+    geometry = dict(frame='vehicle_FLU', units='m', asset='heavy.glb', node='DetachHead',
+                    mounted=dict(translation_m=arm['dock_m'], quaternion_xyzw=[0, 0, 0, 1],
+                                 grip_m=np.add(arm['dock_m'], arm['grip_offset_m']),
+                                 bounds_m=extent(head)),
+                    pivot_candidates=dict(
+                        yaw=dict(node='DetachHead', pivot_m=arm['dock_m'], axis=Z, basis='p44 / p287'),
+                        pitch=dict(node='DetachHead', pivot_m=[-.025, 0., DOCK_Z+.180],
+                                   axis=-Y, basis='p19 / p173 shaft in yaw-neutral FLU')))
     dest.mkdir(parents=True, exist_ok=True)
     (dest/"heavy.glb").write_bytes(data)
-    for key, obj in (("model", spec), ("budget", ledger)):
+    for key, obj in (("model", spec), ("budget", ledger), ("head-geometry", geometry)):
         (dest/f"heavy-{key}.json").write_text(json.dumps(clean(obj), ensure_ascii=False, indent=2,
                                                          allow_nan=False)+"\n", encoding="utf8")
     print(stats, total)

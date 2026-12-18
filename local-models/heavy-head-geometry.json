@@ -4,22 +4,63 @@
   "asset": "heavy.glb",
   "node": "DetachHead",
   "mounted": {
-    "translation_m": [0, 0, 0.128],
-    "quaternion_xyzw": [0, 0, 0, 1],
-    "grip_m": [0.105, -0.207, 0.293],
-    "bounds_m": [[-0.337565213, -0.229216293, 0.128], [0.25809014, 0.09330245, 0.63632874]]
+    "translation_m": [
+      0,
+      0,
+      0.05813981443
+    ],
+    "quaternion_xyzw": [
+      0,
+      0,
+      0,
+      1
+    ],
+    "grip_m": [
+      0.105,
+      -0.077,
+      0.29613981443
+    ],
+    "bounds_m": [
+      [
+        -0.33756521344,
+        -0.12675473094,
+        0.05813981454
+      ],
+      [
+        0.25809013844,
+        0.09330245107,
+        0.56646855026
+      ]
+    ]
   },
   "pivot_candidates": {
-    "yaw": {"node": "HeadDock", "pivot_m": [0, 0, 0.128], "axis": [0, 0, 1], "basis": "collar centre"},
-    "pitch": {"node": "DetachHead", "pivot_m": [-0.0255, -0.0165, 0.3655], "axis": [0, -1, 0], "basis": "mounted headBody proxy centre"}
-  },
-  "forward_clearance": {
-    "head_max_x_m": 0.25809014,
-    "front_vertices_x_gt_m": 0.2,
-    "front_vertices_y_m": [-0.02257911, 0.05178064],
-    "front_vertices_z_m": [0.35599583, 0.42842699],
-    "frame_max_x_m": 0.3033515,
-    "frame_max_z_m": 0.17586066,
-    "note": "Mounted neutral GLB vertex extrema only. No moving-axis or external clearance certification."
+    "yaw": {
+      "node": "DetachHead",
+      "pivot_m": [
+        0,
+        0,
+        0.05813981443
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "basis": "p44 / p287"
+    },
+    "pitch": {
+      "node": "DetachHead",
+      "pivot_m": [
+        -0.025,
+        0.0,
+        0.23813981443
+      ],
+      "axis": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "basis": "p19 / p173 shaft in yaw-neutral FLU"
+    }
   }
 }
