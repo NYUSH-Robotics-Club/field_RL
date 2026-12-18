@@ -109,7 +109,10 @@ class Motion:
                     end = via
         distance = dist(self.ref, end)
         if distance > 1e-10:
-            k = min(1., self.limit/distance)
+            # Reserve velocity for the moving suspension reference at pickup.
+            stow = self.arm['workspace']['paths']['stow'][-1]
+            reserve = min(1., .4+max(0., dist(self.ref, stow)-.05)*10)
+            k = min(1., reserve*self.limit/distance)
             self.ref = tuple(a+k*(b-a) for a, b in zip(self.ref, end))
             self.remaining = self.window
         if self.remaining:
@@ -224,6 +227,9 @@ class Teleop:
         if self.last is not None and self.age > TIMEOUT:
             self.hold(True)
         if self.coast:
+            if car.phase < LATCH <= self.coast[0] and not car.seat_ready:
+                car.dock.blocked = True
+                return
             car.phase = self.coast.popleft()
             car._pose()
             return
@@ -250,6 +256,9 @@ class Teleop:
         if active or self.returning:
             self.clamp += max(-self.dt/.15, min(self.dt/.15, desired-self.clamp))
         if seated and self.align and self.clamp == 1. and car.at_stage:
+            if carrying and self.align == 'dock' and not car.seat_ready:
+                car.dock.blocked = True
+                return
             if carrying:
                 self.mode = self.align
             else:
@@ -278,7 +287,13 @@ class Teleop:
             correction = car.stage_correction(target)
             if correction is not None:
                 target = tuple(v+d for v, d in zip(target, correction))
-        return dict(ee_m=tip, stow_tip=self.seat_tip('stow'), dock_tip=self.seat_tip('dock'), target_m=target,
+        # The wireframe and proximity checks use the sag-compensated
+        # endpoint. Jog commands stay in reference space to apply it once.
+        reference = self.seat_tip('stow')
+        delta = car.stage_correction(reference)
+        pickup = reference if delta is None else tuple(x+d for x, d in zip(reference, delta))
+        return dict(ee_m=tip, stow_tip=pickup, stow_reference=reference,
+                    dock_tip=self.seat_tip('dock'), target_m=target,
                     workspace_mode=mode, workspace_clamped=bool(self.reason), clamp_reason=self.reason,
                     dock_aligned=dist(tip, self.seat_tip('dock')) <= self.spec['capture_m'],
                     holding_head=mode=='carry', gripper_closed=car.clamp >= .5,

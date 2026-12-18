@@ -316,6 +316,8 @@ class HeavyEndpoint(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(set(seat['gimbal']['joints']), {'yaw', 'pitch'})
                         self.assertFalse(seat['gimbal']['shooter_allowed'])
                         self.assertFalse(seat['arm']['head_mounted'])
+                        self.assertEqual(seat['dock_load']['status'], 'UNMOUNTED')
+                        self.assertEqual(seat['dock_load']['wrench'], [0.]*6)
                         self.assertFalse(seat['arm']['vr']['connected'])
                     self.assertEqual((await client.post(path, json=msg, headers=auth)).status, 400)
                     await ws.send_json(dict(type='seat', i=0))
