@@ -209,6 +209,7 @@ tools/check_live_ui.py
 tools/cross_motion_oracle.py
 tools/deploy_cross_definition.py
 tools/heavy_dock_cad.py
+tools/heavy_path_audit.py
 tools/import_cad_robot.py
 tools/quickstart.py
 tools/rmsim_cli.py

@@ -34,7 +34,7 @@ class WorkbenchTests(unittest.TestCase):
         world = World('ul3', profile='mixed')
         for car, sign in zip(world.heavies, (1,-1)):
             self.assertEqual(world.model.body_rootid[car.head_id], car.head_id)
-            np.testing.assert_allclose(world.data.xpos[car.head_id], [-5.43*sign, 3.74*sign, .403])
+            np.testing.assert_allclose(world.data.xpos[car.head_id], [-5.412*sign, 3.74*sign, .403])
             self.assertTrue(car.at_stage)
             m, d, k = world.model, world.data, car.head_id
             payload = m.body_rootid == k
@@ -69,6 +69,44 @@ class WorkbenchTests(unittest.TestCase):
             self.assertFalse(car.heavy_head('detach'))
             self.assertTrue(car.head_mounted)
             self.assertTrue(world.match.seats[car.index].installed)
+
+    def test_parking_offsets_both_benches(self):
+        w = World('ul3', profile='mixed', free=True)
+        for car, sign in zip(w.heavies, (1, -1)):
+            q = w.data.qpos[car.qpos_adr:car.qpos_adr+7]
+            q[:2] += [.008, -.010*sign]
+            mj.mju_quatIntegrate(q[3:], np.array([0., 0., .006*sign]), 1.)
+            car.locate(w.data)
+            self.assertTrue(car.heavy_head())
+        for tick in range(heavy.DURATION):
+            w.step([STOP]*6)
+            for c in w.heavies:
+                self.assertEqual(c.phase, tick+1)
+                self.assertLess(abs(c.joint_rates[:7]).max(), 3.)
+                self.assertLess(abs(c.joint_accel[:7]).max(), 90.)
+        for c in w.heavies:
+            self.assertTrue(c.head_mounted)
+            self.assertLess(c.dock.wrist_peak[1], 1.5)
+            self.assertLess(c.dock.misalignment, .01)
+        self.assertFalse(any(x.number for x in w.data.warning))
+
+    def test_reject_missed_bar_and_open_finger(self):
+        w = World('ul3', profile='mixed')
+        c = w.carts[2]
+        c.phase = heavy.PICK-1
+        c._pose()
+        c.prepare(w.data)
+        c.prepare(w.data)
+        self.assertTrue(c._check_grasp(w.data))
+        q = w.data.joint(c.payload).qpos
+        q[1] += .009
+        self.assertFalse(c._check_grasp(w.data))
+        c.direction = 1
+        c.prepare(w.data)
+        self.assertFalse(c.carrying or w.data.eq_active[c.grasp])
+        self.assertTrue(c.dock.blocked)
+        w.data.qpos[c.arm_q][-1] = 0.
+        self.assertFalse(c._check_grasp(w.data))
 
     def test_blue_vr_latch_in_match(self):
         world = World('ul3', profile='mixed')
@@ -120,7 +158,8 @@ class WorkbenchTests(unittest.TestCase):
         start = car.arm['park_grip_m']
         pickup, dock = vr.seat_tip('stow'), vr.seat_tip('dock')
         for target, closed, mode in [(start,False,'stow'),(pickup,False,'stow'),
-                                     (pickup,True,'carry'),(dock,True,'carry'),(dock,False,'dock')]:
+                                     (pickup,True,'carry'),(dock,True,'carry'),(dock,False,'dock'),
+                                     (start,False,'dock')]:
             x,y,z = np.subtract(target,start).tolist()
             for _ in range(750):
                 vr.accept(car, dict(position=[-y,x,z],clutch=True,gripper=closed), world.tick*.002)
@@ -137,9 +176,9 @@ class WorkbenchTests(unittest.TestCase):
         # Bring a live opposing Sentry into the unobstructed west lane.
         car, opponent = world.carts[2:4]
         data = world.data
-        data.qpos[opponent.qpos_adr:opponent.qpos_adr+2] = [-5.19,-.07]
+        data.qpos[opponent.qpos_adr:opponent.qpos_adr+2] = [-4.922,-.07]
         # Aim through the gap between the two parked teammates.
-        car.gimbal.target['yaw'] = -1.654
+        car.gimbal.target['yaw'] = 0.
         car.gimbal.target['pitch'] = -.022
         for _ in range(800):
             world.step([STOP]*6)

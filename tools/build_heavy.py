@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from arena.heavy_arm import JOINTS, transfer, workspace
+from arena.heavy_arm import JOINTS, SERVICE, STAGE_XY, transfer, workspace
 from tools.build_cross import ROOT, combine, shift
 from tools.build_sentry import (ZERO, box_inertia, clean, corner, extent, glb,
                                 read_part, simplify, split_step)
@@ -51,12 +51,27 @@ DOCK_Z = .05813981443
 SHOULDER = np.array([-.190, -.137, DOCK_Z+.042])
 
 
+YAW = .0641702082
+ELEVATION = .1470942236
+PIVOT = np.array([-.025, 0., DOCK_Z+.180])
+DOCK = np.array([0., -.001, DOCK_Z+.160])
+# p27 inner cylindrical axes define the pad frame. p89 horn centres
+# are measured in this frame. All dimensions from the pinned AP214 file.
+CLAW_R = np.array([[.364217943063, -.930158724843, .046368486589],
+                   [-.931312915285, -.363832357319, .016800880698],
+                   [.001242870015, -.049302752632, -.998783106514]])
+CLAW_P = np.array([.166291910835, .093839102547, .167701115723])
+PAD_DATUM = .0948
+
+
 def arm_geometry():
     arm = dict(shoulder_m=SHOULDER.tolist(), lengths_m=[.190, .410],
-               tool_drop_m=.010, tool_reach_m=.102,
-               grip_offset_m=[.105, -.077, .238], dock_m=[0, 0, DOCK_Z],
-               stow_m=[-.54, .22, .27033651513], lift_z_m=.300,
-               park_grip_m=[.082, -.235, .210], finger_travel_m=.013)
+               tool_drop_m=PAD_DATUM+.0105, tool_reach_m=0., tool_index_rad=.40, service_yaw_rad=SERVICE,
+               grip_offset_m=[.014, 0., .127], dock_m=DOCK.tolist(),
+               stow_m=[*STAGE_XY, .27033651513], lift_z_m=.299,
+               park_grip_m=[.113, -.276, .071], finger_angle_rad=.4198018,
+               jaw_pivots_m={k: [0., sign*.037175, .048288283-PAD_DATUM]
+                             for k, sign in [('JawA', -1), ('JawB', 1)]})
     a, b = arm["lengths_m"]
     arm["joints"] = [
         dict(name=name, node=node, pivot_m=pivot, axis=axis, range_rad=limits)
@@ -75,12 +90,13 @@ def arm_geometry():
 # records are the same pale alloy. Preserve that finish on machined surfaces.
 ALLOY, CARBON, RUBBER, GOLD, TEAL, SLATE = "cad1ee", "2c394c", "222935", "f7a52b", "14988f", "546a83"
 PLATES = {51, 97, 143, 196, 245, 295, 79, 225, 15, 178, 307, 215, 110, 302,
-          138, 309, 180, 70, 276, 118, 55, 219, 326, 254, 144, 229, 152, 240, 209}
+          138, 309, 180, 70, 276, 118, 55, 219, 326, 254, 144, 229, 152, 240, 209, 244}
 STEEL = {3, 285, 193, 150, 227, 104, 165, 252, 156, 28, 256, 258, 75, 179}
 # Purchased units are counted once per occurrence, including surface-only cases.
 LUMPS = {243: .365, 234: .73, 316: .82, 160: .44, 39: .28, 206: .21, 0: .18,
          257: .27, 247: .27, 335: .103, 202: .19, 47: .095, 331: .038,
-         5: .17, 102: .18, 32: .054, 129: .054, 261: .39, 80: .19, 189: .09}
+         5: .17, 102: .18, 32: .054, 129: .054, 261: .39, 80: .19, 189: .09,
+         134: .160, 222: .160}
 DENSITIES = {"steel": 7850, "carbon": 1550, "aluminum": 2700, "polymer": 1120,
              "composite": 1350}
 
@@ -90,12 +106,19 @@ def material(k, path):
         return "steel"
     if k in PLATES:
         return "carbon"
-    if k in {10, 103, 149, 24, 174, 27, 199}:
+    if k in {22, 126, 91, 162}:
+        return "aluminum"
+    if k in {84, 67, 10, 103, 149, 24, 174, 27, 199}:
         return "polymer"
     return "composite" if 272 in path else "aluminum"
 
 
 def finish(k, path):
+    if path[1] == 272:
+        if path[2] == 65 or k in (25, 22, 126):
+            return RUBBER if k in (84, 25, 189) else CARBON
+        if path[2] in (72, 211, 280, 333):
+            return ALLOY
     if k in (261, 27, 335, 84, 102):
         return RUBBER
     if k in (307, 215):
@@ -115,8 +138,12 @@ def partition(path, center):
     root, k = path[1], path[-1]
     if root in {48, 283} and path[2] in {14, 21, 124}:
         return ("Wheel" if k in {261, 64, 208, 179, 80} else "Carrier") + str(corner(center))
-    if root in {272, 42, 24, 149, 102}:
+    if root == 42 or (root == 272 and (path[2] == 65 or k in (22, 25, 126))):
         return "DetachHead"
+    if root == 272 and path[2] in (72, 211, 280, 333, 201, 236):
+        return "PitchCradle"
+    if root in (272, 24, 149, 102):
+        return "YawCradle"
     if root in {226, 87, 264, 33, 316, 151, 288, 227, 158, 94, 336}:
         return "ArmBase"
     if root in {307, 160, 215, 269, 77, 266, 293, 139, 259, 104, 78, 54}:
@@ -126,8 +153,9 @@ def partition(path, center):
     if root == 253:
         return "ArmWrist"
     if root == 58:
-        if k in (7, 27, 85):
-            return "JawA" if center[0] > .166 else "JawB"
+        side = (CLAW_R @ (center-CLAW_P))[1]
+        if k in (7, 27, 85, 89, 263) or (k == 231 and abs(side) > .03):
+            return "JawA" if side < 0 else "JawB"
         return "Gripper"
     return "Frame"
 
@@ -137,8 +165,11 @@ def placement(group, root, arm, wheel):
     base = SHOULDER
     if group == "Frame":
         return np.eye(3), ZERO
-    if group == "DetachHead":
-        return np.eye(3), -DOCK_Z*Z
+    if group == "YawCradle":
+        return rz(-YAW), -DOCK_Z*Z
+    if group in ("DetachHead", "PitchCradle"):
+        R = pitch(-ELEVATION)
+        return R @ rz(-YAW), PIVOT-R@PIVOT-(DOCK if group == "DetachHead" else PIVOT)
     if group.startswith(("Wheel", "Carrier")):
         return np.eye(3), -wheel["cad_hub_m"]
     if group in ("ArmBase", "ArmLower"):
@@ -154,11 +185,11 @@ def placement(group, root, arm, wheel):
             return R, .185*X - R @ [.180, -.135, .075]
         R = pitch(-.118) @ rz(.056834)
         return R, -R @ [-.005, -.1265, .05368]
-    R = np.diag([1, -1, -1]) @ rz(-.374 if root == 58 else -.0568)
     if root == 58:
-        # Orient the original claw towards the exposed pitch bracket.
-        t = np.arctan2(arm['tool_reach_m'], arm['tool_drop_m'])
-        R = np.array([[1, 0, 0], [0, cos(t), -sin(t)], [0, sin(t), cos(t)]]) @ R
+        R = CLAW_R
+        pivot = arm['jaw_pivots_m'].get(group, ZERO)
+        return R, -R@CLAW_P - PAD_DATUM*Z - pivot
+    R = np.diag([1, -1, -1]) @ rz(-.0568)
     return R, -R @ [.1665, .0896, .073]
 
 
@@ -166,11 +197,13 @@ def poses(arm):
     """GLB rest transforms (xyzw), independent of parent order in the reader."""
     p = np.array(arm['shoulder_m'])
     yaw, lower, _, swivel, elbow, _, _ = arm['standby_rad']
-    out = dict(DetachHead=(np.array(arm['dock_m']), 0, 0))
+    out = dict(DetachHead=(DOCK, 0, 0), PitchCradle=(PIVOT, 0, 0), YawCradle=(DOCK_Z*Z, 0, 0))
     for group, y, a, length in [('ArmBase', yaw, 0, 0), ('ArmLower', yaw, lower, .19),
                                 ('ArmUpper', yaw+swivel, elbow, .41), ('ArmWrist', yaw+swivel, 0, 0),
                                 ('Gripper', 0, 0, 0), ('JawA', 0, 0, 0), ('JawB', 0, 0, 0)]:
-        out[group] = (p, y, a)
+        if group in ('Gripper', 'JawA', 'JawB'):
+            y = SERVICE
+        out[group] = (p+rz(y) @ arm["jaw_pivots_m"].get(group, ZERO), y, a)
         p = p + length * (rz(y) @ pitch(a) @ X)
     return out
 
@@ -192,13 +225,17 @@ def contact_boxes():
         "yawBearing": (-60, 60, -60, 60, 21, 58),
     }
     head = {
-        "headBase": (-80, 82, -74, 75, 0, 151),
-        "headBody": (-309, 138, -127, 93, 142, 324),
-        "muzzle": (138, 258, -30, 52, 205, 301),
-        "headBack": (-315, -140, -119, 88, 324, 359),
-        "headTop": (-338, -72, -54, 40, 359, 568),
+        "headBase": (-68, 65, -50, 50, 0, 92),
+        "muzzle": (65, 268, -37, 37, 26, 99),
+        "headHandle": (-55, 55, -5, 5, 122, 132),
+        "headWheel": (80, 140, -79, -37, 47, 101),
     }
-    for group, sections in (("Frame", frame), ("DetachHead", head)):
+    yaw = {"case": (-80, 60, -70, 70, 0, 145)}
+    pitch_boxes = {"magazine": (-258, -90, -101, 99, 12, 196),
+                   "mast": (-245, 22, -45, 53, 269, 376),
+                   "truss": (-89, -32, -27, 27, 105, 270)}
+    for group, sections in (("Frame", frame), ("DetachHead", head),
+                            ("YawCradle", yaw), ("PitchCradle", pitch_boxes)):
         for name, bounds in sections.items():
             lo, hi = np.array(bounds).reshape(3, 2).T
             yield dict(group=group, name=name, pos=(lo+hi)/2000, size=(hi-lo)/2000)
@@ -234,7 +271,6 @@ def build(occurrences, catalog, parts, dest):
     buckets, scene, records, regions = (defaultdict(list) for _ in range(4))
     raw, accounting, source, inventory = [], [], [], {}
     geometry = {}
-    pitch_batches = []
     counts = Counter(o.pid for o in occurrences)
     for k, name in catalog.items():
         inventory[k] = dict(name=name, count=counts[k], assembly=k not in parts)
@@ -253,6 +289,10 @@ def build(occurrences, catalog, parts, dest):
         group = partition(o.path, bounds.mean(0))
         wheel = wheels[int(group[-1])] if group[-1].isdigit() else None
         R, p = placement(group, root, arm, wheel)
+        if group == 'DetachHead' and k in (22, 126):
+            # Centre the two 100 mm CNC blocks in the 100 mm p280/p333
+            # channel. Their exported positions penetrate p280 by 0.151 mm.
+            p = p + .000150632*Y
         unit = next((j for j in o.path if j in LUMPS), k)
         key = o.usage[:o.path.index(unit)]
         buckets[group, unit, key].append((part.vol, o.R@part.center+o.p,
@@ -270,17 +310,13 @@ def build(occurrences, catalog, parts, dest):
                 cap = min(cap, 410)
             if span < .016:
                 cap = 0
-            cap = {261: 4600, 335: 1150, 331: 470, 47: 1400, 7: 360, 27: 220,
+            cap = {261: 4600, 335: 1150, 331: 470, 47: 1400, 7: 680, 27: 1600, 42: 2000, 25: 4500, 22: 1500, 126: 1200,
                    235: 980, 9: 790, 80: 920}.get(k, cap)
             geometry[k] = simplify(part.v, part.f, int(cap * .61)) if cap else None
         if geometry[k] is not None:
             v, f = geometry[k]
             if len(f):
-                # Keep one GLB node for the removable module, with an index
-                # boundary between the yaw cradle and pitched CAD parts.
-                pitched = root == 42 or (root == 272 and o.path[2] in (65, 72, 211, 280, 333))
-                batch = pitch_batches if pitched else scene[group]
-                batch.append(((v @ o.R.T + o.p) @ R.T + p, f, finish(k, o.path)))
+                scene[group].append(((v @ o.R.T + o.p) @ R.T + p, f, finish(k, o.path)))
 
     for (group, unit, key), items in buckets.items():
         vol = sum(i[0] for i in items)
@@ -299,8 +335,6 @@ def build(occurrences, catalog, parts, dest):
         records[group].append((mass, R@c+p, R@tensor@R.T))
         accounting.append(dict(part=unit, usage=key, group=group, kg=mass, kind=kind))
 
-    arm['pitch_index'] = sum(f.size for _, f, _ in scene['DetachHead'])
-    scene['DetachHead'].extend(pitch_batches)
     transforms = poses(arm)
     groups, rest, nodes = {}, [], {}
     for group, items in records.items():
@@ -345,8 +379,8 @@ def build(occurrences, catalog, parts, dest):
                                  grip_m=np.add(arm['dock_m'], arm['grip_offset_m']),
                                  bounds_m=extent(head)),
                     pivot_candidates=dict(
-                        yaw=dict(node='DetachHead', pivot_m=arm['dock_m'], axis=Z, basis='p44 / p287'),
-                        pitch=dict(node='DetachHead', pivot_m=[-.025, 0., DOCK_Z+.180],
+                        yaw=dict(node='YawCradle', pivot_m=DOCK_Z*Z, axis=Z, basis='p44 / p287'),
+                        pitch=dict(node='PitchCradle', pivot_m=PIVOT,
                                    axis=-Y, basis='p19 / p173 shaft in yaw-neutral FLU')))
     dest.mkdir(parents=True, exist_ok=True)
     (dest/"heavy.glb").write_bytes(data)

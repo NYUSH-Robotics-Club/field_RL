@@ -31,10 +31,15 @@ class HeavyTests(unittest.TestCase):
         self.assertTrue({'ArmBase','ArmLower','ArmUpper','ArmWrist','DetachHead','JawA','JawB'} <= nodes)
         self.assertNotIn('HeadDock', nodes)
         self.assertEqual(ledger['added_kg'], 0.)
+        moving = sorted(r['part'] for r in ledger['instances'] if r['group'] == 'DetachHead')
+        self.assertEqual(moving, [22,25,42,67,84,91,126,134,162,189,209,209,217,240,244])
+        self.assertTrue({'PitchCradle', 'YawCradle'} <= nodes)
+        self.assertAlmostEqual(spec['groups']['DetachHead']['mass_kg'], 1.65227524052)
+        self.assertEqual(spec['arm']['grip_offset_m'], [.014, 0., .127])
         self.assertEqual(ledger['total']['mass_kg'], ledger['source']['mass_kg'])
-        self.assertEqual(ledger['glb']['triangles'], 155676)
+        self.assertEqual(ledger['glb']['triangles'], 160424)
         self.assertFalse({'pickup','collar'} & {b['name'] for b in spec['boxes']})
-        self.assertAlmostEqual(spec['arm']['dock_m'][2], .05813981443)
+        self.assertAlmostEqual(spec['arm']['dock_m'][2], .21813981443)
         self.assertEqual((len(ledger['catalog']), ledger['occurrences']), (338, 680))
         chassis = spec['chassis']
         self.assertAlmostEqual(chassis['mass_kg'], sum(g['mass_kg'] for g in spec['groups'].values()))
@@ -131,22 +136,20 @@ class HeavyTests(unittest.TestCase):
                     if c.carrying:
                         tip = d.xpos[grip]+d.xmat[grip].reshape(3,3) @ [
                             0, c.arm['tool_reach_m'], -c.arm['tool_drop_m']]
-                        np.testing.assert_allclose(matrix@(tip-d.xpos[head]), c.arm['grip_offset_m'], atol=1e-8)
+                        np.testing.assert_allclose(d.xmat[head].reshape(3,3).T@(tip-d.xpos[head]), c.arm['grip_offset_m'], atol=1e-8)
                     self.assertGreater(c.head[2], -.145)
-                    # Full wrist load at 0.54 m aft loads the rear-left
-                    # spring well beyond the parked 6 mm envelope. Include
-                    # rebound while returning the load to its support.
+                    # The outboard pickup now loads the rear-right spring.
                     travel = d.qpos[c.slides]
                     if heavy.PICK-300 < c.phase < heavy.OVER:
-                        rear_compression = max(rear_compression, travel[2])
+                        rear_compression = max(rear_compression, travel[3])
                         self.assertGreater(min(travel), -.010)
                         self.assertLess(max(travel), .016)
                     else:
                         self.assertLess(max(abs(travel)), .006)
-            self.assertGreater(rear_compression, .010)
+            self.assertGreater(rear_compression, .001)
             self.assertEqual(observed, states)
             if action == 'mount':
-                self.assertEqual(list(c.head), c.arm[target])
+                np.testing.assert_allclose(c.head, c.arm[target], atol=.0001)
             else:
                 np.testing.assert_allclose(d.xpos[head], c.stage_xyz, atol=1e-9)
             self.assertEqual(c.head_mounted, action == 'mount')
@@ -219,16 +222,18 @@ class HeavyTests(unittest.TestCase):
                 body = d.body('cart_0_'+link)
                 v, edges, _, _ = meshes[link]
                 vertices = v@body.xmat.reshape(3,3).T + body.xpos
-                for target in ('Frame','DetachHead','Carrier3','Wheel3','Carrier2','Wheel2'):
+                for target in ('Frame','DetachHead','Carrier3','Wheel3','Carrier2','Wheel2',
+                               'Carrier0','Wheel0','YawCradle','PitchCradle'):
                     if link == target:
                         continue
                     suffix = target.lower() if target[-1].isdigit() else target
+                    suffix = {'YawCradle':'yaw', 'PitchCradle':'pitch'}.get(target, suffix)
                     other = d.body('cart_0' if target == 'Frame' else 'cart_0_'+suffix)
                     points, _, scene, _ = meshes[target]
                     local = ((vertices-other.xpos)@other.xmat.reshape(3,3)).astype('f')
                     if (np.any(points.max(0) <= local.min(0)+.0001) or
                             np.any(local.max(0) <= points.min(0)+.0001)):
-                        continue  # Includes flush seating against the collar.
+                        continue  # Includes flush seating against the support.
                     start = local[edges[:,0]]
                     delta = local[edges[:,1]]-start
                     dist = scene.run(start, delta, query='DISTANCE')
@@ -237,6 +242,13 @@ class HeavyTests(unittest.TestCase):
                         contacts = start[hit]+delta[hit]*dist[hit,None]
                         z = .01813981443 if link == 'ArmBase' else c.arm['dock_m'][2]
                         np.testing.assert_allclose(contacts[:,2], z, atol=.0001)
+                    elif hit.any() and link == 'DetachHead' and target == 'PitchCradle':
+                        # The seated block slides along two zero-clearance guide
+                        # faces. No contact allowed at the hopper or the mast.
+                        self.assertGreaterEqual(tick, heavy.OVER)
+                        pts = start[hit]+delta[hit]*dist[hit,None]
+                        self.assertTrue(np.all(pts >= [-.044, -.052, -.021]), pts.min(0))
+                        self.assertTrue(np.all(pts <= [.091, .050, .074]), pts.max(0))
                     elif hit.any() and link.startswith('Jaw') and target == 'DetachHead' and c.clamp:
                         contacts = start[hit]+delta[hit]*dist[hit,None]
                         self.assertLess(np.linalg.norm(contacts-c.arm['grip_offset_m'], axis=1).max(), .03)
