@@ -1,4 +1,4 @@
-"""Read the p44/p287 mating faces in the pinned Heavy STEP, in mm (CAD venv)."""
+"""Audit the p42 grasp, p25 channel and fixed p44/p287 bearing in the pinned Heavy STEP, in mm (CAD venv)."""
 from argparse import ArgumentParser
 from contextlib import chdir
 import json
@@ -10,6 +10,9 @@ import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+from OCP.BRepBndLib import BRepBndLib
+from OCP.Bnd import Bnd_Box
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
 from OCP.GeomAbs import GeomAbs_Plane, GeomAbs_Cylinder
 from OCP.GProp import GProp_GProps
@@ -18,7 +21,8 @@ from OCP.TopAbs import TopAbs_FACE
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from tools.build_heavy import DOCK_Z, FLU, HASH, rz, split_step
+from tools.build_heavy import (DOCK_Z, FLU, HASH, rz, split_step, DOCK, CLAW_P, CLAW_R,
+                               PAD_DATUM, arm_geometry, placement)
 from tools.build_sentry import cad
 
 
@@ -65,13 +69,92 @@ def properties(shape):
                 Ixx_mm4=inertia.Value(1, 1), Iyy_mm4=inertia.Value(2, 2))
 
 
+def bounds(shape):
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(shape, box, False, False)
+    return np.array(box.Get()).reshape(2, 3)
+
+
+def solid(shape):
+    props = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape, props)
+    return props.Mass(), props.CentreOfMass().Coord()
+
+
+def module(occurrences, origin):
+    """All B-rep dimensions in millimetres, with yaw and pitch neutral."""
+    arm = arm_geometry()
+    pin = DOCK*1000
+    tcp = pin+np.array(arm['grip_offset_m'])*1000
+
+    def vehicle(pid):
+        for o in occurrences:
+            if o.pid == pid:
+                yield transform(cad.load(f'p{pid}'), FLU @ o.R, 1000*(FLU @ o.p-origin))
+
+    def level(pid):
+        R, t = placement('DetachHead', 272, arm, None)
+        return [transform(v, R, t*1000+pin) for v in vehicle(pid)]
+
+    guide, = level(280)
+    volumes = {}
+    for pid in (22, 126):
+        part, = level(pid)
+        volumes[pid] = solid(BRepAlgoAPI_Common(part, guide).Shape())[0]
+    handle, = level(42)
+    result = dict(datum_mm=pin.tolist(), tcp_mm=tcp.tolist(),
+                  as_exported_interference_p280_mm3=volumes,
+                  handle_centroid_mm=solid(handle)[1], handle_bounds_mm=bounds(handle).tolist())
+    # Measure the upper and lower flats separately. The four R10 corners
+    # shorten the lower straight to 70 mm while the upper flat spans 90.
+    it = TopExp_Explorer(handle, TopAbs_FACE)
+    flats = []
+    while it.More():
+        face = TopoDS.Face_s(it.Current())
+        it.Next()
+        surface = BRepAdaptor_Surface(face)
+        if surface.GetType() == GeomAbs_Plane and abs(surface.Plane().Axis().Direction().Z()) > .9999:
+            box = bounds(face)
+            if box[0, 2] > tcp[2]-6:
+                flats.append(box)
+    bottom, top = sorted(flats, key=lambda a: a[0, 2])
+    result.update(bar_flats_mm=[bottom.tolist(), top.tolist()],
+                  bar_axis=np.eye(3)[np.argmax(top[1]-top[0])].tolist(),
+                  section_mm=[top[1, 1]-top[0, 1], top[0, 2]-bottom[0, 2]])
+    # Test both rubber pads and all four structural plates. Also check
+    # clearance to p25, the servo locks, and the two p292 mast members.
+    obstacles = [(k, part) for k in (25, 81, 292) for part in level(k)]
+    minimum = {}
+    for pid in (27, 7):
+        for shape in vehicle(pid):
+            pad = transform(shape, CLAW_R, -CLAW_R @ CLAW_P*1000)
+            sign = int(-np.sign(bounds(pad).mean(0)[1]))
+            jaw = 'JawA' if sign == 1 else 'JawB'
+            pivot = np.array(arm['jaw_pivots_m'][jaw])*1000
+            pivot[2] += PAD_DATUM*1000
+            for step in range(11):
+                angle = sign*arm['finger_angle_rad']*step/10
+                c, s = np.cos(angle), np.sin(angle)
+                R = np.array([[1,0,0], [0,c,-s], [0,s,c]])
+                moved = transform(pad, R, tcp+[0,0,10.5]+pivot-R@pivot)
+                for k, target in [(42, handle), *obstacles]:
+                    key = f'{jaw}_p{pid}_p{k}'
+                    if k == 42:
+                        key += '_open' if step == 0 else '_closed' if step == 10 else '_moving'
+                    distance = BRepExtrema_DistShapeShape(moved, target).Value()
+                    minimum[key] = min(distance, minimum.get(key, float('inf')))
+    result['minimum_distance_mm'] = minimum
+    return result
+
+
 def inspect(path):
     raw = path.read_bytes()
     with TemporaryDirectory() as folder, chdir(folder):
         occurrences, _ = split_step(raw, digest=HASH, root=290, entities=2740374, topology=(338, 285, 680))
         origin = FLU @ next(o.p for o in occurrences if o.pid == 205)
+        origin[2] = 0.
+        report = dict(sha256=HASH, module=module(occurrences, origin), fixed_yaw_z_mm=DOCK_Z*1000)
         origin[2] = DOCK_Z
-        report = dict(sha256=HASH, dock_z_mm=DOCK_Z*1000)
         faces, patterns = [], []
         for pid in (44, 287):
             occurrence, = [o for o in occurrences if o.pid == pid]

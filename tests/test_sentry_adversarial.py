@@ -55,7 +55,9 @@ class AdversarialTests(unittest.TestCase):
 
     def test_clearance_gate(self):
         with tempfile.TemporaryDirectory() as folder:
-            room = setup(folder, Trial('breakout', 1))
+            # The mixed lineup leaves a wider lane for the workbench.
+            # Use the tightly spaced all-sentry grid for the blocked scan.
+            room = setup(folder, Trial('breakout', 1, profile='sentry'))
             nav = room.navigation.tracker
             room.navigation.driver.control()
             grid = nav.grid
@@ -65,6 +67,19 @@ class AdversarialTests(unittest.TestCase):
             grid.clearance = 2.
             self.assertTrue(grid.clear_to_spin(nav.pose.xy, nav.spin_margin))
             grid.clearance = .6
+            self.assertFalse(grid.clear_to_spin(nav.pose.xy, nav.spin_margin))
+
+    def test_mixed_workbench_lane_clearance(self):
+        with tempfile.TemporaryDirectory() as folder:
+            room = setup(folder, Trial('breakout', 1, profile='mixed'))
+            nav = room.navigation.tracker
+            room.navigation.driver.control()
+            grid = nav.grid
+            radius = grid.radius + nav.spin_margin
+            self.assertGreater(grid.clearance, radius)
+            self.assertGreater(min(math.dist(p, nav.pose.xy) for p in grid.nearby), radius)
+            self.assertTrue(grid.clear_to_spin(nav.pose.xy, nav.spin_margin))
+            grid.clearance = radius
             self.assertFalse(grid.clear_to_spin(nav.pose.xy, nav.spin_margin))
 
     def test_mixed_fleet(self):

@@ -4,6 +4,21 @@ from math import acos, atan2, cos, dist, hypot, isfinite, sin, sqrt
 JOINTS = ('arm_base_yaw', 'arm_shoulder', 'arm_level', 'arm_swivel', 'arm_elbow', 'arm_wrist', 'arm_tool_yaw')
 
 
+STAGE_XY = (-.130, -.490)
+
+
+SERVICE = -.55  # yaw of fixed receiver during straight-in insertion
+
+
+def index(point):
+    x, y, z = point
+    return [cos(SERVICE)*x-sin(SERVICE)*y, sin(SERVICE)*x+cos(SERVICE)*y, z]
+
+
+def offset(arm):
+    return index(arm['grip_offset_m'])
+
+
 def solve(arm, grip):
     """Elbow-up branch. Counter-rotate the tool so the payload stays level and keyed."""
     x, y, z = (v - b for v, b in zip(grip, arm['shoulder_m']))
@@ -15,13 +30,19 @@ def solve(arm, grip):
     cosine = (r*r + z*z - a*a - b*b) / (2*a*b)
     if not -1 < cosine < 1 or r < 1e-9:
         raise ValueError('不可达或奇异位姿')
-    # Swing J3/J4 outboard around the magazine on the final descent.
+    # Swing J3/J4 outboard of the magazine during horizontal insertion.
     # Solve the cosine law in the lower link plane, then aim the upper
     # link at the wrist. The two compensating rotations keep the tool keyed.
-    blend = _clip((grip[0]+.235)/.29, 0., 1.)
-    swivel = 1.04*blend*blend*(3-2*blend)
-    yaw += swivel
-    u = r*cos(swivel)
+    blend = _clip((grip[1]+.420)/.328, 0., 1.)
+    yaw = -.79 + 2.12*blend*blend*(3-2*blend)
+    # Fold the first link underneath the rear magazine at standby.
+    # Use the spare swivel DOF to control shoulder elevation near the deck.
+    low = _clip((.345-grip[2])/.225, 0., 1.)*_clip((grip[0]+.02)/.055, 0., 1.)
+    if low:
+        t = 2.725
+        u = ((r*r+z*z+a*a-b*b)/(2*a)-z*sin(t))/cos(t)
+        yaw += low*low*(3-2*low)*(atan2(y,x)+acos(_clip(u/r,-1.,1.))-yaw)
+    u = x*cos(yaw)+y*sin(yaw)
     c = (r*r+z*z+a*a-b*b)/(2*a*hypot(u, z))
     if not -1 < c < 1 or not -2.7 <= -acos(cosine) <= -.1:
         raise ValueError('肘部超出安全范围')
@@ -29,37 +50,38 @@ def solve(arm, grip):
     dx, dy = x-a*cos(shoulder)*cos(yaw), y-a*cos(shoulder)*sin(yaw)
     heading = atan2(dy, dx)
     angle = atan2(z-a*sin(shoulder), hypot(dx, dy))
-    q = (yaw, shoulder, -shoulder, heading-yaw, angle, -angle, -heading)
+    q = (yaw, shoulder, -shoulder, heading-yaw, angle, -angle, SERVICE-heading-arm['tool_index_rad'])
     if any(not j['range_rad'][0] <= value <= j['range_rad'][1] for j, value in zip(arm['joints'], q)):
         raise ValueError('关节超出硬限位')
     return q
 
 
 # 500 Hz. Both automatic and manual operation use the same connected corridors.
-PICK, ABOVE, OVER, LATCH, DURATION = 5150, 6600, 8700, 9500, 10500
+PICK, ABOVE, OVER, LATCH, DURATION = 5200, 6850, 9300, 9850, 12500
 
 
 def routes(arm):
-    def tip(key):
-        return [v+d for v, d in zip(arm[key+'_m'], arm['grip_offset_m'])]
-    stow, dock = tip('stow'), tip('dock')
-    high = arm['lift_z_m']+arm['grip_offset_m'][2]
-    above, over = [*stow[:2], high], [*dock[:2], high]
-    via = [-.065, .124, high]
+    stow = [v+d for v, d in zip(arm['stow_m'], offset(arm))]
+    slot = [v+d for v, d in zip(arm['dock_m'], arm['grip_offset_m'])]
+    dock = index(slot)
+    above = [*stow[:2], arm['lift_z_m']+arm['grip_offset_m'][2]]
+    via = index([.175, -.19, .396])
+    front = index([.190, -.105, .355])
+    over = index([.162, slot[1], slot[2]])
     park = arm['park_grip_m']
-    approach = [stow[0], stow[1]-.052, stow[2]]
-    return dict(stow=[park, over, via, [*approach[:2], high], approach, stow], carry=[stow, above, via, over, dock],
-                dock=[park, dock])
+    return dict(stow=[park, via, above, stow], carry=[stow, above, via, front, over, dock],
+                dock=[park, front, over, dock])
 
 
 def transfer(arm, elapsed):
     """Trapezoidal Cartesian moves with an 80 ms acceleration ramp."""
     paths = routes(arm)
-    park, over, via, top, approach, stow = paths['stow']
-    _, above, _, _, dock = paths['carry']
-    keys = [(0, park, 0), (1100, over, 0), (1900, via, 0), (3200, top, 0),
-            (4700, approach, 0), (5000, stow, 0), (PICK, stow, 1), (ABOVE, above, 1), (7900, via, 1),
-            (OVER, over, 1), (LATCH, dock, 1), (LATCH+150, dock, 0), (DURATION, park, 0)]
+    park, via, above, stow = paths['stow']
+    _, _, _, front, over, dock = paths['carry']
+    keys = [(0, park, 0), (1230, via, 0), (2260, above, 0), (5000, stow, 0),
+            (PICK, stow, 1), (ABOVE, above, 1), (8100, via, 1), (8700, front, 1),
+            (OVER, over, 1), (LATCH, dock, 1), (LATCH+180, dock, 0),
+            (LATCH+760, over, 0), (LATCH+1390, front, 0), (DURATION, park, 0)]
     tick = elapsed*500
     for (t0, p, a), (t1, q, b) in zip(keys, keys[1:]):
         if tick <= t1:
@@ -71,8 +93,8 @@ def transfer(arm, elapsed):
         # Leave room for suspension compression in the floor pickup speed budget.
         u = u*(.51+u*(.98-.49*u))
     grip = tuple(x+(y-x)*u for x, y in zip(p, q))
-    head = (arm['stow_m'] if tick <= PICK else arm['dock_m'] if tick >= LATCH else
-            tuple(v-d for v, d in zip(grip, arm['grip_offset_m'])))
+    head = (arm['stow_m'] if tick <= PICK else index(arm['dock_m']) if tick >= LATCH else
+            tuple(v-d for v, d in zip(grip, offset(arm))))
     return solve(arm, grip), head, a+(b-a)*u
 
 
@@ -87,18 +109,18 @@ def workspace(arm):
     for mode, path in paths.items():
         cells[mode] = []
         if mode != 'carry':
-            cells[mode].append(dict(kind='box', low=[.082,-.235,.210], high=[.115,-.19,.31]))
+            cells[mode].append(dict(kind='box', low=[.106,-.279,.070], high=[.125,-.273,.077]))
         for p, q in zip(path, path[1:]):
             cells[mode].append(dict(kind='segment', start=p, end=q))
     return dict(frame='vehicle_FLU', wrist_shell_m=shell,
-                height_m=[min(.19, paths['stow'][-1][2]), paths['carry'][1][2]],
+                height_m=[min(.033, paths['stow'][-1][2]), paths['carry'][1][2]],
                 ground_clearance_margin_m=.030, capture_m=.006, tcp_speed_m_s=.18,
                 smoothing_s=.080, cells=cells, paths=paths)
 
 
 def reachable(arm, point):
     """Test both the pick and the crossing above it, including hard stops."""
-    if dist(point, [-.54, .22, arm['stage_height_m']]) > .036:
+    if dist(point, [*STAGE_XY, arm['stage_height_m']]) > .036:
         return False
     trial = dict(arm, stow_m=point)
     path = routes(trial)['stow'] + routes(trial)['carry']
@@ -142,9 +164,9 @@ def project(arm, mode, point):
     target = min(candidates, key=lambda q: dist(q, point))
     reason = None
     if dist(target, point) > 1e-10:
-        if point[2] <= spec['ground_clearance_margin_m']:
+        if point[2] <= spec['height_m'][0]-.13:
             reason = 'floor'
-        elif point[2] < .19 and point[0] > -.35:
+        elif point[2] < .033 and point[1] > -.42:
             reason = 'chassis'
         elif mode == 'carry':
             reason = 'transfer_clearance'

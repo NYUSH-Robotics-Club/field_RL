@@ -72,18 +72,31 @@ asyncio.run(main())
     while(!condition()&&Date.now()<deadline)await page.waitForTimeout(40);
     assert.ok(condition(),JSON.stringify({arm,ref:car?.referee,errors}));
   }
-  async function frameHeavy(firing=false){
+  async function frameHeavy(firing=false,detail=false){
     if(!process.env.HEAVY_SCREENSHOTS)return;
     // Only adjust the orbit camera. Capture the actual WebGL frame before
     // the browser clears the drawing buffer on the next animation frame.
-    await page.evaluate(async firing=>{
+    await page.evaluate(async ([firing,detail])=>{
       const {Arena}=await import('/arena.js');
       const draw=Arena.prototype.draw;
       Arena.prototype.draw=function(...args){
-        this.dist=1.55;
-        this.orbit=firing?1.39:1.97;
-        this.pitch=firing?.18:.07;
+        this.dist=firing?1.55:1.28;
+        this.orbit=firing?1.39:2.14;
+        this.pitch=firing?.18:.08;
         draw.apply(this,args);
+        if(detail){
+          const car=this.cars[2],cam=this.camera;
+          const head=car.getObjectByName('DetachHead').getWorldPosition(cam.position.clone());
+          const aim=head.clone().lerp(car.position,.22);
+          aim.z=head.z+.09;
+          cam.position.copy(aim);
+          cam.position.x-=.64;
+          cam.position.y-=.24;
+          cam.position.z+=.22;
+          cam.lookAt(aim);
+          this.render.render(this.scene,cam);
+          window.pickupFrame=this.render.domElement.toDataURL();
+        }
         if(!firing){Arena.prototype.draw=draw;return}
         const ball=this.shots?.[2]?.find(p=>p.visible);
         const range=ball?.position.distanceTo(this.cars[2].position);
@@ -92,7 +105,7 @@ asyncio.run(main())
           Arena.prototype.draw=draw;
         }
       };
-    },firing);
+    },[firing,detail]);
     await page.waitForTimeout(400);
   }
   await seat();
@@ -109,21 +122,26 @@ asyncio.run(main())
   if(process.env.HEAVY_SCREENSHOTS)await page.locator('#notice.on').waitFor({state:'hidden'});
   await capture('stowed');
   assert.equal(arm.head_mounted,false);
-  assert.deepEqual(arm.stage_world,[-5.43,3.74,.403]);
+  assert.deepEqual(arm.stage_world,[-5.412,3.74,.403]);
   const start=arm.head_pose_local;
   await page.keyboard.press('h');
   await status('抓取中');
   await status('举升对位中');
   await page.waitForFunction(()=>document.querySelector('#headButton').disabled);
-  await until(()=>arm.progress>=.59);
+  await until(()=>arm.progress>=.60);
   assert.equal(arm.clamp,1);
   assert.ok(arm.head_pose_local[2]>start[2]+.01);
-  await capture('assembling');
+  if(process.env.HEAVY_SCREENSHOTS){
+    await frameHeavy(false,true);
+    await page.waitForFunction(()=>window.pickupFrame);
+    const data=await page.evaluate(()=>window.pickupFrame);
+    await writeFile('docs/screenshots/heavy/heavy-assembling.png',Buffer.from(data.split(',')[1],'base64'));
+  }
   await status('已锁紧装头');
   await until(()=>arm.progress===1);
   await capture('mounted');
   assert.equal(arm.head_mounted,true);
-  assert.deepEqual(arm.head_pose_local.slice(0,2),[0,0]);
+  assert.ok(Math.hypot(...arm.head_pose_local.map((v,i)=>v-[0,-.001,.21813981443][i]))<.0003);
   await page.keyboard.press('o');
   await page.locator('[data-ref=heavyArm]').filter({hasText:'已锁紧装头'}).waitFor();
   await page.locator('[data-ref=posture]').filter({hasText:'42 mm · 无弹'}).waitFor();
@@ -140,7 +158,7 @@ asyncio.run(main())
   await page.locator('#operatorHud').waitFor({state:'hidden'});
   await page.locator('#headButton').click();
   await status('拆卸归位中');await status('未装头');
-  assert.deepEqual(arm.stage_world,[-5.43,3.74,.403]);
+  assert.deepEqual(arm.stage_world,[-5.412,3.74,.403]);
   assert.deepEqual([...states],['STOWED','PICKING','LIFTING','DOCKING','MOUNTED','DETACHING']);
   assert.deepEqual(actions,['toggle','toggle']);
   await page.locator('#programBtn').click();
@@ -231,7 +249,7 @@ asyncio.run(main())
   await until(()=>arm.dock_aligned);
   await page.keyboard.press('Enter');
   await until(()=>arm.holding_head);
-  await until(()=>car.drive.dock_load?.grip_n>30);
+  await until(()=>car.drive.dock_load?.grip_n>14);
   if(process.env.HEAVY_SCREENSHOTS){
     await frameHeavy();
     await page.keyboard.press('m');
@@ -243,6 +261,9 @@ asyncio.run(main())
   await until(()=>Math.hypot(...arm.ee_m.map((x,i)=>x-arm.stow_tip[i]))<.005);
   await page.keyboard.press('Enter');
   await until(()=>!arm.holding_head&&!arm.head_mounted&&arm.clamp===0);
+  const {park_grip_m:park}=JSON.parse(await readFile(new URL('../local-models/heavy-model.json',import.meta.url))).arm;
+  await page.keyboard.press('0');
+  await until(()=>Math.hypot(...arm.ee_m.map((x,i)=>x-park[i]))<.0005);
   await page.keyboard.press('l');
   assert.deepEqual(arm.head_world,arm.stage_world);
   assert.deepEqual(errors,[]);

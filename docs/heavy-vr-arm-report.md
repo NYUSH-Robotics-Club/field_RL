@@ -11,12 +11,13 @@ Select a CAD Heavy seat. In the default UL3 mixed lineup the zero-based Heavy se
 | **L** | Enter or leave keyboard indexing. Entry shows the wireframe. |
 | **↑ / ↓**, **← / →**, **PgUp / PgDn** | Jog forward/back, left/right and up/down. |
 | **1**, **2** | Place the virtual hand target at the world pickup point or chassis mount. Wait for the actual tool to arrive. |
+| **0** | Retract the empty gripper to standby. Wait for it to stop before leaving indexing. |
 | **Enter** | Toggle the jaws. Close at pickup, then open at the destination. |
 | **H** | Use the reversible automatic sequence. If already carrying, finish the transfer away from the pickup seat. |
 
-In UL3, start beside your own workbench. Press **L**, then **1**. When the tool reaches `stow_tip`, press **Enter** and wait for **夹持中**. Press **2**, wait for **已对准**, then press **Enter** to latch. The server confirms the installation with the referee on the same step. Exit indexing with **L**. In a match press **J** to exchange 10 gold for one round. Press **F** or use the left mouse button in **O** to fire.
+In UL3, start beside your own workbench. Press **L**, then **1**. When the tool reaches `stow_tip`, press **Enter** and wait for **夹持中**. Press **2**, wait for **已对准**, then press **Enter** to latch. The server confirms the installation with the referee on the same step. Press **0** to withdraw through the slot and return to standby, then **L**. An extended arm inhibits firing. In a match press **J** to exchange 10 gold for one round. Press **F** or use the left mouse button in **O** to fire.
 
-To return the head, drive back to the original workbench pose. Use **2**, close the jaws, use **1**, then open on the table. A release in transit retains the load. Re-engage and open again at the destination. The gripper stays closed on tracking loss while carrying. **H** can finish a partial transfer. A complete automatic stroke including withdrawal takes 21 seconds.
+To return the head, drive back to the original workbench pose. Use **2**, close the jaws, use **1**, then open on the table and press **0** to retract. A release in transit retains the load. Re-engage and open again at the destination. The gripper stays closed on tracking loss while carrying. **H** can finish a partial transfer. A complete automatic stroke including withdrawal takes 25 seconds.
 
 ## Input contract
 
@@ -53,30 +54,17 @@ Only `--zmq` requires optional `pyzmq`. It subscribes to multipart topic `teleop
 
 ## Coupling loads
 
-Press **M** to monitor the wrench transferred through the gripper during pickup and the dock after latching. Use `arm.stow_reference` for the indexed command and `arm.stow_tip` for the suspension-compensated endpoint. The 6 mm jaw window does not authorize latching. A failed pose or speed check retains gripper custody and reports `MISALIGNED`. See [装头连接结合部受力分析与实车结构建议](HEAVY_REPORT.md#装头连接结合部受力分析与实车结构建议) for the tighter seating limits, hole indexing assumption, peak loads and validation plan.
+按 **M** 查看 p42 夹持载荷或锁紧后的结合部读数。黑色模块及握把共 1.65227524052 kg，重心相对 p25 底面为 (40.062, −5.314, 57.730) mm。白色弹舱、设备舱及桁架留在云台。夹持峰值为 18.799 N、0.629 N·m。[五类工况与结构建议](HEAVY_REPORT.md#装头连接结合部受力分析与实车结构建议)列出静载、入槽、行驶冲击、云台和发射的实测仿真反力。撞墙的剪切及弯矩峰值分别达 307.712 N 和 26.531 N·m。
 
 ## Geometry and limits
 
-The [CAD report](HEAVY_REPORT.md) lists the original components, fitted joints and workbench positions. Coordinates are metres in vehicle FLU, with +X forward, +Y left, +Z up. The ground datum is −0.129663485 m. The original frame supports the shoulder at (−0.190, −0.137, 0.10013981443). The 0.190 and 0.410 m links place the wrist 0.102 m inboard and 0.010 m above the tool centre.
-
-| Reference | FLU coordinates in metres |
-|---|---|
-| Grip relative to head base, on the existing p84 rim | (0.105, −0.077, 0.238) |
-| Workbench pickup at nominal UL3 spawn | (−0.435, 0.143, 0.50834) |
-| Floor pickup on a level field | (−0.435, 0.143, 0.10834) |
-| Mounted grip at the CAD bearing | (0.105, −0.077, 0.29614) |
-| Parked grip | (0.082, −0.235, 0.210) |
-
-The independent workbench pose is converted each step with `Rᵀ (p_stage − p_chassis)`. Pickup alignment uses the current suspension height. The nominal head position is 540 mm aft and 220 mm left of the vehicle origin. The acquisition window is 36 mm around this pose and about 1.62° of orientation error. The solver verifies reach and joint limits over the approach and transfer before accepting the stroke. **1** and **2** use the seat's own route. Avoid hardcoding the nominal table above into a VR client.
-
-[The controller](../arena/heavy_arm.py) projects hand targets onto a small free-motion volume and connected approach, lift, crossing and descent segments. It uses the elbow-up branch and compensating rotations to keep the module level. The crossing tool height is 0.538 m. The motion reference is limited to 0.18 m/s with an 80 ms smoothing window. The jaw capture tolerance is 6 mm. The reference comes to rest at segment boundaries. Stop and loss-of-tracking commands drain the smoother before the 150 ms deadline.
-
-[Keyboard clutch and CAD grip in Chrome](screenshots/heavy/heavy-vr.jpg)
-
-![Workspace, measured joints and latch in Chrome](screenshots/heavy/heavy-workspace.png)
+- p42 横杆沿局部 X，截面 10 × 10 mm。相对模块基准的抓点为 (14, 0, 127) mm，双爪绕轴对称闭合 0.4198018 rad。初始胶垫至握把每侧 26.15 mm。6 mm 是接近指示范围，实际夹取还会检查两指闭合、姿态、速度和横向误差。错误夹取会暂停。刚性抓持约束给出合力和合矩，未模拟胶垫打滑。
+- 车体 FLU 下中立对接基准为 (0, −1, 218.139814) mm。装配时云台偏航 −0.55 rad。通过 **I** 查看工作台进出、搬运和水平插入路径，末端速度上限 0.18 m/s。使用动态的 stow_reference 与 dock_tip 发送目标，stow_tip 已含悬架补偿。
+- 两端停稳后再开合。**H** 的优化轨迹在 10.4 s 抓稳、13.7 s 提起、18.6 s 到槽口、19.7 s 锁紧、25 s 归位。标称关节速度和加速度峰值分别为 1.194 rad/s、14.93 rad/s²。收臂后通过避让扇区限制俯仰，避免弹舱或枪口扫到手臂。
+- VR 客户端需移动到 arm.park_grip_m，再释放离合并退出。停在槽口时仍禁止发射。键盘使用 **0** 完成同一段退回。自动与手动均以实际锁紧状态通知裁判。
 
 ## Verification
 
-[VR tests](../tests/test_heavy_vr_arm.py) exercise packet validation, stale tracking, clutch release, recalibration, handoff, the six-millimetre gate, inverse kinematics and reduced-mesh clearance. The default replay is a generated packet fixture. Set `HEAVY_VR_CAPTURE` explicitly for a compatible local recording. No private recording is required for the default suite.
+[VR tests](../tests/test_heavy_vr_arm.py) cover calibrated packets, capture, tracking loss, clamping and return. [Workbench tests](../tests/test_heavy_workbench.py) exercise both teams, parking errors and firing. [Chrome tests](../tests/test_heavy_ui.mjs) use a real browser and simulated hardware. No real headset or physical robot was used in this validation.
 
-[Workbench integration](../tests/test_heavy_workbench.py) covers Red and Blue on UL3, including VR packets through the physical latch and referee. [Chrome](../tests/test_heavy_ui.mjs) also sends keyboard indexing through the browser WebSocket. The checks exercise the simulator and protocol without starting real hardware.
+[手柄夹持画面](screenshots/heavy/heavy-vr.jpg) · [工作区](screenshots/heavy/heavy-workspace.png) · [操作手视角](screenshots/heavy/heavy-operator.png)

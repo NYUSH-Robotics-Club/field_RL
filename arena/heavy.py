@@ -1,4 +1,5 @@
 """Heavy CAD mecanum cart with VR/auto arm docking and head-gated 42 mm launcher."""
+import xml.etree.ElementTree as ET
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import lru_cache
@@ -13,7 +14,7 @@ import numpy as np
 from . import cross, sentry, sentry_gimbal
 from .cart import Cart, CAMERA_FOV, parse_vehicle
 from .fiducials import MARKER_ASSET, led_geom_ids, marker, set_fiducial_lit
-from .heavy_arm import DURATION, LATCH, PICK, OVER, forward, solve, transfer, workspace, reachable
+from .heavy_arm import SERVICE, index, STAGE_XY, DURATION, LATCH, PICK, OVER, forward, solve, transfer, workspace, reachable
 from .heavy_vr import Teleop
 from .heavy_dock import Dock, ARM_SERVO, servo_constraints
 from .sentry import _inertial, _motor, _vec, SentryCart
@@ -30,11 +31,9 @@ FRAME_US = 120000
 HEAVY_YAW_PIVOT_M = (0., 0., .05813981443)
 HEAVY_PITCH_PIVOT_M = (-.025, 0., .23813981443)
 HEAVY_PITCH_RANGE_RAD = (-0.28, 0.52)
-# The STEP assembly is stored with the barrel raised and turned. Transform
-# p162's tube axis into the p19 pitch frame for the bore centre offset.
-CAD_BORE_RAD = (.0641702082, .1470942236)
-HEAVY_MUZZLE_TIP_LOCAL_M = (.30, -.00283379, .03750754)
-HEAVY_LAUNCHER_MOUNT_M = (-.09, HEAVY_MUZZLE_TIP_LOCAL_M[1], HEAVY_MUZZLE_TIP_LOCAL_M[2]-.09)
+# Neutral p162 axis and end of p189 in the p19 pitch frame.
+HEAVY_MUZZLE_TIP_LOCAL_M = (.29372451, -.001230633, .0375)
+HEAVY_LAUNCHER_MOUNT_M = (-.113, -.001230633, -.0525)
 
 
 def definition():
@@ -54,7 +53,8 @@ def shooter_definition():
     # 4900 rpm at 30 mm friction wheel radius -> ~15.39 m/s (< 16.5 m/s RM 2027 42mm limit).
     spec['control']['friction_target_rpm'] = 4900
     spec['control']['feed_target_rpm'] = 1200
-    spec['feed']['fire_speed_rpm'] = 4890
+    spec['feed'].update(fire_speed_rpm=4890, nip_x_m=.248,
+                        muzzle_x_m=HEAVY_MUZZLE_TIP_LOCAL_M[0]-HEAVY_LAUNCHER_MOUNT_M[0])
     spec['feed']['ball_pitch_m'] = 0.048
     robot_cfg = ref.get('robot', {})
     spec['robot'].update({
@@ -81,8 +81,14 @@ def gimbal_definition():
     g['kinematics']['pitch_pivot_m'] = list(HEAVY_PITCH_PIVOT_M)
     g['kinematics']['launcher_mount_m'] = list(HEAVY_LAUNCHER_MOUNT_M)
     g['kinematics']['muzzle_tip_local_m'] = list(HEAVY_MUZZLE_TIP_LOCAL_M)
-    # Pitch-balanced CoM (matching Sentry balance for zero idle droop).
-    g['kinematics']['masses']['pitch']['com_m'] = [0.0273, 0.0, 0.0]
+    for code, group in [('pitch', 'PitchCradle'), ('yaw', 'YawCradle')]:
+        body = definition()['groups'][group]
+        g['kinematics']['masses'][code].update(mass_kg=body['mass_kg'], com_m=body['com_m'],
+                                               diaginertia_kg_m2=body['inertia_kg_m2'][:3])
+    # Reflected drive inertia, independent of the CAD mass budget.
+    g['kinematics']['masses']['rotor_inertia_kg_m2'] = .09
+    for axis in g['axes'].values():
+        axis.update(kp=38., kd=3.4)
     g['axes']['pitch']['joint_range_rad'] = list(HEAVY_PITCH_RANGE_RAD)
     return g
 
@@ -124,7 +130,6 @@ def info(spec, shooter=None, gimbal=None, total_mass_kg=None):
     if gimbal:
         kin = gimbal['kinematics']
         out['gimbal'] = dict(
-            cad_bore_rad=CAD_BORE_RAD,
             yaw_pivot=list(kin['yaw_pivot_m']),
             pitch_pivot=list(kin['pitch_pivot_m']),
             launcher_mount=list(kin['launcher_mount_m']),
@@ -274,29 +279,30 @@ def staging(spawns, profiles, field):
         seats = [i for i, p in enumerate(profiles) if p == 'heavy' and int(i >= len(profiles)//2) == team]
         if field == 'ul3' and seats:
             i = seats.pop(0)
-            # Approach along the long edge of the pad. The existing
-            # Sentry and infantry lanes remain open in front of them.
-            yaw = team*pi
-            if i % 3 == 0 and i+1 not in seats:
-                # On custom rosters keep the centre driver's straight
-                # return lane. Approach from the short side and let the
-                # outside driver use the vacated centre start.
-                spawns[i+1] = spawns[i]
-                yaw = -sign*pi/2
-                spawns[i] = (-5.65*sign, 3.20*sign, .003, yaw)
-            else:
-                spawns[i] = (-4.89*sign, 3.52*sign, .003, yaw)
-            stages[i] = ((-5.43*sign, 3.74*sign, .403), yaw, True)
+            # Present the right side of the arm to the existing table.
+            # Vacate the exit lane immediately south of the workbench.
+            yaw = -sign*pi/2
+            if i % 3 != 0:
+                # Keep the centre driver's initial contact inside the
+                # unmodified practice supply circle (radius 400 mm).
+                centre = team*3
+                _, lane, floor, _ = spawns[centre]
+                if i % 3 == 1:
+                    spawns[centre+2] = spawns[i]
+                spawns[centre] = (-4.357*sign, lane, floor, yaw)
+            spawns[i] = (-4.922*sign, 3.61*sign, .003, yaw)
+            stages[i] = ((-5.412*sign, 3.74*sign, .403), yaw, True)
         for i in seats:
-            if field == 'ul3' and i%3 == 1:
-                # A second Heavy in the outside lane needs room for the
-                # rear of its floor-staged magazine below the bench edge.
-                spawns[i] = (-5.55*sign, 2.48*sign, .003, -sign*pi/2)
+            if field == 'ul3':
+                # Stage the extra module away from the west/east wall.
+                x, y, z, _ = spawns[i]
+                spawns[i] = (x, y, z, sign*pi/2 if x*sign < -5 else -sign*pi/2)
             if field == 'ul1':
                 spawns[i] = (-1.90*sign, 1.58*sign, .001, -pi/4+team*pi)
             x, y, z, yaw = spawns[i]
             c, s = cos(yaw), sin(yaw)
-            px, py = x-.54*c-.22*s, y-.54*s+.22*c
+            dx, dy = STAGE_XY
+            px, py = x+dx*c-dy*s, y+dx*s+dy*c
             roll = 0.
             if field == 'uc':
                 from .terrain import _UC_ANGLE, _UC_BANK
@@ -311,10 +317,11 @@ def constraints(i, spec, gimbal=True):
     arm = spec['arm']
     grip = np.array([0., arm['tool_reach_m'], -arm['tool_drop_m']])-arm['grip_offset_m']
     name = f'cart_{i}'
+    seat = np.subtract(arm['dock_m'], HEAVY_PITCH_PIVOT_M)
     return '<equality>'+''.join(
         f'<weld name="{name}_{key}" body1="{parent}" body2="{name}_DetachHead" '
         f'relpose="{_vec(offset)} 1 0 0 0" active="false" torquescale="3" {ARM_SERVO}/>'
-        for key, parent, offset in [('latch', name, arm['dock_m']), ('grasp', name+'_Gripper', grip)]
+        for key, parent, offset in [('latch', name+'_pitch', seat), ('grasp', name+'_Gripper', grip)]
     )+servo_constraints(name, arm, gimbal)+'</equality>'
 
 
@@ -324,7 +331,69 @@ def _preloads(spec):
     m = body['mass_kg']-head['mass_kg']
     moment = (body['mass_kg']*np.array(body['com_m']) -
               head['mass_kg']*np.add(spec['arm']['dock_m'], head['com_m']))
+    # At pickup the fixed gimbal is indexed toward the service lane.
+    c, s = cos(SERVICE), sin(SERVICE)
+    for key, pivot in [('YawCradle', HEAVY_YAW_PIVOT_M), ('PitchCradle', HEAVY_PITCH_PIVOT_M)]:
+        group = spec['groups'][key]
+        x, y, _ = np.add(group['com_m'], pivot)
+        moment[:2] += group['mass_kg']*np.array([c*x-s*y-x, s*x+c*y-y])
     return sentry._preloads(dict(spec, chassis=dict(body, mass_kg=m, com_m=moment/m)))
+
+
+def _debit(group, rotors):
+    """Partition a CAD inertia at neutral without adding drive masses."""
+    def shift(r):
+        return (r @ r)*np.eye(3)-np.outer(r, r)
+
+    mass = group['mass_kg']
+    c = np.array(group['com_m'])
+    xx, yy, zz, xy, xz, yz = group['inertia_kg_m2']
+    inertia = np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]]) + mass*shift(c)
+    moment = mass*c
+    for m, r, diag in rotors:
+        moment -= m*r
+        mass -= m
+        inertia -= np.diag(diag)+m*shift(r)
+    c = moment/mass
+    inertia -= mass*shift(c)
+    return dict(mass_kg=mass, com_m=c, inertia_kg_m2=inertia[[0,1,2,0,0,1], [0,1,2,1,2,2]])
+
+
+def _drive_parts(name, shooter, dock, pitch, head):
+    """Keep chain on receiver. Only the friction rotors travel with p162."""
+    geo = cross.launcher_geometry(shooter, .30)
+    mount = np.array(HEAVY_LAUNCHER_MOUNT_M)
+    xml, actuators, _ = cross._launcher(name, shooter, geo, mount)
+    start = mount + HEAVY_PITCH_PIVOT_M - dock
+    launcher = []
+    feeder = []
+    moving, fixed = [], []
+    for body in ET.fromstring(xml).findall('body'):
+        # The shared Cross deck/cover/rail shapes are absent in Heavy.
+        body.remove(body.find('geom'))
+        pos = np.fromstring(body.get('pos'), sep=' ')
+        inertial = body.find('inertial')
+        diag = np.fromstring(inertial.get('diaginertia'), sep=' ')
+        joint = body.find('joint')
+        if joint.get('type') == 'hinge':
+            # Retain the shared motor's full effective spin inertia. Reflected
+            # drive inertia belongs on the shaft, not on the entire carrier.
+            axis = np.fromstring(joint.get('axis'), sep=' ')
+            joint.set('armature', str(diag @ (axis**2)-1e-5))
+            inertial.set('diaginertia', '1e-5 1e-5 1e-5')
+            inertial.set('mass', '.03')
+            diag[:] = 1e-5
+        mass = float(inertial.get('mass'))
+        if '_friction' in body.get('name'):
+            body.set('pos', _vec(start+pos))
+            launcher.append(ET.tostring(body, encoding='unicode'))
+            moving.append((mass, start+pos, diag))
+        else:
+            body.set('pos', _vec(mount+pos))
+            feeder.append(ET.tostring(body, encoding='unicode'))
+            fixed.append((mass, mount+pos, diag))
+    return (_debit(pitch, fixed), _debit(head, moving), ''.join(feeder),
+            ''.join(launcher), actuators)
 
 
 def _assembly(i, spawn, team, spec, preload, shooter=None, gimbal=None):
@@ -332,7 +401,6 @@ def _assembly(i, spawn, team, spec, preload, shooter=None, gimbal=None):
     x, y, floor, yaw = spawn
     g, sus, arm = spec['groups'], spec['suspension'], spec['arm']
     z = floor - spec['chassis']['ground_z_m'] + .002
-    moving_mass, moving_moment = sentry._upper_moving_mass_and_moment(shooter, gimbal)
     frame_group = g['Frame']
     camera = ('' if (shooter and gimbal) else
               f'<camera name="{name}_camera" pos=".24 0 .20" xyaxes="0 -1 0 .139 0 .990" fovy="{CAMERA_FOV}"/>')
@@ -389,39 +457,44 @@ def _assembly(i, spawn, team, spec, preload, shooter=None, gimbal=None):
         # The three co-located elbow axes share the real forearm inertia.
         if node not in ('Swivel', 'ArmUpper'):
             group = 'ArmUpper' if node == 'Level' else node
-            parts.append(f'<body name="{name}_{group}" pos="{_vec(j["pivot_m"])}">{_inertial(g[group])}')
+            index = arm['tool_index_rad'] if group == 'Gripper' else 0.
+            parts.append(f'<body name="{name}_{group}" pos="{_vec(j["pivot_m"])}" '
+                         f'euler="0 0 {index}">{_inertial(g[group])}')
         parts.append(f'<joint name="{name}_{j["name"]}" axis="{_vec(j["axis"])}" limited="true" '
                      f'range="{_vec(j["range_rad"])}" armature=".1"/>')
-    for jaw, sign in [('JawA', -1), ('JawB', 1)]:
-        parts.append(f'<body name="{name}_{jaw}"><joint name="{name}_{jaw}" type="slide" '
-                     f'axis="{sign} 0 0" armature=".1"/>{_inertial(g[jaw])}</body>')
-    parts.append('</body>'*6)
-    # The head, camera, turret and launcher share one independent free root.
-    # Debit the actuator masses AND first moments from the CAD head itself.
-    head = g['DetachHead']
+    for jaw, sign in [('JawA', 1), ('JawB', -1)]:
+        parts.append(f'<body name="{name}_{jaw}" pos="{_vec(arm["jaw_pivots_m"][jaw])}">'
+                     f'<joint name="{name}_{jaw}" axis="{sign} 0 0" armature=".1"/>'
+                     f'{_inertial(g[jaw])}</body>')
+    parts.append('</body>'*5)
+    head, pitch = g['DetachHead'], g['PitchCradle']
     dock = np.array(arm['dock_m'])
-    mass = head['mass_kg']-moving_mass
-    com = (head['mass_kg']*np.array(head['com_m'])-moving_moment+moving_mass*dock)/mass
-    parts.append(f'<body name="{name}_DetachHead"><freejoint name="{name}_payload"/>'
-                 f'{_inertial(head, mass_override=mass, com_override=com)}')
-    boxes("DetachHead")
-    extra_actuators = ''
+    feeder = launcher = extra_actuators = ''
     if shooter and gimbal:
-        geo = cross.launcher_geometry(shooter, 0.30)
-        mount = gimbal['kinematics']['launcher_mount_m']
-        launcher_xml, launcher_actuators, launcher_exclude = cross._launcher(name, shooter, geo, mount)
-        launcher_xml = sentry._strip_launcher_contacts(launcher_xml)
-        local = deepcopy(gimbal)
-        for key in ('yaw_pivot_m', 'pitch_pivot_m'):
-            local['kinematics'][key] = np.subtract(local['kinematics'][key], dock)
-        turret_xml, turret_actuators = sentry._turret(name, local, launcher_xml)
-        parts.append(turret_xml)
-        extra_actuators = turret_actuators + launcher_actuators
-        structure = [name, f'{name}_yaw', f'{name}_pitch', f'{name}_launcher', f'{name}_DetachHead']
-        excludes.append(launcher_exclude + ''.join(
-            f'<exclude body1="{a}" body2="{b}"/>' for a, b in combinations(structure, 2)
-        ))
-    parts.append('</body>')
+        pitch, head, feeder, launcher, extra_actuators = _drive_parts(name, shooter, dock, pitch, head)
+    # The p44 bearing, magazine, side guides and camera stay with the car.
+    for code, group, pos, inertia in (
+            ('yaw', 'YawCradle', HEAVY_YAW_PIVOT_M, g['YawCradle']),
+            ('pitch', 'PitchCradle', np.subtract(HEAVY_PITCH_PIVOT_M, HEAVY_YAW_PIVOT_M), pitch)):
+        parts.append(f'<body name="{name}_{code}" pos="{_vec(pos)}">{_inertial(inertia)}')
+        if gimbal:
+            cfg = gimbal['axes'][code]
+            limit = cfg['effort_limit_nm']
+            joint = f'{name}_gimbal_{code}'
+            bounds = '' if code == 'yaw' else f'limited="true" range="{_vec(HEAVY_PITCH_RANGE_RAD)}"'
+            rotor = gimbal['kinematics']['masses']['rotor_inertia_kg_m2']
+            parts.append(f'<joint name="{joint}" axis="{_vec(cfg["joint_axis"])}" '
+                         f'{bounds} armature="{rotor}" damping=".04"/>')
+            motors.append(_motor(joint, f'joint="{joint}" gear="1"', limit))
+        boxes(group)
+    if shooter and gimbal:
+        parts.append(f'<camera name="{name}_camera" pos=".05 0 .045" xyaxes="0 -1 0 0 0 1" fovy="{CAMERA_FOV}"/>')
+    parts.append(feeder+'</body></body></body>')
+    parts.append(f'<body name="{name}_DetachHead"><freejoint name="{name}_payload"/>{_inertial(head)}')
+    boxes("DetachHead")
+    parts.append(launcher+'</body>')
+    structure = [name, f'{name}_yaw', f'{name}_pitch', f'{name}_DetachHead']
+    excludes.extend(f'<exclude body1="{a}" body2="{b}"/>' for a, b in combinations(structure, 2))
     return ''.join(parts), ''.join(motors) + extra_actuators, ''.join(excludes)
 
 
@@ -463,7 +536,14 @@ class HeavyCart:
     _may_fire = SentryCart._may_fire
     _estimated_speed = SentryCart._estimated_speed
     _drive_chain = SentryCart._drive_chain
-    _station = SentryCart._station
+    def _station(self, data, x):
+        # The reserve stays with the fixed feeder on the p19 cradle.
+        if x == self.geometry['magazine_x']:
+            body, pos = self.magazine_body_id, HEAVY_LAUNCHER_MOUNT_M
+        else:
+            body, pos = self.head_id, self.bore
+        return data.xpos[body]+data.xmat[body].reshape(3, 3) @ np.add(pos, [x, 0., self.geometry['ball_z']])
+
     _shoot = SentryCart._shoot
     _release = SentryCart._release
 
@@ -552,7 +632,9 @@ class HeavyCart:
         self.running_refs = model.qpos_spring[self.brake_angles].copy()
 
         if shooter and gimbal:
-            self.launcher_body_id = int(model.body(f'{name}_launcher').id)
+            self.launcher_body_id = self.head_id
+            self.magazine_body_id = model.body(name+'_pitch').id
+            self.bore = np.add(HEAVY_PITCH_PIVOT_M, HEAVY_LAUNCHER_MOUNT_M)-self.dock.origin
             self.shooter = build_shooter(shooter)
             for code in ('feed', 'frictionL', 'frictionR'):
                 act = model.actuator(f'{name}_{code}')
@@ -591,6 +673,8 @@ class HeavyCart:
         self.payload_velocity = np.zeros(3)
         self.transfer_damping = 0.
         self.stage_delta = np.zeros(3)
+        self.grip_error = np.zeros(3)
+        self.grasp_ready = False
         self.dock.reset()
         self.phase = self.direction = 0
         self.at_stage = False
@@ -692,11 +776,13 @@ class HeavyCart:
 
     def configure_stage(self, point, yaw, bench, roll=0.):
         self.stage_xyz = np.array(point)
+        self.park_quat = np.empty(4)
         self.stage_quat = np.empty(4)
-        mj.mju_mulQuat(self.stage_quat, np.array([cos(yaw/2), 0., 0., sin(yaw/2)]),
+        mj.mju_mulQuat(self.park_quat, np.array([cos(yaw/2), 0., 0., sin(yaw/2)]),
                        np.array([cos(roll/2), sin(roll/2), 0., 0.]))
         matrix = np.empty(9)
-        mj.mju_quat2Mat(matrix, self.stage_quat)
+        mj.mju_mulQuat(self.stage_quat, self.park_quat, np.array([cos(SERVICE/2), 0., 0., sin(SERVICE/2)]))
+        mj.mju_quat2Mat(matrix, self.park_quat)
         self.support_frame = matrix.reshape(3, 3)
         self.support_normal = self.support_frame[:, 2]
         foot = self.model.geom(f'cart_{self.index}_headBase')
@@ -735,8 +821,8 @@ class HeavyCart:
         self.local_stage = rotation.T @ (self.stage_xyz-q[:3])
         # Keep the solver's per-seat route fixed during a stroke. Recheck
         # the actual stage before either ownership change.
-        self.at_stage = (abs(q[3:] @ self.stage_quat) > .9999 and
-                         np.linalg.norm(self.local_stage-[-.54, .22, self.arm['stage_height_m']]) < .036)
+        self.at_stage = (abs(q[3:] @ self.park_quat) > .9999 and
+                         np.linalg.norm(self.local_stage-[*STAGE_XY, self.arm['stage_height_m']]) < .036)
         if not self.direction and not self.vr.motion and self.at_stage:
             if reset or np.linalg.norm(self.local_stage-self.arm['stow_m']) > .0005:
                 self.at_stage = reachable(self.arm, self.local_stage)
@@ -751,15 +837,15 @@ class HeavyCart:
             local = self.support_frame.T @ (self.stage_xyz-q[:3])
             self.at_stage = (r[2, 2] > .998 and r[0, 0] > 0 and abs(r[1, 0]) < .028 and
                              np.linalg.norm(local-self.arm['stow_m']) <= .030 and
-                             np.linalg.norm(local-[-.54, .22, self.arm['stage_height_m']]) < .036)
+                             np.linalg.norm(local-[*STAGE_XY, self.arm['stage_height_m']]) < .036)
         if self.dock.blocked:
-            self.hint = '结合部未对准或接近过快，保持夹持'
+            self.hint = '结合部未对准或接近过快，保持夹持' if self.carrying else '握把未对准，暂停取件'
         elif self.at_stage:
             self.hint = ''
         if not self.head_mounted and self.shooter is not None:
             # Mechanical transport locks keep the gimbal and feeder indexed
             # while on the table and in transit. No unloaded PID drift.
-            data.qpos[self.brake_angles] = 0.
+            data.qpos[self.brake_angles] = [SERVICE, 0.]
             data.qvel[self.gimbal_dofs] = 0.
             data.qpos[self.sprocket_qpos] = data.qpos[self.idler_qpos] = 0.
             data.qvel[self.sprocket_dof] = data.qvel[self.idler_dof] = 0.
@@ -774,12 +860,17 @@ class HeavyCart:
         data.eq_active[self.latch] = self.head_mounted
         data.eq_active[self.grasp] = self.carrying
         data.eq_active[self.dock.servos] = self.carrying
+        if self.gimbal and not self.head_mounted:
+            data.eq_active[self.dock.servos.start+7:self.dock.servos.stop] = True
         if self.head_mounted or self.carrying:
+            local, spin = self.dock.pose(self, data)
+            if self.head_mounted:
+                self.head = local[0].tolist()
             root.qpos[:3] = q[:3]+rotation @ self.head
-            root.qpos[3:] = q[3:]
+            mj.mju_mulQuat(root.qpos[3:], q[3:], local[1])
             twist = data.qvel[self.qvel_adr:self.qvel_adr+6]
-            root.qvel[:] = twist
-            root.qvel[:3] += rotation @ np.cross(twist[3:], self.head)
+            root.qvel[3:] = local[2].T @ (twist[3:]+spin[1])
+            root.qvel[:3] = twist[:3]+rotation @ (np.cross(twist[3:], self.head)+spin[0])
             if self.carrying:
                 root.qvel[:3] += rotation @ self.payload_velocity
         else:
@@ -804,17 +895,46 @@ class HeavyCart:
         self.direction = -1 if self.head_mounted else 1
         return True
 
+    @property
+    def servicing(self):
+        if self.vr.motion:
+            return bool(self.vr.anchor or self.vr.returning or
+                        dist(self.vr.motion.tip, self.arm['park_grip_m']) > .001)
+        return (self.direction < 0 or (self.direction > 0 and self.phase < LATCH+1390))
+
     def _pose(self):
         self.set_pose(*transfer(self.arm, self.phase*.002))
 
     def set_pose(self, q, head, clamp):
         self.head, self.clamp = head, clamp
-        gap = self.arm['finger_travel_m']*self.clamp
+        gap = self.arm['finger_angle_rad']*self.clamp
         self.pose = np.array([*q, gap, gap])
 
     def stage_correction(self, tip):
         weight = max(0., 1.-dist(tip, self.vr.seat_tip('stow'))/.065)
         return weight*weight*(3-2*weight)*self.stage_delta if self.at_stage and weight else None
+
+    def _check_grasp(self, data):
+        """Measure the actual p42 bar against the two closing p27 pads."""
+        q = data.qpos[self.qpos_adr:self.qpos_adr+7]
+        h = data.joint(self.payload).qpos
+        base, head = np.empty(9), np.empty(9)
+        mj.mju_quat2Mat(base, q[3:])
+        mj.mju_quat2Mat(head, h[3:])
+        R = head.reshape(3, 3)
+        r = base.reshape(3, 3)
+        a = data.qpos[self.arm_q]
+        tip = q[:3]+r @ forward(self.arm, a)
+        self.grip_error = R.T @ (tip-h[:3])-self.dock.grip
+        ex, ey, ez = abs(self.grip_error)
+        yaw = a[0]+a[3]+a[6]+self.arm['tool_index_rad']
+        axis = R.T @ r @ np.array([cos(yaw), sin(yaw), 0.])
+        # 45 mm straight half-span, TCP biased 14 mm toward the muzzle.
+        # Check the outer plates and the full rubber pad, not just its centre.
+        return (ex+.0274+.014 < .045 and ey+.0244*abs(axis[1]) < .0018
+                and ez+.0244*abs(axis[2]) < .004 and axis[0] > .999
+                and min(a[-2:]) > .97*self.arm['finger_angle_rad']
+                and max(abs(self.joint_rates[:7])) < .12)
 
     def prepare(self, data):
         # Prescribe joint positions before the contact solve. Supply the
@@ -824,8 +944,13 @@ class HeavyCart:
         self.seat_ready = (was_carrying and (self.phase == LATCH-1 or self.vr.motion is not None)
                            and self.dock.alignment(self, data))
         self.dock.blocked = False
+        self.grasp_ready = not was_carrying and self.clamp > .96 and self._check_grasp(data)
+        pickup = (self.direction > 0 and self.phase == PICK-1 or self.direction < 0 and self.phase == LATCH)
         if self.direction and not self.at_stage:
             self.hint = self.stage_hint
+        elif pickup and not self.vr.motion and not self.grasp_ready:
+            self.hint = '握把未对准，暂停取件'
+            self.dock.blocked = True
         elif (self.direction > 0 and not self.vr.motion and self.phase == LATCH-1
               and not self.seat_ready):
             self.dock.blocked = True
@@ -847,7 +972,8 @@ class HeavyCart:
             mj.mju_quat2Mat(matrix, data.qpos[self.qpos_adr+3:self.qpos_adr+7])
             normal = self.support_normal @ matrix.reshape(3, 3)
             pos, half = self.foot
-            delta[2] += (abs(normal) @ half-normal @ pos)/normal[2]
+            local_normal = [normal @ index(a) for a in np.eye(3)]
+            delta[2] += (np.abs(local_normal) @ half-local_normal @ pos)/normal[2]
             if not self.carrying:
                 # The unloaded tool need not follow a suspension rebound instantly.
                 delta = self.stage_delta + .08*(delta-self.stage_delta)
@@ -888,7 +1014,7 @@ class HeavyCart:
                 positions[self.ball_stage.index(cross.NIP), :3] = self._station(data, self.geometry['nip_x'])
 
     def apply_transfer_brake(self):
-        # The load moves beyond the rear axle. Use the existing slide
+        # The load moves beyond the right wheels. Use the existing slide
         # dampers only near pickup and use the parking brake on UC's bank.
         # Install before step1 so passive force AND implicit derivative agree.
         self.braked = self.banked and self.at_stage and bool(self.direction or self.vr.motion)
@@ -961,25 +1087,43 @@ class HeavyCart:
                 self.gimbal.update_feedback(
                     code, data.qpos[qpos_adr], data.qvel[dof], data.actuator_force[actuator]
                 )
-            if mounted and self.direction >= 0 and not (self.vr.motion and self.vr.anchor):
+            if self.direction > 0 and self.phase == LATCH+1390:
+                self.gimbal.target['yaw'] = 0.
+            if mounted and not self.servicing:
                 yaw_delta = float(yaw) * self.gimbal_rates[0] * self.dt + float(yaw_step)
                 if turret_drive and abs(self.gyro_z) > .01:
                     yaw_delta -= self.gyro_z * self.dt
                 pitch_delta = float(pitch) * self.gimbal_rates[1] * self.dt + float(pitch_step)
             else:
                 # Hold turret centered until the robotic arm docks and latches the head.
-                self.gimbal.target['yaw'] = 0.0
+                self.gimbal.target['yaw'] = SERVICE if self.servicing else 0.
                 self.gimbal.target['pitch'] = 0.0
                 yaw_delta = pitch_delta = 0.0
+            # The rear hopper sweeps over the folded arm on positive yaw.
+            # Start lowering before that sector; keep the mechanical limits.
+            theta = self.gimbal.feedback['yaw'].position
+            if cos(theta-1.06) > cos(1.84):
+                limit = .06 if cos(theta-1.65) > cos(1.05) else .19
+                self.gimbal.target['pitch'] = min(limit-max(0., pitch_delta), self.gimbal.target['pitch'])
+            # The muzzle crosses the upper link on the opposite side.
+            if cos(theta+1.62) > cos(1.16):
+                self.gimbal.target['pitch'] = max(-.045-min(0., pitch_delta), self.gimbal.target['pitch'])
             output = self.gimbal.step(self.dt, yaw_delta, pitch_delta)
             # Counter the off-axis feeder's gravity torque within the motor limit.
             for code, (actuator, dof, _) in self.gimbal_actuators.items():
                 limit = self.gimbal_spec['axes'][code]['effort_limit_nm']
-                output[code] = min(limit, max(-limit, output[code]+data.qfrc_bias[dof]))
+                bias = data.qfrc_bias[dof]
+                if mounted:
+                    # The payload is across an equality, outside the gimbal subtree.
+                    jid = self.model.dof_jntid[dof]
+                    r = data.subtree_com[self.head_id]-data.xanchor[jid]
+                    weight = -self.model.body_subtreemass[self.head_id]*self.model.opt.gravity
+                    bias += np.cross(r, weight) @ data.xaxis[jid]
+                output[code] = min(limit, max(-limit, output[code]+bias))
                 data.ctrl[actuator] = output[code] if mounted else 0.
 
         if self.shooter is not None:
-            allowed = bool(mounted and not self.disabled)
+            allowed = bool(mounted and not self.disabled and not self.servicing)
             self._shoot(data, bool(feed) and allowed, bool(fire) and allowed)
             if allowed and self._release(data):
                 self.dock.launch(self, data)
@@ -992,7 +1136,8 @@ class HeavyCart:
             progress = 1.-progress
         arm = dict(state=self.state, head_mounted=self.head_mounted, progress=progress,
                    joints={j['name']: float(a) for j, a in zip(self.arm['joints'], self.pose)},
-                   clamp=self.clamp, head_pose_local=list(self.head),
+                   clamp=self.clamp, grip_error_mm=(1000*self.grip_error).tolist(),
+                   head_pose_local=list(self.head),
                    head_world=data.xpos[self.head_id].tolist(), stage_world=self.stage_xyz.tolist(),
                    stage_quat=self.stage_quat.tolist(), stage_local=self.local_stage.tolist(),
                    at_stage=bool(self.at_stage), hint=self.hint, **self.vr.telemetry(self))
@@ -1018,6 +1163,8 @@ class HeavyCart:
             )
         if self.gimbal is not None:
             state['gimbal'] = self.gimbal.state()
+            if self.servicing:
+                state['gimbal']['shooter_allowed'] = False
             if self.disabled or not self.head_mounted:
                 state['gimbal'].update(
                     enabled=not self.disabled,

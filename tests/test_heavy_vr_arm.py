@@ -118,7 +118,9 @@ class HeavyVR(unittest.TestCase):
                     wrist = np.array(p)+[0, -self.arm['tool_reach_m'], self.arm['tool_drop_m']]
                     radius = dist(wrist, self.arm['shoulder_m'])
                     self.assertTrue(spec['wrist_shell_m'][0] < radius < spec['wrist_shell_m'][1])
-                    self.assertGreater(p[2], spec['ground_clearance_margin_m'])
+                    # The TCP is 127 mm above the sole at floor pickup.
+                    self.assertGreater(p[2]-self.car.spec['chassis']['ground_z_m'],
+                                       spec['ground_clearance_margin_m'])
             for point in np.random.default_rng(7).uniform(-.7, .7, (600, 3)):
                 target, _ = project(self.arm, mode, point)
                 self.assertLess(dist(target, forward(self.arm, solve(self.arm, target))), 1e-9)
@@ -179,23 +181,24 @@ class HeavyVR(unittest.TestCase):
     def test_round_trip(self):
         self.packet(self.start)
         cradle, dock = map(self.vr.seat_tip, ['stow', 'dock'])
-        high = self.arm['lift_z_m']+self.arm['grip_offset_m'][2]
+        path = self.arm['workspace']['paths']['carry']
         for pickup, drop, mounted in [(cradle, dock, True), (dock, cradle, False)]:
             self.move(pickup, physics=True)
             self.move(pickup, True, True)
             self.assertEqual(self.vr.mode, 'carry')
             self.assertFalse(self.car.head_mounted)
-            self.move((*pickup[:2], high), True, True)
-            self.assertAlmostEqual(self.car.head[2], self.arm['lift_z_m'])
-            self.move((*pickup[:2], high), False)
+            route = path if mounted else path[::-1]
+            self.move(route[1], True, True)
+            self.assertAlmostEqual(self.car.head[2], route[1][2]-self.arm['grip_offset_m'][2])
+            self.move(route[1], False)
             self.assertEqual(self.car.clamp, 1)
-            self.move((*drop[:2], high), True, True)
+            self.move(route[-2], True, True)
             self.move(drop, True, True)
             self.assertFalse(self.car.head_mounted)
             self.move(drop, False, True)
             self.assertEqual(self.car.head_mounted, mounted)
             if mounted:
-                self.assertEqual(self.car.head, self.arm['dock_m'])
+                np.testing.assert_allclose(self.car.head, heavy.index(self.arm['dock_m']), atol=.0001)
             else:
                 np.testing.assert_allclose(self.world.data.xpos[self.car.head_id], self.car.stage_xyz)
             self.assertFalse(any(w.number for w in self.world.data.warning))

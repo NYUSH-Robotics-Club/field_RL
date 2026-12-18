@@ -1,9 +1,9 @@
 {
   "hash": "f113d804a85603ed840d5b8810a852b2f3777479722aaac246d575d9d414951b",
   "glb": {
-    "bytes": 2105040,
-    "sha256": "e77c8b27a3c9de667a4e492b58e33644b2eb7fbc8a2bfce35a864a6809812b02",
-    "triangles": 155676,
+    "bytes": 2172752,
+    "sha256": "af479e9f70ff4cba69eb1c9dd10591fba0f4bdeb933feed27518ad55fac03479",
+    "triangles": 160424,
     "by_group": {
       "ArmBase": 5286,
       "ArmLower": 5720,
@@ -13,49 +13,51 @@
       "Carrier1": 4521,
       "Carrier2": 5183,
       "Carrier3": 4521,
-      "DetachHead": 38530,
+      "DetachHead": 9045,
       "Frame": 55282,
-      "Gripper": 3102,
-      "JawA": 570,
-      "JawB": 570,
+      "Gripper": 2392,
+      "JawA": 1759,
+      "JawB": 1759,
+      "PitchCradle": 25181,
       "Wheel0": 3584,
       "Wheel1": 3584,
       "Wheel2": 4144,
-      "Wheel3": 3584
+      "Wheel3": 3584,
+      "YawCradle": 7384
     },
-    "triangles_six_copies": 934056,
-    "primitives_per_copy": 17
+    "triangles_six_copies": 962544,
+    "primitives_per_copy": 19
   },
   "total": {
-    "mass_kg": 22.68784810481,
+    "mass_kg": 23.1439120694,
     "com_m": [
-      -0.05670137359,
-      -0.03193669871,
-      0.09071447828
+      -0.05152928805,
+      -0.03469320126,
+      0.08765173509
     ],
     "inertia_kg_m2": [
-      1.06131612332,
-      0.96711243823,
-      1.22161890747,
-      -0.04283895827,
-      0.09348407128,
-      0.10454841793
+      1.08078441686,
+      0.96993194795,
+      1.26156381329,
+      -0.04881531906,
+      0.07090806631,
+      0.06849262478
     ]
   },
   "source": {
-    "mass_kg": 22.68784810481,
+    "mass_kg": 23.1439120694,
     "com_m": [
-      -0.03005122147,
-      -0.01034762112,
-      0.07226071284
+      -0.0285109665,
+      -0.00997565517,
+      0.07575680486
     ],
     "inertia_kg_m2": [
-      0.88710062793,
-      0.92108598847,
-      1.11656599191,
-      -0.0122179371,
-      0.06264713835,
-      0.00800023281
+      0.90516145703,
+      0.94820328615,
+      1.12849986527,
+      -0.0140996157,
+      0.0581085598,
+      0.00806570526
     ]
   },
   "source_bounds_m": [
@@ -4637,7 +4639,7 @@
         2739851,
         2740095
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.13358239689,
       "kind": "composite"
     },
@@ -4647,7 +4649,7 @@
         2739851,
         2740096
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.13831896339,
       "kind": "composite"
     },
@@ -4657,7 +4659,7 @@
         2739851,
         2740097
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.12363238633,
       "kind": "composite"
     },
@@ -4667,7 +4669,7 @@
         2739851,
         2740098
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.00315063719,
       "kind": "composite"
     },
@@ -4677,7 +4679,7 @@
         2739851,
         2740099
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.00315063719,
       "kind": "composite"
     },
@@ -4689,7 +4691,7 @@
         2740161,
         2740171
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.55539435343,
       "kind": "composite"
     },
@@ -4701,7 +4703,7 @@
         2740161,
         2740172
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.01720872078,
       "kind": "composite"
     },
@@ -4713,7 +4715,7 @@
         2740161,
         2740173
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.19626065383,
       "kind": "composite"
     },
@@ -4725,7 +4727,7 @@
         2740161,
         2740174
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.0083194506,
       "kind": "composite"
     },
@@ -4737,7 +4739,7 @@
         2740161,
         2740175
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.01436579255,
       "kind": "composite"
     },
@@ -4749,7 +4751,7 @@
         2740161,
         2740176
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00017494744,
       "kind": "composite"
     },
@@ -4761,7 +4763,7 @@
         2740161,
         2740177
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00088208463,
       "kind": "composite"
     },
@@ -4773,7 +4775,7 @@
         2740161,
         2740178
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.01121510214,
       "kind": "composite"
     },
@@ -4785,61 +4787,21 @@
         2740161,
         2740179
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.02873718694,
       "kind": "composite"
     },
     {
-      "part": 277,
+      "part": 222,
       "usage": [
         2739851,
         2740100,
         2740161,
-        2740180,
-        2740187
+        2740180
       ],
-      "group": "DetachHead",
-      "kg": 0.01760582809,
-      "kind": "composite"
-    },
-    {
-      "part": 190,
-      "usage": [
-        2739851,
-        2740100,
-        2740161,
-        2740180,
-        2740188
-      ],
-      "group": "DetachHead",
-      "kg": 0.0069778303,
-      "kind": "composite"
-    },
-    {
-      "part": 212,
-      "usage": [
-        2739851,
-        2740100,
-        2740161,
-        2740180,
-        2740189
-      ],
-      "group": "DetachHead",
-      "kg": 0.00098765783,
-      "kind": "composite"
-    },
-    {
-      "part": 321,
-      "usage": [
-        2739851,
-        2740100,
-        2740161,
-        2740180,
-        2740190
-      ],
-      "group": "DetachHead",
-      "kg": 0.03819606206,
-      "kind": "composite"
+      "group": "PitchCradle",
+      "kg": 0.16,
+      "kind": "unit"
     },
     {
       "part": 164,
@@ -4849,7 +4811,7 @@
         2740161,
         2740181
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.0008124926,
       "kind": "composite"
     },
@@ -4861,7 +4823,7 @@
         2740161,
         2740182
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00046789916,
       "kind": "composite"
     },
@@ -4873,7 +4835,7 @@
         2740161,
         2740183
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.01436579255,
       "kind": "composite"
     },
@@ -4885,7 +4847,7 @@
         2740161,
         2740184
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.1050792526,
       "kind": "composite"
     },
@@ -4897,7 +4859,7 @@
         2740161,
         2740185
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00298211927,
       "kind": "composite"
     },
@@ -4909,7 +4871,7 @@
         2740161,
         2740186
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.10108860124,
       "kind": "composite"
     },
@@ -4932,8 +4894,8 @@
         2740163
       ],
       "group": "DetachHead",
-      "kg": 0.01884936636,
-      "kind": "composite"
+      "kg": 0.03769873272,
+      "kind": "aluminum"
     },
     {
       "part": 22,
@@ -4943,8 +4905,8 @@
         2740164
       ],
       "group": "DetachHead",
-      "kg": 0.04566154186,
-      "kind": "composite"
+      "kg": 0.09132308372,
+      "kind": "aluminum"
     },
     {
       "part": 174,
@@ -4953,7 +4915,7 @@
         2740100,
         2740165
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.37543948677,
       "kind": "polymer"
     },
@@ -4964,7 +4926,7 @@
         2740100,
         2740166
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.14271319755,
       "kind": "composite"
     },
@@ -4975,7 +4937,7 @@
         2740100,
         2740167
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.01987487234,
       "kind": "composite"
     },
@@ -4986,7 +4948,7 @@
         2740100,
         2740168
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.02061079754,
       "kind": "composite"
     },
@@ -4997,7 +4959,7 @@
         2740100,
         2740169
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.02017947215,
       "kind": "composite"
     },
@@ -5008,7 +4970,7 @@
         2740100,
         2740170
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.02017947215,
       "kind": "composite"
     },
@@ -5018,7 +4980,7 @@
         2739851,
         2740101
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.07789740938,
       "kind": "composite"
     },
@@ -5028,7 +4990,7 @@
         2739851,
         2740102
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.00084823002,
       "kind": "composite"
     },
@@ -5038,7 +5000,7 @@
         2739851,
         2740103
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.00084823002,
       "kind": "composite"
     },
@@ -5048,7 +5010,7 @@
         2739851,
         2740104
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.0175589498,
       "kind": "composite"
     },
@@ -5058,7 +5020,7 @@
         2739851,
         2740105
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.03647436195,
       "kind": "steel"
     },
@@ -5068,7 +5030,7 @@
         2739851,
         2740106
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.01560726995,
       "kind": "composite"
     },
@@ -5078,7 +5040,7 @@
         2739851,
         2740107
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.21481420101,
       "kind": "steel"
     },
@@ -5088,7 +5050,7 @@
         2739851,
         2740108
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.08075703217,
       "kind": "composite"
     },
@@ -5098,7 +5060,7 @@
         2739851,
         2740109
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.00413512133,
       "kind": "composite"
     },
@@ -5108,7 +5070,7 @@
         2739851,
         2740110
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.03152041942,
       "kind": "composite"
     },
@@ -5118,7 +5080,7 @@
         2739851,
         2740111
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.06165375583,
       "kind": "steel"
     },
@@ -5128,7 +5090,7 @@
         2739851,
         2740112
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.00415844766,
       "kind": "composite"
     },
@@ -5141,7 +5103,7 @@
         2740154,
         2740156
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.01174113489,
       "kind": "composite"
     },
@@ -5154,7 +5116,7 @@
         2740154,
         2740157
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00367872331,
       "kind": "composite"
     },
@@ -5167,7 +5129,7 @@
         2740154,
         2740158
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00018791344,
       "kind": "composite"
     },
@@ -5180,7 +5142,7 @@
         2740154,
         2740159
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00086995319,
       "kind": "composite"
     },
@@ -5193,7 +5155,7 @@
         2740154,
         2740160
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00076937882,
       "kind": "composite"
     },
@@ -5205,7 +5167,7 @@
         2740151,
         2740155
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.01810019547,
       "kind": "composite"
     },
@@ -5216,7 +5178,7 @@
         2740113,
         2740152
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.02028686511,
       "kind": "composite"
     },
@@ -5227,7 +5189,7 @@
         2740113,
         2740153
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.01479232469,
       "kind": "composite"
     },
@@ -5240,7 +5202,7 @@
         2740145,
         2740147
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.01174113489,
       "kind": "composite"
     },
@@ -5253,7 +5215,7 @@
         2740145,
         2740148
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00367872331,
       "kind": "composite"
     },
@@ -5266,7 +5228,7 @@
         2740145,
         2740149
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00086995319,
       "kind": "composite"
     },
@@ -5279,7 +5241,7 @@
         2740145,
         2740150
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00076937882,
       "kind": "composite"
     },
@@ -5291,7 +5253,7 @@
         2740142,
         2740146
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.01810019547,
       "kind": "composite"
     },
@@ -5302,7 +5264,7 @@
         2740114,
         2740143
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.02028686511,
       "kind": "composite"
     },
@@ -5313,7 +5275,7 @@
         2740114,
         2740144
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.01479232469,
       "kind": "composite"
     },
@@ -5326,8 +5288,8 @@
         2740131
       ],
       "group": "DetachHead",
-      "kg": 0.06729605464,
-      "kind": "composite"
+      "kg": 0.13459210928,
+      "kind": "aluminum"
     },
     {
       "part": 240,
@@ -5374,8 +5336,8 @@
         2740135
       ],
       "group": "DetachHead",
-      "kg": 0.05153855693,
-      "kind": "composite"
+      "kg": 0.16,
+      "kind": "unit"
     },
     {
       "part": 91,
@@ -5386,8 +5348,8 @@
         2740136
       ],
       "group": "DetachHead",
-      "kg": 0.01495853634,
-      "kind": "composite"
+      "kg": 0.02991707268,
+      "kind": "aluminum"
     },
     {
       "part": 84,
@@ -5398,8 +5360,8 @@
         2740137
       ],
       "group": "DetachHead",
-      "kg": 0.03304280029,
-      "kind": "composite"
+      "kg": 0.02741328617,
+      "kind": "polymer"
     },
     {
       "part": 189,
@@ -5422,8 +5384,8 @@
         2740139
       ],
       "group": "DetachHead",
-      "kg": 0.00304156315,
-      "kind": "composite"
+      "kg": 0.00252337091,
+      "kind": "polymer"
     },
     {
       "part": 217,
@@ -5446,8 +5408,8 @@
         2740141
       ],
       "group": "DetachHead",
-      "kg": 0.01857672204,
-      "kind": "composite"
+      "kg": 0.02132882901,
+      "kind": "carbon"
     },
     {
       "part": 213,
@@ -5456,7 +5418,7 @@
         2740116,
         2740117
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.02287929657,
       "kind": "composite"
     },
@@ -5467,7 +5429,7 @@
         2740116,
         2740118
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.02396714956,
       "kind": "composite"
     },
@@ -5478,7 +5440,7 @@
         2740116,
         2740119
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.02396714956,
       "kind": "composite"
     },
@@ -5489,7 +5451,7 @@
         2740116,
         2740120
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00315063719,
       "kind": "composite"
     },
@@ -5500,7 +5462,7 @@
         2740116,
         2740121
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00315063719,
       "kind": "composite"
     },
@@ -5511,7 +5473,7 @@
         2740116,
         2740122
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.01499268155,
       "kind": "composite"
     },
@@ -5522,7 +5484,7 @@
         2740116,
         2740123
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.02287929657,
       "kind": "composite"
     },
@@ -5533,7 +5495,7 @@
         2740116,
         2740124
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00925978293,
       "kind": "composite"
     },
@@ -5544,7 +5506,7 @@
         2740116,
         2740125
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00925978293,
       "kind": "composite"
     },
@@ -5555,7 +5517,7 @@
         2740116,
         2740126
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.03650885739,
       "kind": "composite"
     },
@@ -5566,7 +5528,7 @@
         2740116,
         2740127
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00315063719,
       "kind": "composite"
     },
@@ -5577,7 +5539,7 @@
         2740116,
         2740128
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.17,
       "kind": "unit"
     },
@@ -5588,7 +5550,7 @@
         2740116,
         2740129
       ],
-      "group": "DetachHead",
+      "group": "PitchCradle",
       "kg": 0.00315063719,
       "kind": "composite"
     },
@@ -6106,7 +6068,7 @@
       "usage": [
         2739898
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.18,
       "kind": "unit"
     },
@@ -6115,7 +6077,7 @@
       "usage": [
         2739899
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.10955693297,
       "kind": "polymer"
     },
@@ -6124,7 +6086,7 @@
       "usage": [
         2739900
       ],
-      "group": "DetachHead",
+      "group": "YawCradle",
       "kg": 0.14143881668,
       "kind": "polymer"
     },
@@ -6145,6 +6107,16 @@
         2739903
       ],
       "group": "Gripper",
+      "kg": 0.054,
+      "kind": "unit"
+    },
+    {
+      "part": 32,
+      "usage": [
+        2739901,
+        2739903
+      ],
+      "group": "JawA",
       "kg": 0.054,
       "kind": "unit"
     },
@@ -6175,6 +6147,16 @@
         2739906
       ],
       "group": "Gripper",
+      "kg": 0.054,
+      "kind": "unit"
+    },
+    {
+      "part": 129,
+      "usage": [
+        2739901,
+        2739906
+      ],
+      "group": "JawB",
       "kg": 0.054,
       "kind": "unit"
     },
@@ -6214,7 +6196,7 @@
         2739901,
         2739910
       ],
-      "group": "Gripper",
+      "group": "JawA",
       "kg": 0.0019488905,
       "kind": "aluminum"
     },
@@ -6284,7 +6266,7 @@
         2739901,
         2739917
       ],
-      "group": "Gripper",
+      "group": "JawB",
       "kg": 0.0019488905,
       "kind": "aluminum"
     },
