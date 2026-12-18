@@ -1,6 +1,33 @@
 # 用 VS Code 完成编译、仿真刷写、试车与回滚
 
-**刷写目标是仿真房间的一个席位。** 开发机编译运动程序，服务端校验并发布席位版本，驾驶员浏览器在独立 Worker 运行 WASM，MuJoCo 根据输入推进物理。此流程不连接实车总线，也不烧录 MCU。建议先用独立房间试车，再与队友约定共享房间、席位和试验时段。
+**刷写目标是仿真房间的一个席位。** 开发机编译运动程序，服务端校验并发布席位版本，驾驶员浏览器在独立 Worker 运行 WASM，MuJoCo 根据输入推进物理。此流程不连接实车总线，也不烧录 MCU。内置车型可以直接在比赛房刷写，无需另开调试房。
+
+## 直接刷写 8765 比赛房
+
+在已配置的工作区打开 **Tasks → Run Task**，选 **RM-Sim: Live Match · CrossTunnel · Seat 1 (Watch)** 或 **RM-Sim: Live Match · Sentry · Seat 0 (Watch)**。两个任务都连接本机现有的默认比赛房。macOS 直接读取本机密钥文件，其他系统可通过环境变量 `RMSIM_KEY` 提供密钥。先确认 UL3 混编阵容，红方 02 是过洞步兵（索引 1），红方 01 是哨兵（索引 0）。蓝方对应索引 4 和 3。手动换过阵容时以 `status` 为准。
+
+在 Mac 仓库根目录可直接运行以下任一行。第一行监听过洞步兵，第二行监听哨兵。去掉 `--watch` 即为单次刷写。`--vehicle` 可以传底盘 JSON 或组合包，传组合包时只取其中的 `vehicle`，程序由本次指定的源码编译。
+
+```sh
+.venv-Darwin/bin/python tools/rmsim_cli.py quickstart profiles/control/ethercat.cpp --vehicle profiles/import-example.json --url http://127.0.0.1:8765 --key-file "$HOME/Library/Application Support/NYUSH-RM-Sim/lan.key" --seat 1 --watch
+.venv-Darwin/bin/python tools/rmsim_cli.py quickstart profiles/control/ethercat.cpp --vehicle profiles/ethercat.rmcar.json --url http://127.0.0.1:8765 --key-file "$HOME/Library/Application Support/NYUSH-RM-Sim/lan.key" --seat 0 --watch
+```
+
+要连接 Lenovo，将地址换成 `http://10.209.84.51:8765`，使用该房间的密钥。直接在 Ubuntu 上运行时用 `.venv-Linux/bin/python` 和 `--key-file "$HOME/.config/rm-sim/lan.key"`。不要把密钥写进任务或提交到 Git。
+
+1. 在驾驶员浏览器选中目标席，等「已启用 · r版本号 · 名称」。按 W 试车。将 `ethercat.cpp` 的 `cmd.boost ? 1.f : .5f` 改为 `cmd.boost ? 1.f : .85f` 并保存。自检通过后，普通档目标从 0.75 变为 1.275 m/s，实测速率受轮组、功率和地面影响。
+2. 控制程序菜单可以切到标准驾驶或重新启用房间程序。按 K 调参或回滚，按 M 看遥测。选同一内置车型重新刷写可清除程序并恢复默认参数。切换车型会重开本局。使用哨兵导航前松开运动键和刹车，移动或制动可接管。
+3. Ctrl+C 停止监听并释放本次取得的车型锁。正在监听时，其他调试者改同一车型会收到 HTTP 409。监听期间可在同机 CLI 用监听器输出的 `--debugger` 身份调参，保存时会重新应用包内参数。
+
+以下示例先停止监听，再在同一终端查询、调参和回滚。每席保留最近 12 个版本。
+
+```sh
+keyfile="$HOME/Library/Application Support/NYUSH-RM-Sim/lan.key"
+.venv-Darwin/bin/python tools/rmsim_cli.py status --key-file "$keyfile"
+.venv-Darwin/bin/python tools/rmsim_cli.py tune --key-file "$keyfile" --seat 1 --max-linear 1.6 --max-angular 2.4 --linear-accel 3 --angular-accel 6 --wheel-torque 2.5
+.venv-Darwin/bin/python tools/rmsim_cli.py rollback --key-file "$keyfile" --seat 1
+.venv-Darwin/bin/python tools/rmsim_cli.py unlock --key-file "$keyfile" --seat 1
+```
 
 ## 1. 准备工作区
 
@@ -146,7 +173,7 @@ python tools/rmsim_cli.py rollback --url http://127.0.0.1:18765 --seat 0
 ```
 
 - 样车、重载样车与通用 CAD 车采用组合包的底盘字段。质量指簧上部分，惯量在固定形状和质心下按质量比例缩放。通用 CAD 车还需符合预载和行程约束。发布新控制器时确认包内机械参数，防止覆盖刚调好的值。
-- 内置哨兵和过洞步兵的组合包只替换浏览器运动输入。显式 `tune` 可改底盘根刚体质量、四角弹簧、阻尼和速度上限。上装和电机保持原模型，限速不能超过原生驱动上限。调参后记录静沉、回弹、直线速度、角速度和制动距离。
+- 内置哨兵和过洞步兵直接应用组合包的运动程序和八项参数。质量仅指车架根刚体，哨兵按各轮载荷重新计算弹簧预载。单独使用 `tune` 同样会影响键盘驾驶。云台、发射机构、传感器和裁判功率限制继续工作。调参后记录静沉、回弹、直线速度、角速度和制动距离。
 - **Rollback Last Flash** 每次取出该席上一份配置，发布一个新版本号。上例第一次回滚只撤销限速，重复一次才撤销质量和悬挂修改。历史按席位保留最近 12 份，保存在内存。服务重启、重新加载房间或本席通过旧入口重新应用底盘后，请先复查回滚深度。回滚不倒放时间，也不删除已注册车型。
 - 同车型刷写保持现场位置。房间因物理异常暂停时也可以回滚，恢复过程会重建世界并保持暂停，检查后由任一成员继续。切换车型或跨车型回滚会为全场开启新局并保留座位。若显示「加载中」或「制动」，先松开输入，核查版本和报错后重新刷写或回滚。本地手动覆盖时看「本机覆盖」状态，重新选座或下一次刷写会重新同步。
 

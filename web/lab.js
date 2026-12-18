@@ -28,6 +28,7 @@ function programs(api,url){
     <p>导入运动定义、C/C++ 组合包，或使用当前底盘选择下方控制器。</p>
     <label>控制器<select id="driveModule">
       <option value="manual">标准驾驶 · 内置</option>
+      <option value="room" hidden>本席刷写程序</option>
       <option value="team">队内移动逻辑 · C++</option>
       <option value="comfort">低速精细驾驶 · C++</option>
       <option value="custom">导入自己的 .wasm 文件</option></select></label>
@@ -56,21 +57,30 @@ function programs(api,url){
     if(!remote)stop();
     else{signature='';output=null}
   }
+  function safeStop(){
+    const nav=api.getState()?.navigation;
+    // A synthetic brake during a reload would cancel the driver's Odin1 lease.
+    return nav?.enabled&&nav.seat===api.getSeat()?blank:halt;
+  }
   function fail(t){
     stopWorker();
     if(remote){
       remote.failed=true;
       t='刷写程序未运行，已制动。请回滚或重新刷写。';
     }
-    api.send('input',halt);if(dialog.open)info.textContent=t;else api.toast(t);
+    api.send('input',safeStop());if(dialog.open)info.textContent=t;else api.toast(t);
   }
   $('programBtn').onclick=()=>{
     api.release();
     const state=api.getState();
     const chassis=seatChassis(state,api.getSeat());
     $('driveVehicleName').textContent=vehicleName(state,api.getSeat())+' ›';
+    const flash=state.flash?.[api.getSeat()],room=mode.querySelector('[value="room"]');
+    room.hidden=!flash?.controller;
+    room.textContent=room.hidden?'本席刷写程序':'r'+flash.revision+' · '+flash.name;
+    mode.value=remote?'room':'manual';mode.onchange();
     dialog.showModal();
-    info.textContent=remote?'本席已绑定房间程序。本机选择将覆盖它，直至换座或下一次刷写。':
+    info.textContent=remote?'本机可切换到标准驾驶。要清除房间程序并恢复默认参数，请点「本席车辆」并重新刷写当前车型。':
       chassis?.controller?'当前底盘由 '+chassis.controller+' 驱动四轮。这里的程序可以调整键盘输入。按 M 查看轮端数据。':'C++ 模块只处理本席的移动指令。打开选座或场地菜单、失焦或换座会退出本机程序。';
   };
   mode.onchange=()=>{$('driveFile').hidden=mode.value!=='custom'};
@@ -135,13 +145,16 @@ function programs(api,url){
     // Worker may already be waiting for this packet's acknowledgement.
     if(!flash&&!remote)return;
     stop();
-    if(seat>=0)api.send('input',halt);
+    if(seat>=0)api.send('input',safeStop());
     if(flash?.controller)loadFlash(seat,flash);
   }
   function flashState(){
     return !remote?'local':remote.failed?'failed':ready?'ready':'loading';
   }
   apply.onclick=async()=>{
+    if(mode.value==='room'){
+      subscription=null;syncFlash();dialog.close();return;
+    }
     if(mode.value==='manual'){stop();dialog.close();api.toast('已切换到标准驾驶');return}
     if(!api.isActive()){info.textContent='请先选择驾驶席并开始训练。';return}
     const file=$('driveFile').files[0],which=mode.value,ticket=epoch;
@@ -163,24 +176,26 @@ function programs(api,url){
     }catch(e){if(dialog.open&&!remote)fail(e.message||'无法读取模块。')}
   };
   function control(raw,force){
-    if(remote&&!ready)return halt;
+    if(remote&&!ready)return raw.brake?halt:safeStop();
     if(!ready||force)return raw;
     // The turret fields are not part of the drive program, so they pass through.
     const turret={frame:raw.frame,yaw:raw.yaw||0,pitch:raw.pitch||0,
       yaw_step:raw.yaw_step,pitch_step:raw.pitch_step,posture:raw.posture??null};
     const car=api.getState()?.cars[api.getSeat()];if(!car)return {...halt,...turret};
-    const profile=api.getState()?.vehicles?.[api.getSeat()];
-    const limits=(remote&&api.getState().flash?.[api.getSeat()]?.limits)||
-      [profile?.max_linear_mps??.9,profile?.max_angular_radps??1.2];
+    const state=api.getState(),seat=api.getSeat(),profile=state.vehicles?.[seat];
+    const type=seatProfile(state,seat),velocity=type==='cross'||type==='sentry';
+    const limits=state.flash?.[seat]?.limits??(profile?[profile.max_linear_mps,profile.max_angular_radps]:
+      type==='sentry'?[1.8,2.4]:[.9,1.2]);
     const now=performance.now(),dt=last?Math.max(.001,Math.min(.12,(now-last)/1000)):inputIntervalMs/1000;
     const idle=!(raw.f||raw.l||raw.r),sig=[Math.sign(raw.f),Math.sign(raw.l),Math.sign(raw.r),raw.brake].join('/');
     if(sig!==signature){signature=sig;output=null}
     if(!busy){
       busy=true;last=now;
-      worker.postMessage({signature,limits,args:[dt,car.v,car.w,raw.f,raw.l,raw.r,+raw.boost,+(raw.brake||idle)]});
+      worker.postMessage({signature,limits,velocity,args:[dt,car.v,car.w,raw.f,raw.l,raw.r,+raw.boost,+(raw.brake||idle)]});
       timer=setTimeout(()=>fail('程序响应超时，已回到手动驾驶'),240);
     }
     const shot={feed:!!raw.feed,fire:!!raw.fire,...turret};
+    if(velocity)shot.velocity=true;
     if(raw.brake)return {...halt,...shot};
     return {...(idle?blank:output||blank),...shot};
   }

@@ -482,12 +482,9 @@ function updateMenus(s){
   updateLineup(s,canManage);
   for(const el of all('.cross-only'))el.hidden=profile!=='cross';
   for(const el of all('.sentry-only'))el.hidden=!sentry;
-  for(const el of all('.import-only'))el.hidden=sentry||profile==='cross';
   for(const el of all('.nav-only'))el.hidden=!s.navigation||watching();
-  $('programBtn').hidden=sentry;
-  if(sentry&&$('driveDialog').open)$('driveDialog').close();
-  $('controlsEntry').firstChild.textContent=sentry?'查看四轮遥测 ':customProfile(profile)?'更换 CAD 车辆 ':seatChassis(s,focus)?'当前底盘 ':'导入运动定义 ';
-  $('controlsEntry').title=sentry?'按 M 查看四轮数据':'按 K 直接进入，保留当前控制程序';
+  $('controlsEntry').firstChild.textContent=customProfile(profile)?'更换 CAD 车辆 ':seatChassis(s,focus)?'刷写与调参 ':'导入运动定义 ';
+  $('controlsEntry').title='按 K 直接进入，保留当前控制程序';
   set('regulation',({ul3:5,ul1:2,uc:7})[s.field]+' 分钟');
   for(const b of all('[data-timing]')){
     b.disabled=!canManage;
