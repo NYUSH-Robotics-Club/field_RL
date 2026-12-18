@@ -47,6 +47,7 @@ docs/multiplayer-access.md
 docs/rmul-2027-rules.md
 docs/rules.md
 docs/screenshots/heavy/heavy-assembling.png
+docs/screenshots/heavy/heavy-firing.png
 docs/screenshots/heavy/heavy-mounted.png
 docs/screenshots/heavy/heavy-operator.png
 docs/screenshots/heavy/heavy-stowed.png
@@ -108,6 +109,7 @@ tests/test_heavy_42mm_launcher.py
 tests/test_heavy_cad_and_arm.py
 tests/test_heavy_ui.mjs
 tests/test_heavy_vr_arm.py
+tests/test_heavy_workbench.py
 tests/test_lab.py
 tests/test_league.py
 tests/test_mixed_fleet.py

@@ -1,9 +1,9 @@
 {
   "hash": "f113d804a85603ed840d5b8810a852b2f3777479722aaac246d575d9d414951b",
   "glb": {
-    "bytes": 2131716,
-    "sha256": "ec90035fd46f9557d361f36b5caa7a7384fcae60c7db6a5e2a42cc5e1a939922",
-    "triangles": 157448,
+    "bytes": 2105040,
+    "sha256": "e77c8b27a3c9de667a4e492b58e33644b2eb7fbc8a2bfce35a864a6809812b02",
+    "triangles": 155676,
     "by_group": {
       "ArmBase": 5286,
       "ArmLower": 5720,
@@ -13,10 +13,9 @@
       "Carrier1": 4521,
       "Carrier2": 5183,
       "Carrier3": 4521,
-      "DetachHead": 38710,
+      "DetachHead": 38530,
       "Frame": 55282,
       "Gripper": 3102,
-      "HeadDock": 1592,
       "JawA": 570,
       "JawB": 570,
       "Wheel0": 3584,
@@ -24,23 +23,23 @@
       "Wheel2": 4144,
       "Wheel3": 3584
     },
-    "triangles_six_copies": 944688,
-    "primitives_per_copy": 18
+    "triangles_six_copies": 934056,
+    "primitives_per_copy": 17
   },
   "total": {
-    "mass_kg": 23.89041680557,
+    "mass_kg": 22.68784810481,
     "com_m": [
-      -0.05428473801,
-      0.00172815972,
-      0.13765553553
+      -0.05670137359,
+      -0.03193669871,
+      0.09071447828
     ],
     "inertia_kg_m2": [
-      1.65400344583,
-      1.34478466227,
-      1.4521406485,
-      -0.05849117044,
-      0.137118111,
-      -0.08021873508
+      1.06131612332,
+      0.96711243823,
+      1.22161890747,
+      -0.04283895827,
+      0.09348407128,
+      0.10454841793
     ]
   },
   "source": {
@@ -6320,5 +6319,5 @@
   "occurrences": 680,
   "leaves": 607,
   "source_triangles": 2743260,
-  "added_kg": 1.20256870076
+  "added_kg": 0.0
 }

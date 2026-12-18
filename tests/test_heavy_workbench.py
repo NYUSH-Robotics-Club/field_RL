@@ -1,0 +1,161 @@
+"""Exercise both physical workbenches, the real RMUL ledger and projectile flight."""
+from math import dist
+import tempfile
+import unittest
+
+import mujoco as mj
+import numpy as np
+
+from arena import heavy, rmul
+from arena.session import Room
+from arena.world import STOP, World
+
+
+class WorkbenchTests(unittest.TestCase):
+    def test_nominal_assembled_mass_and_first_moment(self):
+        world = World('ul3', profile='mixed')
+        model, car = world.model, world.carts[2]
+        # At zero suspension travel and parked joint angles the combined
+        # mass properties must match the exported CAD configuration.
+        data = mj.MjData(model)
+        car.phase = heavy.DURATION
+        car._pose()
+        car.prepare(data)
+        mj.mj_forward(model, data)
+        ids, root = car.body_ids, car.body_id
+        mass = model.body_mass[ids].sum()
+        moment = (data.xipos[ids]-data.xpos[root]).T @ model.body_mass[ids]
+        spec = car.spec['chassis']
+        self.assertAlmostEqual(mass, spec['mass_kg'], places=10)
+        np.testing.assert_allclose(moment @ data.xmat[root].reshape(3,3)/mass,
+                                   spec['com_m'], atol=1e-10, rtol=0.)
+
+    def test_world_anchors_and_distant_rejection(self):
+        world = World('ul3', profile='mixed')
+        for car, sign in zip(world.heavies, (1,-1)):
+            self.assertEqual(world.model.body_rootid[car.head_id], car.head_id)
+            np.testing.assert_allclose(world.data.xpos[car.head_id], [-5.43*sign, 3.74*sign, .403])
+            self.assertTrue(car.at_stage)
+            m, d, k = world.model, world.data, car.head_id
+            payload = m.body_rootid == k
+            expected = car.spec['groups']['DetachHead']
+            mass = m.body_mass[payload].sum()
+            self.assertAlmostEqual(mass, expected['mass_kg'], places=10)
+            moment = (d.xipos[payload]-d.xpos[k]).T @ m.body_mass[payload]
+            np.testing.assert_allclose(moment @ d.xmat[k].reshape(3,3)/mass, expected['com_m'], atol=1e-10)
+            self.assertEqual(world.match.lock_reason(car.index), 'module')
+        for _ in range(450):
+            world.step([(1.,0.,0.,False,False) if i in (2,5) else STOP for i in range(6)])
+        for _ in range(300):
+            world.step([STOP]*6)
+        for car in world.heavies:
+            self.assertFalse(car.heavy_head())
+            self.assertIn('装配区', car.hint)
+            self.assertGreater(dist(car.local_stage, car.arm['stow_m']), .5)
+            np.testing.assert_allclose(world.data.xpos[car.head_id], car.stage_xyz, atol=1e-10)
+        for _ in range(450):
+            world.step([(-1.,0.,0.,False,False) if i in (2,5) else STOP for i in range(6)])
+        for _ in range(300):
+            world.step([STOP]*6)
+        for car in world.heavies:
+            self.assertTrue(car.heavy_head('mount'))
+        for _ in range(heavy.DURATION):
+            world.step([STOP]*6)
+        self.assertTrue(all(c.head_mounted for c in world.heavies))
+
+        for _ in range(450):
+            world.step([(1.,0.,0.,False,False) if i in (2,5) else STOP for i in range(6)])
+        for car in world.heavies:
+            self.assertFalse(car.heavy_head('detach'))
+            self.assertTrue(car.head_mounted)
+            self.assertTrue(world.match.seats[car.index].installed)
+
+    def test_blue_vr_latch_in_match(self):
+        world = World('ul3', profile='mixed')
+        car = world.carts[5]
+        self.mount_vr(world, car)
+        self.assertEqual(world.match.seats[5].stats, rmul.UPGRADED)
+        self.assertTrue(world.match.seats[5].installed)
+        self.assertIsNone(world.match.lock_reason(5))
+        self.assertTrue(world.match.can_exchange(5))
+
+    def test_match_exchange_and_hit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            room = Room('ul3', folder, profile='mixed')
+            room.load()
+            room.command('driver', dict(type='_join'), 0.)
+            room.command('driver', dict(type='seat',i=2), 0.)
+            world = room.world
+            car = world.carts[2]
+            self.assertEqual(world.match.seats[2].stats, rmul.HEAVY)
+            self.assertEqual(world.referee.ammo[2], 0)
+            room.command('driver', dict(type='heavy_head'), 0.)
+            for _ in range(heavy.DURATION):
+                world.step([STOP]*6)
+                self.assertEqual(car.head_mounted, world.match.seats[2].installed)
+                if car.head_mounted:
+                    self.assertIsNone(world.match.lock_reason(2))
+                    self.assertEqual(world.match.seats[2].stats, rmul.UPGRADED)
+            self.assertTrue(world.match.can_exchange(2))
+            self.assertEqual(world.league.coins['red'], 200)
+            room.command('driver', dict(type='exchange',seat=2,lots=1), 21.)
+            self.assertEqual(world.league.coins['red'], 190)
+            self.check_shot(world, 1)
+            self.assertTrue(car.heavy_head('detach'))
+            for _ in range(heavy.DURATION):
+                world.step([STOP]*6)
+            self.assertFalse(world.match.seats[2].installed)
+            self.assertEqual(world.match.lock_reason(2), 'module')
+            np.testing.assert_allclose(world.data.xpos[car.head_id], car.stage_xyz)
+
+    def test_free_vr_and_hit(self):
+        world = World('ul3', profile='mixed', free=True)
+        car = world.carts[2]
+        self.assertEqual((world.referee.ammo[2],world.referee.capacity[2]), (200,200))
+        self.mount_vr(world, car)
+        self.check_shot(world, 200)
+
+    def mount_vr(self, world, car):
+        vr = car.vr
+        start = car.arm['park_grip_m']
+        pickup, dock = vr.seat_tip('stow'), vr.seat_tip('dock')
+        for target, closed, mode in [(start,False,'stow'),(pickup,False,'stow'),
+                                     (pickup,True,'carry'),(dock,True,'carry'),(dock,False,'dock')]:
+            x,y,z = np.subtract(target,start).tolist()
+            for _ in range(750):
+                vr.accept(car, dict(position=[-y,x,z],clutch=True,gripper=closed), world.tick*.002)
+                for _ in range(10):
+                    world.step([STOP]*6)
+                if vr.mode == mode and dist(vr.motion.tip,target)<1e-8:
+                    break
+            else:
+                self.fail((mode,vr.mode,target,vr.motion.tip))
+        self.assertTrue(car.head_mounted)
+        vr.exit()
+
+    def check_shot(self, world, count):
+        # Bring a live opposing Sentry into the unobstructed west lane.
+        car, opponent = world.carts[2:4]
+        data = world.data
+        data.qpos[opponent.qpos_adr:opponent.qpos_adr+2] = [-5.19,-.07]
+        # Aim through the gap between the two parked teammates.
+        car.gimbal.target['yaw'] = -1.654
+        car.gimbal.target['pitch'] = -.022
+        for _ in range(800):
+            world.step([STOP]*6)
+        for _ in range(400):
+            world.step([STOP, STOP, (*STOP, True, True), STOP, STOP, STOP])
+            if car.launch_speed:
+                break
+        self.assertAlmostEqual(car.launch_speed, 15.37, delta=.05)
+        self.assertTrue(car.projectiles(data))
+        self.assertEqual(world.referee.ammo[2], count-1)
+        self.assertEqual(world.referee.heat[2], 100.)
+        for _ in range(160):
+            world.step([STOP]*6)
+            if world.referee.hits:
+                break
+        self.assertTrue(world.referee.hits)
+        hit = world.referee.hits[-1]
+        self.assertEqual((hit['shooter'],hit['target'],hit['projectile'],hit['damage']), (2,3,'large',200))
+        self.assertFalse(any(x.number for x in data.warning))

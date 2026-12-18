@@ -40,13 +40,13 @@ class MixedFleet(unittest.TestCase):
             w.step([STOP]*6)
         self.assertTrue(np.isfinite(w.data.qpos).all() and np.isfinite(w.data.qvel).all())
         self.assertFalse(any(warning.number for warning in w.data.warning))
-        self.assertEqual(w.power_limit_w, [100, 75, 100]*2)
+        self.assertEqual(w.power_limit_w, [100, 75, 50]*2)
         self.assertEqual(w.power_buffer_max_j, [60]*6)
         cars = w.frame()['cars']
         self.assertEqual([c['profile'] for c in cars], list(TEAM)*2)
         self.assertEqual([c['power_limit_w'] for c in cars], w.power_limit_w)
         for key, expected in [('role', ['sentry', 'infantry', 'heavy']), ('number', [7, 3, 1]),
-                              ('max', [400, 350, 400]), ('ammo_max', [750, 0, 0]),
+                              ('max', [400, 350, 100]), ('ammo_max', [750, 0, 0]),
                               ('heat_max', [260, 88, 0]), ('heat_cooling_per_s', [30, 24, 0])]:
             self.assertEqual([c['referee'][key] for c in cars], expected*2)
         w.referee.heat.update({0: 10., 1: 10.})
@@ -125,7 +125,7 @@ class MixedFleet(unittest.TestCase):
             self.assertEqual(w.carts[seat].config, heavy.defaults() if seat == 3 else load_profile(CUSTOM[seat]))
             self.assertEqual(len(w.carts[seat].armor_world(w.data)), 4)
         w.step([STOP]*6)
-        self.assertEqual(w.referee.team_hp(w.teams), [1100, 1150])
+        self.assertEqual(w.referee.team_hp(w.teams), [1100, 850])
         self.assertEqual([s.stats.role for s in w.match.seats],
                          ['sentry', 'infantry', 'infantry', 'heavy', 'sentry', 'infantry'])
         r.command('host', dict(type='timing', timing='free'), 0)

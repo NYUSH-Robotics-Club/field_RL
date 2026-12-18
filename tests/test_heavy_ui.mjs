@@ -1,13 +1,13 @@
-// OPERATOR_PYTHON selects the simulator runtime. Chrome uses an ephemeral UL1 room.
+// OPERATOR_PYTHON selects the simulator runtime. Chrome uses an ephemeral UL3 mixed room.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createRequire} from 'node:module';
 import {createInterface} from 'node:readline';
-import {mkdir, readFile} from 'node:fs/promises';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import test from 'node:test';
 
-test('Heavy CAD pickup, dock and return in Chrome',{skip:!process.env.OPERATOR_PYTHON,timeout:90000},async t=>{
+test('Heavy CAD pickup, dock and return in Chrome',{skip:!process.env.OPERATOR_PYTHON,timeout:220000},async t=>{
   const server=spawn(process.env.OPERATOR_PYTHON,['-c',`
 import asyncio, sys, tempfile
 from aiohttp.test_utils import TestServer
@@ -15,7 +15,7 @@ from arena.session import Room
 from server import application
 async def main():
     with tempfile.TemporaryDirectory() as folder:
-        async with TestServer(application(Room('ul1',folder,profile='heavy'))) as server:
+        async with TestServer(application(Room('ul3',folder,profile='mixed'))) as server:
             print(server.make_url('/'),flush=True)
             await asyncio.to_thread(sys.stdin.read,1)
 asyncio.run(main())
@@ -30,9 +30,9 @@ asyncio.run(main())
   browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome',
     args:['--enable-unsafe-swiftshader','--enable-webgl','--no-proxy-server']});
   const page=await browser.newPage({viewport:{width:1536,height:960}});
-  page.setDefaultTimeout(22000);
+  page.setDefaultTimeout(42000);
   const errors=[],actions=[],states=new Set(),commands=[];
-  let arm;
+  let arm,car,shot;
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
   page.on('websocket',ws=>{
@@ -44,8 +44,10 @@ asyncio.run(main())
     ws.on('framereceived',({payload})=>{
       const msg=JSON.parse(payload);
       if(msg.type==='error'||msg.error)errors.push(msg.message||msg.error);
-      if(msg.cars?.[0]?.drive?.arm){
-        arm=msg.cars[0].drive.arm;
+      if(msg.cars?.[2]?.drive?.arm){
+        car=msg.cars[2];
+        arm=car.drive.arm;
+        if(car.projectiles?.length)shot=car;
         states.add(arm.state);
       }
     });
@@ -59,49 +61,85 @@ asyncio.run(main())
     }
   };
   await page.goto(url);
-  await page.locator('#headButton:enabled').waitFor();
-  await status('未装头');
-  async function frameHeavy(){
-    await page.mouse.move(950,470);
-    await page.mouse.down();await page.mouse.move(606,444,{steps:20});await page.mouse.up();
-    await page.mouse.wheel(0,-298);await page.mouse.move(1320,745);
+  async function seat(){
+    await page.locator('#seatBtn').click();
+    await page.locator('#cars .row:nth-child(3) button:first-child').click();
+    await page.waitForFunction(()=>document.querySelector('#seatLabel').textContent==='红方 03');
+    await page.locator('#headButton:enabled').waitFor();
   }
+  async function until(condition,ms=38000){
+    const deadline=Date.now()+ms;
+    while(!condition()&&Date.now()<deadline)await page.waitForTimeout(40);
+    assert.ok(condition(),JSON.stringify({arm,ref:car?.referee,errors}));
+  }
+  async function frameHeavy(firing=false){
+    if(!process.env.HEAVY_SCREENSHOTS)return;
+    // Only adjust the orbit camera. Capture the actual WebGL frame before
+    // the browser clears the drawing buffer on the next animation frame.
+    await page.evaluate(async firing=>{
+      const {Arena}=await import('/arena.js');
+      const draw=Arena.prototype.draw;
+      Arena.prototype.draw=function(...args){
+        this.dist=1.55;
+        this.orbit=firing?1.39:1.97;
+        this.pitch=firing?.18:.07;
+        draw.apply(this,args);
+        if(!firing){Arena.prototype.draw=draw;return}
+        const ball=this.shots?.[2]?.find(p=>p.visible);
+        const range=ball?.position.distanceTo(this.cars[2].position);
+        if(range>.82&&range<1.55){
+          window.heavyFlight=this.render.domElement.toDataURL();
+          Arena.prototype.draw=draw;
+        }
+      };
+    },firing);
+    await page.waitForTimeout(400);
+  }
+  await seat();
+  await status('未装头');
   await frameHeavy();
-  await page.keyboard.press('m');
   const panel=page.locator('#sentryCombat');
+  await page.keyboard.press('f');
+  await page.locator('#notice').filter({hasText:'未装头：请先在装配区按 H 装头'}).waitFor();
+  await page.keyboard.press('m');
   await panel.filter({hasText:'基座'}).waitFor();
   await panel.filter({hasText:'42 mm · 未装头禁射'}).waitFor();
   await page.keyboard.press('m');
+  if(process.env.HEAVY_SCREENSHOTS)await page.locator('#notice.on').waitFor({state:'hidden'});
   await capture('stowed');
   assert.equal(arm.head_mounted,false);
+  assert.deepEqual(arm.stage_world,[-5.43,3.74,.403]);
   const start=arm.head_pose_local;
   await page.keyboard.press('h');
   await status('抓取中');
   await status('举升对位中');
   await page.waitForFunction(()=>document.querySelector('#headButton').disabled);
-  const limit=Date.now()+12000;
-  while(arm.progress<.46&&Date.now()<limit)await page.waitForTimeout(30);
+  await until(()=>arm.progress>=.59);
   assert.equal(arm.clamp,1);
-  assert.ok(arm.head_pose_local[2]>start[2]+.06);
+  assert.ok(arm.head_pose_local[2]>start[2]+.01);
   await capture('assembling');
   await status('已锁紧装头');
+  await until(()=>arm.progress===1);
   await capture('mounted');
-  await page.keyboard.press('m');
-  await panel.filter({hasText:'已锁紧装头'}).waitFor();
-  await panel.filter({hasText:'42 mm · 裁判锁定'}).waitFor();
-  await page.keyboard.press('m');
-  await page.keyboard.press('o');
-  await page.locator('[data-ref=heavyArm]').filter({hasText:'已锁紧装头'}).waitFor();
-  await page.locator('[data-ref=vr]').filter({hasText:'未连接 · 工作区内'}).waitFor();
-  await page.locator('[data-ref=posture]').filter({hasText:'42 mm · 裁判锁定'}).waitFor();
-  await page.locator('[data-ref=warning]').filter({hasText:'裁判未确认装配'}).waitFor();
-  await page.keyboard.press('Escape');
-  await page.locator('#operatorHud').waitFor({state:'hidden'});
   assert.equal(arm.head_mounted,true);
   assert.deepEqual(arm.head_pose_local.slice(0,2),[0,0]);
+  await page.keyboard.press('o');
+  await page.locator('[data-ref=heavyArm]').filter({hasText:'已锁紧装头'}).waitFor();
+  await page.locator('[data-ref=posture]').filter({hasText:'42 mm · 无弹'}).waitFor();
+  await page.locator('[data-ref=warning]').filter({hasText:'在补给区按 J 兑换 42 mm'}).waitFor();
+  assert.equal(car.referee.can_exchange,true);
+  assert.equal(car.referee.coins,200);
+  await page.keyboard.press('j');
+  await until(()=>car.referee.ammo===1,5000);
+  assert.equal(car.referee.coins,190);
+  await page.mouse.click(765,478);
+  await until(()=>shot&&car.referee.ammo===0,6000);
+  assert.ok(Math.abs(shot.drive.launcher.launch_speed-15.37)<.05);
+  await page.keyboard.press('Escape');
+  await page.locator('#operatorHud').waitFor({state:'hidden'});
   await page.locator('#headButton').click();
   await status('拆卸归位中');await status('未装头');
-  assert.deepEqual(arm.head_pose_local,start);
+  assert.deepEqual(arm.stage_world,[-5.43,3.74,.403]);
   assert.deepEqual([...states],['STOWED','PICKING','LIFTING','DOCKING','MOUNTED','DETACHING']);
   assert.deepEqual(actions,['toggle','toggle']);
   await page.locator('#programBtn').click();
@@ -118,6 +156,13 @@ asyncio.run(main())
   await page.keyboard.up('w');
   await page.keyboard.up('Shift');
   assert.ok(commands.some(v=>v>1.5)&&commands.every(v=>v<=1.60001),JSON.stringify(commands));
+  await until(()=>!arm.at_stage);
+  await page.keyboard.press('h');
+  const tooFar='请先开到己方 3v3 装配区工作台旁再装头或拆头';
+  await page.locator('#notice').filter({hasText:tooFar}).waitFor();
+  assert.equal(errors.pop(),tooFar);
+  assert.equal(arm.state,'STOWED');
+  assert.deepEqual(arm.head_world,arm.stage_world);
   // Keyboard fallback runs through the same WS input and VR telemetry.
   await page.keyboard.press('m');
   await panel.filter({hasText:'未连接'}).waitFor();
@@ -145,6 +190,8 @@ asyncio.run(main())
   await page.keyboard.press('m');
   for(const selector of ['#field','[data-timing=free]','#apply'])await page.locator(selector).click();
   await page.locator('#phase').filter({hasText:'自由训练'}).waitFor();
+  if(await page.locator('#seatLabel').textContent()!=='红方 03')await seat();
+  await page.locator('#headButton:enabled').waitFor();
   await page.keyboard.press('m');
   await panel.filter({hasText:'未装头禁射 · 弹量 200/200'}).waitFor();
   await page.keyboard.press('h');
@@ -157,10 +204,44 @@ asyncio.run(main())
   await capture('workspace');
   await page.keyboard.press('i');
   await page.keyboard.press('m');
+  await until(()=>arm.progress===1);
+  await frameHeavy(true);
+  shot=null;
+  await page.keyboard.press('f');
+  await until(()=>shot&&car.referee.ammo===199,6000);
+  assert.ok(Math.abs(shot.drive.launcher.launch_speed-15.37)<.05);
+  if(process.env.HEAVY_SCREENSHOTS){
+    await page.waitForFunction(()=>window.heavyFlight);
+    const data=await page.evaluate(()=>window.heavyFlight);
+    await writeFile('docs/screenshots/heavy/heavy-firing.png',Buffer.from(data.split(',')[1],'base64'));
+  }
   await page.keyboard.press('o');
   await page.locator('[data-ref=posture]').filter({hasText:'42 mm · 已解锁'}).waitFor();
   await page.locator('[data-ref=weights]').filter({hasText:'权重已加载'}).waitFor();
   await capture('operator');
+  await page.keyboard.press('Escape');
+  await page.locator('#operatorHud').waitFor({state:'hidden'});
+  // The keyboard sends the same RFU stream as the VR bridge. Return the
+  // module to the table without using the automatic trajectory.
+  await page.keyboard.press('l');
+  await until(()=>arm.vr.clutch);
+  await page.keyboard.press('2');
+  await until(()=>arm.dock_aligned);
+  await page.keyboard.press('Enter');
+  await until(()=>arm.holding_head);
+  if(process.env.HEAVY_SCREENSHOTS){
+    await frameHeavy();
+    await page.keyboard.press('m');
+    await panel.filter({hasText:'夹持中'}).waitFor();
+    await page.screenshot({path:'docs/screenshots/heavy/heavy-vr.jpg',quality:92});
+    await page.keyboard.press('m');
+  }
+  await page.keyboard.press('1');
+  await until(()=>Math.hypot(...arm.ee_m.map((x,i)=>x-arm.stow_tip[i]))<.005);
+  await page.keyboard.press('Enter');
+  await until(()=>!arm.holding_head&&!arm.head_mounted&&arm.clamp===0);
+  await page.keyboard.press('l');
+  assert.deepEqual(arm.head_world,arm.stage_world);
   assert.deepEqual(errors,[]);
 });
 

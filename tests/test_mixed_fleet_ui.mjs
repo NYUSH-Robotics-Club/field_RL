@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import test from 'node:test';
-import {seatChassis,seatProfile,vehicleName} from '../web/vehicles.js';
+import {heavyHint,seatChassis,seatProfile,vehicleName} from '../web/vehicles.js';
 
 const team=['sentry','cross','heavy'],preset=[...team,...team];
 
@@ -16,6 +16,15 @@ test('focused and controlled seats do not inherit the primary chassis',()=>{
   s.cars=[{profile:'sample'}];
   assert.equal(vehicleName(s,0),'标准样车');
   assert.equal(seatProfile({profile:'sample'},1),'sample');
+});
+
+test('declining a remote detach must not suppress fire on a latched Heavy',()=>{
+  const car={drive:{arm:{head_mounted:true,hint:'请先返回装配区'}},referee:{ammo:1,role:'heavy'}};
+  assert.equal(heavyHint(car),'');
+  car.referee.ammo=0;
+  assert.match(heavyHint(car),/按 J 兑换 42 mm/);
+  car.drive.arm.head_mounted=false;
+  assert.equal(heavyHint(car),car.drive.arm.hint);
 });
 
 test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
@@ -153,7 +162,7 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
   await press('m');await press('k');await q('#robotDialog').waitFor();await press('Escape');
   inputs.length=0;
   await press('z');await press('w');
-  await hud('重装',100,true,false);
+  await hud('重装',50,true,false);
   assert.ok(inputs.some(m=>m.f===1));
   assert.ok(inputs.every(m=>!m.posture&&!m.feed&&!m.fire));
   assert.equal(state.navigation.mode,'autonomous');
