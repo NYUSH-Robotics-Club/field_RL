@@ -121,6 +121,31 @@ asyncio.run(main())
   await page.keyboard.press('m');
   if(process.env.HEAVY_SCREENSHOTS)await page.locator('#notice.on').waitFor({state:'hidden'});
   await capture('stowed');
+  if(process.env.HEAVY_SCREENSHOTS){
+    // At red spawn the outside of the left hub faces world +X.
+    await page.evaluate(async()=>{
+      const {Arena}=await import('/arena.js');
+      const draw=Arena.prototype.draw;
+      Arena.prototype.draw=function(...args){
+        Arena.prototype.draw=draw;
+        draw.apply(this,args);
+        const cam=this.camera.clone();
+        const hub=this.cars[2].getObjectByName('Wheel2').getWorldPosition(cam.position.clone());
+        cam.position.copy(hub);
+        cam.position.x+=.36;
+        cam.position.y+=.072;
+        cam.position.z+=.085;
+        hub.z+=.038;
+        hub.y-=.055;
+        cam.lookAt(hub);
+        this.render.render(this.scene,cam);
+        window.rearLeftFrame=this.render.domElement.toDataURL();
+      };
+    });
+    await page.waitForFunction(()=>window.rearLeftFrame);
+    const data=await page.evaluate(()=>window.rearLeftFrame);
+    await writeFile('docs/screenshots/heavy/heavy-rear-left.png',Buffer.from(data.split(',')[1],'base64'));
+  }
   assert.equal(arm.head_mounted,false);
   assert.deepEqual(arm.stage_world,[-5.412,3.74,.403]);
   const start=arm.head_pose_local;
