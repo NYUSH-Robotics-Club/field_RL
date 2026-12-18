@@ -266,12 +266,20 @@ class HeavyVR(unittest.TestCase):
                     self.assertFalse(((distance > 1e-5) & (distance < .99999)).any(), (link, tip))
         self.assertIsNotNone(head)
 
-    def test_head_data_only(self):
+    def test_mounted_geometry_and_module_spec(self):
         geom = json.loads((heavy.LOCAL/'heavy-head-geometry.json').read_bytes())
         rules = json.loads((heavy.LOCAL/'heavy-shooter.json').read_bytes())
-        self.assertFalse(heavy.SHOOTER_INSTALLED or rules['enabled'])
+        self.assertTrue(heavy.SHOOTER_INSTALLED and rules['enabled'])
         self.assertEqual(geom['mounted']['translation_m'], self.arm['dock_m'])
-        self.assertEqual(rules['projectiles']['large']['mass_kg'], .0445)
+        spec = heavy.shooter_definition()
+        self.assertEqual(spec['projectile']['type'], 'large')
+        self.assertEqual(spec['robot']['ammo_initial'], 100)
+        for key, value in [('nominal_diameter_m', .0425), ('mass_kg', .0445), ('muzzle_speed_limit_mps', 16.5)]:
+            self.assertEqual(rules['projectiles']['large'][key], value)
+            self.assertEqual(spec['projectiles']['large'][key], value)
+        for key, value in [('damage_base', 200), ('heat_per_shot', 100), ('muzzle_speed_limit_mps', 16.5)]:
+            self.assertEqual(rules['scoring'][key]['large'], value)
+            self.assertEqual(spec['scoring'][key]['large'], value)
         glb = (heavy.LOCAL/'heavy.glb').read_bytes()
         n, = struct.unpack_from('<I', glb, 12)
         doc = json.loads(glb[20:n+20])
@@ -301,6 +309,17 @@ class HeavyEndpoint(unittest.IsolatedAsyncioTestCase):
                                 if p['type'] == 'state' and p.get('ready') and predicate(p['cars'][0]):
                                     return p['cars'][0]
                     await until(lambda c: True)
+                    self.assertEqual((await client.get('/api/status')).status, 403)
+                    status = await (await client.get('/api/status?key=private')).json()
+                    self.assertEqual(status['cars'], 2)
+                    self.assertEqual(set(status['heavySeats']), {'0', '1'})
+                    for seat in status['heavySeats'].values():
+                        self.assertEqual(seat['launcher']['projectile_type'], 'large')
+                        self.assertEqual(seat['launcher']['ammo'], 0)
+                        self.assertEqual(set(seat['gimbal']['joints']), {'yaw', 'pitch'})
+                        self.assertFalse(seat['gimbal']['shooter_allowed'])
+                        self.assertFalse(seat['arm']['head_mounted'])
+                        self.assertFalse(seat['arm']['vr']['connected'])
                     self.assertEqual((await client.post(path, json=msg, headers=auth)).status, 400)
                     await ws.send_json(dict(type='seat', i=0))
                     await until(lambda c: c['driver'] == hello['id'])

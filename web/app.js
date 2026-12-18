@@ -492,7 +492,7 @@ function hud(s){
     for(const button of all('[data-choice]'))button.setAttribute('aria-pressed',String(choice===button.dataset.choice));
   }
   $('roundStatus').hidden=!car.referee?.role;
-  if(car.referee?.role)set('roundStatus',[roundStatus(car.referee),matchStatus(arm&&car.referee.lock_reason==='module'?{...car.referee,locked:false}:car.referee)].filter(Boolean).join(' · '));
+  if(car.referee?.role)set('roundStatus',[roundStatus(car.referee),matchStatus(car.referee)].filter(Boolean).join(' · '));
   if(operating){
     opHud.update(s,car,{mine,held,online:online(),fps:rateFPS,navLabel,
       controller:lab?.controller?.()||'标准驾驶'});

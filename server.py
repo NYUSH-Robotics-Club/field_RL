@@ -255,8 +255,14 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
         room, clients, engine = slot.room, slot.clients, slot.engine
         p = json.loads(room.packet)
         ok = engine.is_alive() and p["ready"] and not p["error"]
+        # Keep cars as a count. Report only equipment state from this same frame.
+        heavy_seats = {
+            str(car['i']): {key: car['drive'][key] for key in ('arm', 'launcher', 'gimbal')
+                            if key in car.get('drive', {})}
+            for car in p['cars'] if car.get('profile') == 'heavy'
+        }
         return web.json_response(dict(ok=ok, room=slot.id, version=VERSION, field=p["field"], profile=p["profile"], loading=p["loading"],
-                                      seatProfiles=p["seatProfiles"], chassisByProfile=p["chassisByProfile"],
+                                      seatProfiles=p["seatProfiles"], chassisByProfile=p["chassisByProfile"], heavySeats=heavy_seats,
                                       powerRune=p.get("powerRune"), paused=p["paused"] or (slot.id != 'default' and slot.empty),
                                       clients=len(clients), cars=len(p["cars"]), chassis=p.get("chassis"), hz=p["hz"],
                                       free=p["free"],duration=p["duration"],t=p["t"], mode=p["mode"], error=p["error"]),status=200 if ok else 503)

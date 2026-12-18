@@ -861,10 +861,12 @@ function articulatedRobot(asset,car,number,chassis){
   let flash=null;
   if(chassis?.launcher){
     const tip=gimbal?.muzzle_tip??[.2,0,0];
-    const barrelMat=standard(0x282f37);
-    const barrel=make(headGroup,new T.CylinderGeometry(.0095,.011,.17,12),barrelMat,tip[0]-.085,tip[1],tip[2]);
-    barrel.rotation.z=PI/2;
-    barrel.name='TurretBarrel';
+    if(!chassis.arm){
+      const barrelMat=standard(0x282f37);
+      const barrel=make(headGroup,new T.CylinderGeometry(.0095,.011,.17,12),barrelMat,tip[0]-.085,tip[1],tip[2]);
+      barrel.rotation.z=PI/2;
+      barrel.name='TurretBarrel';
+    }
     flash=flashEffect(headGroup,tip[0]+.012,tip[1],tip[2]);
   }
 
@@ -928,7 +930,6 @@ function articulatedRobot(asset,car,number,chassis){
     }
     shade.position.z=chassis.ground_z_m+.004+travel/4;
   };
-  if(syncArm)return base;
   let flashTime=0,prevAmmo=null,prevInFlight=0;
   base.resetLauncherFx=()=>{flashTime=0;prevAmmo=null;prevInFlight=0;if(flash)flash.visible=false};
   const target=new T.Quaternion();
@@ -939,6 +940,10 @@ function articulatedRobot(asset,car,number,chassis){
       .slerp(target.setFromAxisAngle(yawAxis,joints?.yaw??0),t);
     headGroup.quaternion.setFromAxisAngle(pitchAxis,from?.pitch??0)
       .slerp(target.setFromAxisAngle(pitchAxis,joints?.pitch??0),t);
+    if(syncArm&&parents.DetachHead){
+      if(drive?.arm?.head_mounted)parents.DetachHead.quaternion.copy(yawGroup.quaternion);
+      else parents.DetachHead.quaternion.identity();
+    }
     if(!flash)return;
     const l=drive?.launcher;
     if(!l){base.resetLauncherFx();return}

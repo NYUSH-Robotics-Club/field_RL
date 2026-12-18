@@ -1,6 +1,6 @@
 {
   "name": "Heavy 42 mm referee data",
-  "enabled": false,
+  "enabled": true,
   "rules": {
     "manual": "RoboMaster 2027 RMUC",
     "tables": {"projectiles": "4-1", "detection_speed": "5-1", "damage": "5-2", "speed_limit": "5-3", "heat": "5.1.3"}

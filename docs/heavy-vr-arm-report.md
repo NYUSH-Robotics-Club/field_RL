@@ -1,10 +1,10 @@
 # Heavy VR arm and head interface
 
-This change controls the simulated Heavy arm and an inert detachable head. The saved 42 mm data has no runtime consumer. No device driver, live service configuration or deployment changes are included.
+[The VR bridge](../tools/vr_heavy_bridge.py) and [arm controller](../arena/heavy_vr.py) share the automatic transfer's latch with the simulated 42 mm launcher and two-axis turret. This link controls the simulator only.
 
 ## Operator controls
 
-Select a CAD Heavy seat. In the default UL3 mixed lineup the zero-based Heavy seats are 2 and 5. Open **M** to see link state, the measured tool centre in vehicle FLU metres, all five joint angles, jaw state and latch status. **I** toggles the current operating volume. The sphere marks the projected command, amber for a clamp. The ring at the dock pickup point turns green within 6 mm.
+Select a CAD Heavy seat. In the default UL3 mixed lineup the zero-based Heavy seats are 2 and 5. Open **M** to see link state, the measured tool centre in vehicle FLU metres, all five joint angles, jaw state and latch status. **O** shows the latch, VR link, clamp reason, ammunition, heat and module state in the operator HUD. Leave O before using **L** or **I**. **I** toggles the current operating volume. The sphere marks the projected command, amber for a clamp. The ring at the dock pickup point turns green within 6 mm.
 
 | Input | Result |
 |---|---|
@@ -79,21 +79,13 @@ The simulation selects 3 rad/s and 90 rad/s² per joint. VR limits the reference
 
 For the VR path, the elbow sine magnitude stays above 0.54 over the enclosing rectangle. The inverse planar Jacobian rows for absolute lower and upper link directions have norms bounded by `1/(0.54a)` and `1/(0.54b)`. At 0.18 m/s, their rates are below 1.755 and 0.814 rad/s. The relative elbow rate is below their sum. The acceleration bound for the planar wrist coordinates is `4.5 + 0.18²/0.272`. Adding `a × 1.755² + b × 0.814²` for link centripetal terms and multiplying by the sum of the two row bounds gives less than 79 rad/s². Yaw is below `0.18/0.272` rad/s, with acceleration below `(4.5 + 2 × 0.18²/0.272)/0.272` rad/s². Counter-rotations preserve these limits. Tests check finite differences of all five angles. The two jaws each travel 13 mm. These are simulation settings. The geometry checks include sampled triangle-edge intersections and do not certify continuous mesh clearance, external obstacles, force closure, motor capacity or physical stops.
 
-## Step 2 integration map
+## Head latch and 42 mm module
 
-Line numbers refer to this Step 1 tree. The authoritative latch is `HeavyCart.head_mounted`. The phase counter alone cannot describe VR attachment.
+[HeavyCart](../arena/heavy.py) reads `head_mounted` from the actual dock state during VR control and the seating phase during H. A closed gripper, a target inside the dock cone or a transfer in progress cannot substitute for a latch. Until mounted, the turret targets centre and the launcher blocks feed and release. The interlock returns on unlatching. [World](../arena/world.py) routes each seat's commands and applies the referee limits independently.
 
-| File | Lines and existing interface |
-|---|---|
-| [arena/heavy.py](../arena/heavy.py#L20) | 20 installation flag, 26–46 model/info and passive rules, 196–220 dock, arm, head slides and assembly return, 230–246 cart capabilities, 318–344 latch and H, 346–372 prescribed pose, 374–399 drive, 401–410 telemetry |
-| [arena/heavy_arm.py](../arena/heavy_arm.py#L7) | 7–22 keyed IK, 25–45 transfer curve and pickup offset, 48–83 workspace, 86–91 forward pose, 98–137 projection, 140–157 cell transitions |
-| [arena/heavy_vr.py](../arena/heavy_vr.py#L153) | 153–208 input and capture, 210–264 handoff and latch, 266–275 telemetry |
-| [arena/world.py](../arena/world.py#L61) | 61–63 model selection, 78–87 assembly, 149–157 cart construction, 177–193 Heavy referee selection, 358–363 match overrides and registration, 465–471 control fields, 512–539 physics boundary, 616–631 frame data |
-| [web/arena.js](../web/arena.js#L815) | 815–842 head parent and FLU interpolation, 844–869 shared model groups, 931 arm-specific early return, 1069–1080 snapshot fields, 1343 overlay, 1464 display synchronization |
-| [web/app.js](../web/app.js#L65) | 65–83 capability and input dispatch, 302–353 keyboard VR, 372–374 H, 470–483 latch HUD, 495 module-status display, 651–652 overlay selection |
-| [web/operator.js](../web/operator.js#L425) | 405–424 compass data, 425–433 profile and visibility, 451–462 referee values and posture |
+The [module configuration](../local-models/heavy-shooter.json) specifies 100 match rounds of type `large` (42.5 mm, 44.5 g), a 16.5 m/s maximum, 200 HP per valid hit and +100 heat per shot. In RMUL 2027 UL3, zero initial allowance and a separate referee workbench lock still apply. For a firing check, use free practice with 200 rounds, mount the head, turn off L, aim with the arrows and press F. In O the mouse controls the turret.
 
-[Head geometry](../local-models/heavy-head-geometry.json) records the exact mounted transform, identity XYZW rotation and measured GLB extrema. The yaw point is the collar centre. The pitch candidate is the mounted headBody proxy centre. The flattened mesh has no independently verified pitch bearing. Forward bounds describe neutral-pose vertices with X above 0.200 m. [Referee data](../local-models/heavy-shooter.json) follows the requested 2027 values and existing large-projectile field names. The 100-round match allocation is separate from the current inactive simulator inventory. The running Heavy still has no launcher or gimbal.
+[Head geometry](../local-models/heavy-head-geometry.json) records the neutral mounted transform. [The renderer](../web/arena.js) turns the single CAD head mesh in yaw and moves the virtual camera and muzzle with yaw and pitch. [Keyboard controls](../web/app.js), the [M panel](../web/vehicles.js) and [O HUD](../web/operator.js) use live seat data. Authenticated `/api/status` retains the numeric `cars` count and exposes `heavySeats["2"]` and `heavySeats["5"]` in the default mixed room. Each includes `arm.vr`, `arm.workspace_clamped`, `launcher.projectile_type`, ammunition and `gimbal.joints`. See the [mounted screenshots](HEAVY_REPORT.md#42-mm-module-and-interlocks).
 
 ## Verification
 
@@ -105,4 +97,4 @@ A Chrome keyboard run picked up the head, latched it, then returned it to the cr
 
 [![Heavy keyboard VR transfer and telemetry](screenshots/heavy/heavy-vr.jpg)](screenshots/heavy/heavy-vr.jpg)
 
-Final local verification on macOS passed **398/398 Python tests** and **39/39 Node and live Chrome tests**, with zero failures and zero skips in both suites.
+The macOS release check passed **399/399 Python tests** and **39/39 Node and live Chrome tests** with no skips. Chrome verified clamp feedback, both latch states, the independent match lock and the unlocked practice module.

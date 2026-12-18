@@ -52,6 +52,19 @@ export function wheelReadings(drive,i,steer=i%2){
   };
   return [read('rpm',1),steer?read('steer',180/Math.PI):'固定',read('travel',1000)];
 }
+const clampLabels={floor:'地面',chassis:'车体',transfer_clearance:'搬运净空',
+  stow_approach:'取放架',dock_approach:'顶座',reach:'臂展'};
+export function heavyStatus(car){
+  const {arm,launcher,gimbal}=car.drive,vr=arm.vr;
+  const link=vr?.tracking_lost?'追踪丢失保护':vr?.clutch?'离合器激活':vr?.connected?'已连接':'未连接';
+  const workspace=arm.workspace_clamped?'越界限幅 · '+(clampLabels[arm.clamp_reason]??'工作区'):'工作区内';
+  const latch=arm.head_mounted?'已锁紧装头':arm.holding_head?'夹持中':'未锁紧';
+  const r=car.referee;
+  const gate=!arm.head_mounted?'未装头禁射':!gimbal?.shooter_allowed||r?.dead?'禁射':
+    r?.locked?'裁判锁定':!launcher?.ammo?'无弹':'已解锁';
+  return {vr:'VR · '+link+' · '+workspace,latch,module:launcher?'42 mm · '+gate:'未安装发射机构'};
+}
+
 function sentryTelemetry(api){
   const root=$('sentryDrive'),panel=$('sentryPanel'),toggle=$('sentryToggle');
   const rows=corners.map((corner,i)=>{
@@ -88,18 +101,19 @@ function sentryTelemetry(api){
       });
     });
     const r=car?.referee,l=car?.drive?.launcher,j=car?.drive?.gimbal?.joints;
+    const angle=v=>Number.isFinite(v)?(v*180/Math.PI).toFixed(1).replace(/^-0\.0$/,'0.0')+'°':'—';
     if(heavy&&car?.drive?.arm){
       const arm=car.drive.arm;
       const deg=Object.values(arm.joints).map(v=>Math.round(v*180/Math.PI)+'°');
-      const vr=arm.vr;
-      const link=vr?.tracking_lost?'追踪丢失保护':vr?.clutch?'离合器激活':vr?.connected?'已连接':'未连接';
+      const status=heavyStatus(car);
       const pos=arm.ee_m?.map(v=>v.toFixed(3)).join('  ')??'—';
       const lines=[
-        'VR · '+link+(arm.workspace_clamped?' · 越界限幅':''),
+        status.vr,
         '末端 XYZ  '+pos+' m',
         '基座 / 肩 / 肘 / 腕 / 工具  '+deg.join(' / '),
-        (arm.holding_head?'夹持中':arm.gripper_closed?'夹爪闭合':'夹爪张开')+' · '+
-          (arm.head_mounted?'已锁紧装头':'未锁紧')+(arm.dock_aligned?' · 已对准':''),
+        (arm.gripper_closed?'夹爪闭合':'夹爪张开')+' · '+status.latch+(arm.dock_aligned?' · 已对准':''),
+        status.module+(l?' · 弹量 '+l.ammo+'/'+l.ammo_max+' · 热量 '+r?.heat+'/'+r?.heat_max:''),
+        ...(j?['云台 Y '+angle(j.yaw)+' / P '+angle(j.pitch)+' · 初速 '+Number(l?.launch_speed??0).toFixed(1)+' m/s']:[]),
         'I 工作区 · L 点动开关 · 方向键 XY · PgUp/Dn Z',
         '1 取放架 · 2 顶座 · Enter 夹爪 · H 自动'
       ];
@@ -107,9 +121,8 @@ function sentryTelemetry(api){
       if(combatLine.textContent!==text)combatLine.textContent=text;
       combatLine.hidden=false;
     }else if(r&&l){
-      const deg=v=>Number.isFinite(v)?(v*180/Math.PI).toFixed(1).replace(/^-0\.0$/,'0.0')+'°':'—';
       const summary=`血量 ${r.hp}/${r.max} · 弹量 ${r.ammo}/${r.ammo_max} · 热量 ${r.heat}/${r.heat_max}\n`+
-        `初速 ${Number(l.launch_speed||0).toFixed(1)} m/s · 云台 Y ${deg(j?.yaw)} / P ${deg(j?.pitch)}`;
+        `初速 ${Number(l.launch_speed||0).toFixed(1)} m/s · 云台 Y ${angle(j?.yaw)} / P ${angle(j?.pitch)}`;
       if(combatLine.textContent!==summary)combatLine.textContent=summary;
       combatLine.hidden=false;
     }else combatLine.hidden=true;

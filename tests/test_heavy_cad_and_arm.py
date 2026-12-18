@@ -156,8 +156,9 @@ class HeavyTests(unittest.TestCase):
             self.assertTrue(c.disabled)
             c.enable()
             self.assertFalse(c.disabled)
-            self.assertIsNone(c.projectile_type)
-            self.assertIsNone(c.gimbal)
+            self.assertEqual(c.projectile_type, 'large')
+            self.assertIsNotNone(c.gimbal)
+            self.assertIsNotNone(c.shooter)
 
     def test_swept_clearance(self):
         """Cast actual arm triangle edges into the other CAD groups every 100 ms."""
