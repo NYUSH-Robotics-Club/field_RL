@@ -20,6 +20,7 @@ arena/feeds.py
 arena/flash.py
 arena/heavy.py
 arena/heavy_arm.py
+arena/heavy_vr.py
 arena/league.py
 arena/lidar.py
 arena/nav_adapter.py
@@ -48,6 +49,7 @@ docs/SUPERVISOR_REPORT.md
 docs/cad-annotation-spec.md
 docs/camera.md
 docs/desktop.md
+docs/heavy-vr-arm-report.md
 docs/lidar.md
 docs/multiplayer-access.md
 docs/odin1-sentry-nav.md
@@ -56,7 +58,10 @@ docs/rmul-2027-rules.md
 docs/rules.md
 docs/screenshots/heavy/heavy-assembling.png
 docs/screenshots/heavy/heavy-mounted.png
+docs/screenshots/heavy/heavy-operator.png
 docs/screenshots/heavy/heavy-stowed.png
+docs/screenshots/heavy/heavy-vr.jpg
+docs/screenshots/heavy/heavy-workspace.png
 docs/sentry-adversarial-report.md
 docs/sentry-autonomous-decision.md
 docs/sentry-integration-brief.md
@@ -86,7 +91,9 @@ fields/README.md
 fields/ul3.glb
 local-models/armor-detector-weights.npz
 local-models/heavy-budget.json
+local-models/heavy-head-geometry.json
 local-models/heavy-model.json
+local-models/heavy-shooter.json
 local-models/heavy.glb
 local-models/sentry-budget.json
 local-models/sentry-model.json
@@ -103,6 +110,7 @@ profiles/control/heavy_ethercat.cpp
 profiles/ethercat.rmcar.json
 profiles/heavy-ethercat.json
 profiles/heavy-ethercat.rmcar.json
+profiles/heavy.json
 profiles/import-example.json
 profiles/lidar/odin1.json
 pyproject.toml
@@ -119,8 +127,10 @@ tests/test_cross_rune_vision.py
 tests/test_cross_sentry_live_flash.py
 tests/test_depth.py
 tests/test_flash_ui.mjs
+tests/test_heavy_42mm_launcher.py
 tests/test_heavy_cad_and_arm.py
 tests/test_heavy_ui.mjs
+tests/test_heavy_vr_arm.py
 tests/test_league.py
 tests/test_lidar.py
 tests/test_mixed_fleet.py
@@ -167,6 +177,7 @@ tools/quickstart.py
 tools/rmsim_cli.py
 tools/scene.py
 tools/train_sentry_adversarial.py
+tools/vr_heavy_bridge.py
 uv.lock
 web/app.js
 web/arena.js

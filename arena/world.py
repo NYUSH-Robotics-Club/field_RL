@@ -59,7 +59,7 @@ def configuration(profile):
         return load_profile(profile), None, None
     module, _ = CAD[profile]
     shooter = module.shooter_definition() if module.SHOOTER_INSTALLED else None
-    gimbal = module.gimbal_definition() if shooter and (module is sentry or cross.GIMBAL_INSTALLED) else None
+    gimbal = module.gimbal_definition() if shooter and (module in (sentry, heavy) or cross.GIMBAL_INSTALLED) else None
     return module.definition(), shooter, gimbal
 
 
@@ -179,7 +179,7 @@ class World:
         self.referee = None
         self.rune = None
         rules = next((spec for _, spec, _ in self.configs.values() if spec), None)
-        heavy_rules = heavy.rules(self.configs['heavy'][0]) if self.heavies else None
+        heavy_rules = (self.configs['heavy'][1] or heavy.rules(self.configs['heavy'][0])) if self.heavies else None
         rules = rules or heavy_rules
         if rules:
             self.referee = Referee(rules, free=free, relief=self.relief,
@@ -197,8 +197,9 @@ class World:
         self.reset()
 
     def supports_rune_vision(self, seat):
-        """UC live controls belong to each fitted gimbal, independent of seat zero."""
-        return self.rune is not None and getattr(self.carts[seat], 'gimbal', None) is not None
+        """Advertise the UC switch only for seats with a gimbal and a rune tracker."""
+        return (self.rune is not None and getattr(self.carts[seat], 'gimbal', None) is not None
+                and getattr(self.carts[seat], 'vision', None) is not None)
 
     def set_vehicle(self, seat, definition):
         """Reconfigure the existing chassis topology without moving any vehicle."""
@@ -462,11 +463,13 @@ class World:
 
     @staticmethod
     def _fields(car, control):
-        """Heavy accepts SI motion but has no turret or launcher."""
+        """Pass full turret/launcher/velocity fields to CAD carts while preserving legacy 8-tuple Heavy input."""
         if isinstance(car, heavy.HeavyCart):
             if len(control) == 8:  # Legacy pre-ramped Heavy input.
-                return control
-            return (*control[:7], False, True) if len(control) > 14 and control[14] else control[:7]
+                return (*control[:7], 0., 0., None, 0., 0., 'chassis', False, bool(control[7]), False)
+            if len(control) > 14:
+                return (*control[:14], False, bool(control[14]))
+            return control
         return control if isinstance(car, (cross.CrossCart, sentry.SentryCart)) else control[:7]
 
     def _limp_drive(self, car, control):

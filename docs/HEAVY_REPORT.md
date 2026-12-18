@@ -1,6 +1,22 @@
-# 重装 · Heavy CAD and modular head transfer
+# 重装 · Heavy CAD, VR arm and 42 mm module
 
-Select **重装** or either Heavy in the UL3 mixed preset (zero-based seats 2 and 5). Press **H** or **机械臂装头 / 拆头 (H)** once to mount, then again after the arm parks to detach. **M** shows wheel, suspension and joint telemetry. **K** accepts [heavy-ethercat.rmcar.json](../profiles/heavy-ethercat.rmcar.json). The mechanism is an inert load-handling demonstration. Heavy has no aiming, feeding or firing controller.
+Select **重装** or either Heavy in the UL3 mixed preset (zero-based seats 2 and 5). Press **H** or **机械臂装头 / 拆头 (H)** once to mount, then again after the arm parks to detach. **M** shows wheel, suspension and joint telemetry. **K** accepts [heavy-ethercat.rmcar.json](../profiles/heavy-ethercat.rmcar.json). **O** opens the operator HUD. Both views show the latch, VR link, workspace clamp and 42 mm lock state. The M panel also shows measured yaw, pitch, launch speed, heat and ammunition.
+
+## VR control and workspace
+
+[The bridge](../tools/vr_heavy_bridge.py) sends calibrated positions over WebSocket `vr_arm` or authenticated `POST /api/vr-arm`. [The arm controller](../arena/heavy_vr.py) maps relative right/forward/up motion to vehicle forward/left/up. Outside O, press **I** for the workspace or **L** for keyboard jog. Use the arrows and Page Up/Down, **1** for the cradle, **2** for the dock and **Enter** for the jaws. **H** returns to automatic transfer. See the [input contract and manual round trip](heavy-vr-arm-report.md).
+
+The permitted cells span a horizontal shoulder radius of 0.272–0.457083 m, vehicle Z of 0.158–0.460 m and azimuth of −0.705568 to +0.566491 rad. Only the current cell union is reachable. Commands outside it project to the nearest valid point. The reference is limited to 0.18 m/s with 80 ms smoothing. Tracking loss stops motion by 150 ms and requires a fresh clutch engagement. Capture requires the measured tool to be within 6 mm of the seat.
+
+## 42 mm module and interlocks
+
+[Heavy](../arena/heavy.py) loads the [module configuration](../local-models/heavy-shooter.json) and [World](../arena/world.py) assembles a yaw/pitch turret and a large-projectile launcher per seat. The simulator's 2027 values are **42.5 mm**, **44.5 g**, **≤16.5 m/s**, **200 HP** per valid hit and **+100 heat** per shot. The module specifies **100 match rounds**. Free practice starts with **200**. In RMUL 2027 UL3 the referee starts Heavy at **zero issued rounds** and requires a separate workbench confirmation. Pressing H alone grants neither ammunition nor referee approval.
+
+`HeavyCart.head_mounted` controls the mechanical interlock for both VR and automatic transfers. Until latched, yaw and pitch commands are ignored, the turret targets centre and feed and release stay inhibited. Unlocking restores the interlock. The [operator HUD](../web/operator.js) distinguishes an unlatched head from a referee lock. In free practice, mount the head, leave jog mode, use the arrows to aim and press **F** to fire. In O use the mouse and left button. [Rendering](../web/arena.js) rotates the mounted CAD head in yaw. The camera and muzzle effects follow both axes. The exported head is one mesh without a separate pitch bearing.
+
+| Mounted workspace and M panel | Operator view in free practice |
+|---|---|
+| [![Workspace, head latch and launcher telemetry](screenshots/heavy/heavy-workspace.png)](screenshots/heavy/heavy-workspace.png) | [![Mounted Heavy with 200 practice rounds](screenshots/heavy/heavy-operator.png)](screenshots/heavy/heavy-operator.png) |
 
 ## CAD findings
 
@@ -34,7 +50,7 @@ The two p48/p283 wheel beams carry four p261 **hexroll麦轮** wheels with four 
 | 2 | Rear left | −248.005, 232.950, −21.651 | −45° | 10.675 |
 | 3 | Rear right | −215.858, −236.550, −83.696 | +45° | 10.941 |
 
-The export shows opposite diagonal travel. For four-point support, carriers and wheels move by ±31.023 mm to the mean hub height −52.673 mm. The ground plane is at −129.663 mm. The fixed belly clears it by 54.50 mm. Each guided beam is approximated by a vertical slide (−18 to +22 mm), 5,600 N/m and 175 N·s/m. Spring offsets balance weight, pitch and roll after subtracting unsprung loads. The largest settled offset measured on the flat mixed grid was 0.028 mm.
+The export shows opposite diagonal travel. For four-point support, carriers and wheels move by ±31.023 mm to the mean hub height −52.673 mm. The ground plane is at −129.663 mm. The fixed belly clears it by 54.50 mm. Each guided beam is approximated by a vertical slide (−18 to +22 mm), 5,600 N/m and 175 N·s/m. Spring offsets balance weight, pitch and roll after subtracting unsprung loads. After 1,000 stationary steps on the flat UL3 mixed grid, the largest absolute slide offset across both stowed Heavy vehicles was 0.049 mm.
 
 Each torque-limited spherical contact drives one diagonal direction and rolls freely on the transverse axis. For roller sign s, hub (x,y) and radius R, the actuator rate target is `(vx − s·vy + (−y − s·x)·ω)/(√2·R)`. Wheel speed error produces up to 3 N·m per actuator. Separate contact boxes represent rails, belly, side cases, electronics, collar, carriers and payload sections. Splitting the frame and head preserves open space for collision and lidar queries. The original single-box approximation caused a mixed-room corridor regression.
 
@@ -42,7 +58,7 @@ Four p335 AM02 plates measure 141 × 19 × 129.965 mm. Their outward normals til
 
 ## RM 2027 mechanical demonstration
 
-**Extracted geometry.** The original J0–J2 base, bearings, plates and motors form `ArmBase` and `ArmLower`. The exported J3–J6 assemblies (p131, p315, p195 and p282) form a compound `ArmUpper` with the folded traverse straightened at its bearing. J7 (p253) drives `ArmWrist`. The p58 claw is separated into `Gripper`, `JawA` and `JawB`. The p272 云台改 upper assembly, p42 handle, p24/p149 covers and p102 computer move together as the inert `DetachHead`.
+**Extracted geometry.** The original J0–J2 base, bearings, plates and motors form `ArmBase` and `ArmLower`. The exported J3–J6 assemblies (p131, p315, p195 and p282) form a compound `ArmUpper` with the folded traverse straightened at its bearing. J7 (p253) drives `ArmWrist`. The p58 claw is separated into `Gripper`, `JawA` and `JawB`. The p272 云台改 upper assembly, p42 handle, p24/p149 covers and p102 computer move together as the detachable `DetachHead`.
 
 **Added hardware and motion.** `HeadDock` combines the center collar, left stow cradle and support bridge above the rear shock. The bridge runs from the original J0 seat at (−190, −137) mm to the relocated shoulder at (−190, −210, 202.14) mm. A pickup lug on the head provides an outboard grasp point. The 190 and 410 mm effective links and joint limits are a fitted reduction of the original chain. The simulator adds a compensating tool yaw and two 13 mm jaw slides. Neither geometry nor timing establishes the physical motor torque required for this lift.
 
@@ -122,7 +138,7 @@ HEAVY_SCREENSHOTS=1 "$NODE" --test tests/test_heavy_ui.mjs
 - Independent rebuilds reproduced the GLB, both JSON files and the controller package byte for byte.
 - The CLI checked 128 drive combinations and their brake cases. All error counters were zero. The Wasm module has no host imports. In the cross-runtime test, 2,000 variable-time inputs generated 39,039 matching ticks with identical statuses. The largest absolute output difference was 4.43 × 10⁻⁶.
 - [Physics and CAD tests](../tests/test_heavy_cad_and_arm.py) exercise the GLB digest and nodes, mass and inertia checks, settled suspension, translation, turn, braking, both 3,900-step transfers, rigid grip offset, warning counters, sweep clearance, seat isolation and referee behavior. A separate startup check simulated an absent GLB and exercised both standalone and mixed fallback carts.
-- [Live Chrome tests](../tests/test_heavy_ui.mjs) use real WebSocket frames to check mount, lock, detach and exact return to stow, then load the packaged controller through the local vehicle menu and check boosted SI commands. All three screenshots were inspected. The Heavy run reported zero console or page errors.
-- In a separate six-car UL3 exercise both Heavy seats mounted and detached simultaneously while driving and turning. Peak slide displacement was 2.18 mm. Both returned to STOWED with no MuJoCo warnings.
-- The complete JavaScript and Chrome suite passed 38/38 with zero failures and zero skips, including mixed lineup loading, live controller import, Odin1, LOD and resource disposal.
-- Full Python discovery passed 383/383 with zero failures and zero skips. The run included the unmodified Odin1 zero-truth audit, CrossTunnel, RGB tracking, mixed-room navigation and the Heavy tests.
+- [Live Chrome tests](../tests/test_heavy_ui.mjs) use real WebSocket frames to check mount, lock, detach and exact return to stow, then load the packaged controller through the local vehicle menu and check boosted SI commands. The mounted views also check the independent referee lock in match mode and the unlocked practice module. The Heavy run reported zero console or page errors.
+- In a separate six-car UL3 practice check, seats 2 and 5 mounted together, responded on both axes and returned to STOWED. Blocked commands before mounting and after detachment left each seat at 200 rounds. MuJoCo reported no warnings.
+- [Launcher regression](../tests/test_heavy_42mm_launcher.py) checks inhibited commands before mounting, two-axis response, a measured 42 mm hit, ammunition, heat and the restored interlock after detaching.
+- The full macOS run passed **399/399 Python tests** and **39/39 Node and live Chrome tests** with zero skips, including the unchanged Odin1 isolation and RGB zero-truth audits.

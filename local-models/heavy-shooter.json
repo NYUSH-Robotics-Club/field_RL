@@ -1,0 +1,28 @@
+{
+  "name": "Heavy 42 mm referee data",
+  "enabled": true,
+  "rules": {
+    "manual": "RoboMaster 2027 RMUC",
+    "tables": {"projectiles": "4-1", "detection_speed": "5-1", "damage": "5-2", "speed_limit": "5-3", "heat": "5.1.3"}
+  },
+  "projectile": {"type": "large"},
+  "projectiles": {
+    "large": {"id": "large", "nominal_diameter_m": 0.0425, "mass_kg": 0.0445, "muzzle_speed_limit_mps": 16.5, "quantity_per_match": 100}
+  },
+  "robot": {
+    "hp": 400,
+    "chassis_power_limit_w": 100,
+    "chassis_power_buffer_j": 60,
+    "ammo_per_match": 100,
+    "heat_max": 200,
+    "heat_cooling_per_s": 40
+  },
+  "scoring": {
+    "robot_hp": 400,
+    "damage_base": {"large": 200},
+    "min_normal_speed_mps": {"large": 8},
+    "detection_interval_ms": {"large": 200},
+    "muzzle_speed_limit_mps": {"large": 16.5},
+    "heat_per_shot": {"large": 100}
+  }
+}

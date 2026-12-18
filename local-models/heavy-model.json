@@ -886,7 +886,11 @@
         "range_rad": [
           -1,
           1
-        ]
+        ],
+        "min_rad": -1,
+        "max_rad": 1,
+        "max_velocity_rad_s": 3.0,
+        "max_acceleration_rad_s2": 90.0
       },
       {
         "name": "arm_shoulder",
@@ -904,7 +908,11 @@
         "range_rad": [
           0.1,
           2.8
-        ]
+        ],
+        "min_rad": 0.1,
+        "max_rad": 2.8,
+        "max_velocity_rad_s": 3.0,
+        "max_acceleration_rad_s2": 90.0
       },
       {
         "name": "arm_elbow",
@@ -922,7 +930,11 @@
         "range_rad": [
           -2.7,
           -0.1
-        ]
+        ],
+        "min_rad": -2.7,
+        "max_rad": -0.1,
+        "max_velocity_rad_s": 3.0,
+        "max_acceleration_rad_s2": 90.0
       },
       {
         "name": "arm_wrist",
@@ -940,7 +952,11 @@
         "range_rad": [
           -1.8,
           1.8
-        ]
+        ],
+        "min_rad": -1.8,
+        "max_rad": 1.8,
+        "max_velocity_rad_s": 3.0,
+        "max_acceleration_rad_s2": 90.0
       },
       {
         "name": "arm_tool_yaw",
@@ -958,7 +974,11 @@
         "range_rad": [
           -1,
           1
-        ]
+        ],
+        "min_rad": -1,
+        "max_rad": 1,
+        "max_velocity_rad_s": 3.0,
+        "max_acceleration_rad_s2": 90.0
       }
     ],
     "standby_rad": [
@@ -967,7 +987,162 @@
       -2.40724670599,
       0.26694387339,
       0.38114009059
-    ]
+    ],
+    "workspace": {
+      "frame": "vehicle_FLU",
+      "radial_origin_xy_m": [
+        -0.19,
+        -0.21
+      ],
+      "wrist_shell_m": [
+        0.25168543914,
+        0.59935102315
+      ],
+      "radial_m": [
+        0.272,
+        0.45708314342
+      ],
+      "height_m": [
+        0.158,
+        0.46
+      ],
+      "azimuth_rad": [
+        -0.70556817769,
+        0.56649129224
+      ],
+      "ground_clearance_margin_m": 0.03,
+      "capture_m": 0.006,
+      "tcp_speed_m_s": 0.18,
+      "smoothing_s": 0.08,
+      "keep_out": {
+        "tool_below_tcp_m": 0.023,
+        "tool_half_xy_m": [
+          0.052,
+          0.033
+        ],
+        "deck_top_m": 0.121,
+        "armor_top_m": 0.111,
+        "wheel_carrier_top_m": 0.095,
+        "light_min_y_m": 0.167,
+        "seat_radius_m": 0.079,
+        "loaded_crossing_min_z_m": 0.447
+      },
+      "cells": {
+        "stow": [
+          {
+            "kind": "box",
+            "low": [
+              0.08,
+              -0.44,
+              0.158
+            ],
+            "high": [
+              0.205,
+              -0.27,
+              0.45
+            ]
+          },
+          {
+            "kind": "ramp",
+            "low": [
+              0.082,
+              -0.319,
+              0.158
+            ],
+            "high": [
+              0.125,
+              -0.037,
+              0.46
+            ],
+            "lip_z": 0.447
+          },
+          {
+            "kind": "cone",
+            "apex": [
+              0.105,
+              -0.037,
+              0.355
+            ],
+            "height": 0.092,
+            "slope": 0.04
+          }
+        ],
+        "dock": [
+          {
+            "kind": "box",
+            "low": [
+              0.12,
+              -0.44,
+              0.158
+            ],
+            "high": [
+              0.205,
+              -0.31,
+              0.45
+            ]
+          },
+          {
+            "kind": "ramp",
+            "low": [
+              0.082,
+              -0.319,
+              0.158
+            ],
+            "high": [
+              0.125,
+              -0.207,
+              0.46
+            ],
+            "lip_z": 0.447
+          },
+          {
+            "kind": "cone",
+            "apex": [
+              0.105,
+              -0.207,
+              0.293
+            ],
+            "height": 0.154,
+            "slope": 0.04
+          }
+        ],
+        "carry": [
+          {
+            "kind": "cone",
+            "apex": [
+              0.105,
+              -0.037,
+              0.355
+            ],
+            "height": 0.092,
+            "slope": 0.04
+          },
+          {
+            "kind": "box",
+            "low": [
+              0.095,
+              -0.213,
+              0.447
+            ],
+            "high": [
+              0.115,
+              -0.031,
+              0.46
+            ]
+          },
+          {
+            "kind": "cone",
+            "apex": [
+              0.105,
+              -0.207,
+              0.293
+            ],
+            "height": 0.154,
+            "slope": 0.04
+          }
+        ]
+      }
+    }
   },
   "suspension": {
     "stiffness": 5600,

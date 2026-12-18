@@ -58,9 +58,14 @@ class MixedFleet(unittest.TestCase):
         self.assertIsNone(w.match)
         self.assertEqual(w.power_limit_w, [100, 45, 100]*2)
         cars = w.frame()['cars']
-        for key, expected in [('max', [400, 200, 400]), ('ammo_max', [750, 500, 0]),
-                              ('heat_max', [240, 40, 0]), ('heat_cooling_per_s', [40, 12, 0])]:
+        for key, expected in [('max', [400, 200, 400]), ('ammo_max', [750, 500, 200]),
+                              ('heat_max', [240, 40, 200]), ('heat_cooling_per_s', [40, 12, 40])]:
             self.assertEqual([c['referee'][key] for c in cars], expected*2)
+        for i in (2, 5):
+            drive = cars[i]['drive']
+            self.assertEqual(drive['launcher']['ammo_max'], 200)
+            self.assertFalse(drive['arm']['head_mounted'])
+            self.assertFalse(drive['gimbal']['shooter_allowed'])
         w.referee.heat.update({0: 10., 1: 10.})
         w.referee.tick(100)
         self.assertEqual((w.referee.heat[0], w.referee.heat[1]), (6., 8.8))
@@ -127,7 +132,7 @@ class MixedFleet(unittest.TestCase):
         r.command('host', dict(type='practiceBall', value=True), 0)
         self.assertEqual(r.world.seat_profiles, CUSTOM)
         self.assertEqual(r.world.referee.team_hp(r.world.teams), [800, 1000])
-        self.assertEqual(r.world.referee.ammo, dict(enumerate([750, 500, 0, 0, 750, 500])))
+        self.assertEqual(r.world.referee.ammo, dict(enumerate([750, 500, 0, 200, 750, 500])))
 
     def test_game_impacts_and_revive(self):
         w = World('ul3', profile='mixed', free=True)
@@ -141,7 +146,7 @@ class MixedFleet(unittest.TestCase):
         self.assertTrue(w.carts[5].disabled)
         w.revive()
         self.assertFalse(w.carts[5].disabled)
-        self.assertEqual((w.referee.hp[5], w.referee.ammo[5]), (400, 0))
+        self.assertEqual((w.referee.hp[5], w.referee.ammo[5]), (400, 200))
 
     def test_independent_game_controls(self):
         w = World('ul1', seat_profiles=('sentry', 'cross'))
