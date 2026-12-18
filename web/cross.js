@@ -1,3 +1,4 @@
+import {vehicleMass} from './vehicles.js';
 // Signals are ordered by wheel, at the gearbox output. Never scale by the motor ratio.
 const wheels = [['RF','右前'], ['LF','左前'], ['LR','左后'], ['RR','右后']];
 const rpm = 30 / Math.PI;
@@ -155,7 +156,7 @@ function createPanel() {
     if (panel.hidden) return;
     const drive = car?.drive, referee = car?.referee;
     const chassis = state.chassisByProfile?.cross ?? state.chassis;
-    const massKg = chassis?.total_mass_kg ?? chassis?.mass_kg;
+    const massKg = vehicleMass(state, car.i);
     const source = chassis?.total_mass_kg == null ? '底盘' : '整车';
     setText(mass, Number.isFinite(massKg) ? `${source} · ${format(massKg, 1, 2)} kg` : '');
     const limited = drive?.limited;

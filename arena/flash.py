@@ -260,9 +260,7 @@ class Flash:
         elif action == 'tune':
             new = Revision(prev.profile, {**before, **request['patch']}, prev.wasm, prev.name)
         elif action == 'bundle':
-            # Built-in articulated CAD has a separate calibrated drivetrain.
-            cfg = prev.override if seat in world.cad_defaults else request['vehicle']
-            new = Revision(prev.profile, cfg, request['wasm'], request['name'])
+            new = Revision(prev.profile, request['vehicle'], request['wasm'], request['name'])
         else:
             new = Revision(prev.profile, request['vehicle'], prev.wasm, prev.name)
 
@@ -294,7 +292,7 @@ class Flash:
                 cad_package.register(*package)
             if new.override != prev.override:
                 world.apply_tuning(seat, new.override)
-            if seat == 0:
+            if seat == 0 and prev.profile != 'sentry':
                 room.navigation.cancel()
             for uid, driven in room.members.items():
                 if driven == seat:

@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CORNERS = ('FR', 'FL', 'RL', 'RR')
 
 
-def serve_browser_fixture():
+def serve_browser_fixture(field='ul1', profile='sample'):
     """A fresh keyed room and a separate developer package for test_flash_ui.mjs."""
     import asyncio
     from aiohttp.test_utils import TestServer
@@ -34,7 +34,7 @@ def serve_browser_fixture():
             package = convert(write_fixture(tmp), dict(id='browser', name='测试底盘'), ROOT/'web/comfort.wasm')
             source = cad_package.register(*package, root=tmp/'developer')
             with patch.object(cad_package, 'ROOT', tmp/'server'):
-                app = application(Room('ul1', tmp/'room'), key='flash-check')
+                app = application(Room(field, tmp/'room', profile=profile), key='flash-check')
                 async with TestServer(app) as server:
                     print(json.dumps([str(server.make_url('/?key=flash-check')), str(source)]), flush=True)
                     await asyncio.to_thread(sys.stdin.read, 1)

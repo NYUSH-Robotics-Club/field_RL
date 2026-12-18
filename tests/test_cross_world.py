@@ -66,8 +66,10 @@ class CrossWorld(unittest.TestCase):
             com = (w.data.subtree_com[cart.body_id]-origin) @ rotation
             center = np.average(w.chassis['hubs'], axis=0, weights=loads)
             np.testing.assert_allclose(center[:2], com[:2], atol=.00015)
-        with self.assertRaises(ValueError):
-            w.set_vehicle(0,None)
+        original = w.carts[0]
+        w.set_vehicle(0, None)
+        self.assertIs(w.carts[0], original)
+        self.assertNotIn(str(0), w.vehicles)
 
     def test_chassis_basis_and_contacts(self):
         raw = json.loads((cross.LOCAL/'cross-model.json').read_text())

@@ -44,8 +44,10 @@ class SentryPhysics(unittest.TestCase):
                 self.assertIn('gimbal', w.chassis)
             else:
                 self.assertIsNone(w.referee)
-            with self.assertRaises(ValueError):
-                w.set_vehicle(0, None)
+            original = w.carts[0]
+            w.set_vehicle(0, None)
+            self.assertIs(w.carts[0], original)
+            self.assertNotIn(str(0), w.vehicles)
             for i, car in enumerate(w.carts):
                 self.assertAlmostEqual(m.body_subtreemass[car.body_id], w.chassis['mass_kg'])
                 self.assertAlmostEqual(d.qpos[car.qpos_adr + 2], .003 - w.chassis['ground_z_m'], delta=.0002)

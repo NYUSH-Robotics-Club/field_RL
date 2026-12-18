@@ -26,7 +26,9 @@ from tools.quickstart import Client, RoomError, WatchLeases
 
 SOURCES = ('.c', '.cpp', '.cc', '.cxx')
 TUNING = {'mass': 'chassis_mass_kg', 'spring': 'spring_n_per_m', 'damping': 'damping_ns_per_m',
-          'max_linear': 'max_linear_mps', 'max_angular': 'max_angular_radps'}
+          'max_linear': 'max_linear_mps', 'max_angular': 'max_angular_radps',
+          'linear_accel': 'linear_accel_mps2', 'angular_accel': 'angular_accel_radps2',
+          'wheel_torque': 'wheel_torque_nm'}
 
 
 def build(path, vehicle=None, *, units=(), includes=()):
@@ -39,6 +41,9 @@ def build(path, vehicle=None, *, units=(), includes=()):
         if path.name.endswith('.rmcar.json') or isinstance(raw, dict) and 'schema' in raw:
             return validate_bundle(raw)
         return parse_vehicle(raw).as_dict()
+    if isinstance(vehicle, dict) and vehicle.get('schema') == 'rm.car.v1':
+        # --vehicle supplies parameters only. Always compile the selected source.
+        vehicle = parse_vehicle(vehicle.get('vehicle')).as_dict()
     if path.suffix in SOURCES:
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / 'drive.wasm'
@@ -273,7 +278,9 @@ def main(argv=None):
         if cmd not in ('build', 'check', 'import-cad'):
             parser.add_argument('--url', default='http://127.0.0.1:18765' if cmd == 'quickstart'
                                 else 'http://127.0.0.1:8765')
-            parser.add_argument('--key')
+            auth = parser.add_mutually_exclusive_group()
+            auth.add_argument('--key')
+            auth.add_argument('--key-file', type=Path, help='Read the room key from a local file')
             parser.add_argument('--seat', type=int, default=0)
             parser.add_argument('--room', help='Target room ID, default from URL or default')
             parser.add_argument('--debugger', help='CLI debugger ID, overrides RMSIM_DEBUGGER')
@@ -305,6 +312,10 @@ def main(argv=None):
                 parser.add_argument('--' + key.replace('_', '-'), type=float)
     args = cli.parse_args(argv)
     try:
+        if getattr(args, 'key_file', None):
+            args.key = args.key_file.expanduser().read_text(encoding='utf8').strip()
+            if not args.key:
+                raise ValueError('房间密钥文件为空')
         if args.command == 'build':
             data = payload(args.source, args)
             if not data.keys() <= {'bundle', 'vehicle'}:

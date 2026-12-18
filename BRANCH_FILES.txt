@@ -17,6 +17,7 @@ arena/debug_lock.py
 arena/drive_abi.py
 arena/flash.py
 arena/league.py
+arena/nav_adapter.py
 arena/nav_session.py
 arena/rmul.py
 arena/rooms.py
@@ -123,8 +124,11 @@ profiles/cad-manifest.schema.json
 profiles/camera-hikvision.json
 profiles/control/comfort.cpp
 profiles/control/drive.h
+profiles/control/ethercat.cpp
 profiles/cross-assembly.json
 profiles/cross-materials.json
+profiles/ethercat.rmcar.json
+profiles/import-example.json
 pyproject.toml
 server.py
 start.cmd
@@ -141,6 +145,7 @@ tests/test_cross_motion.py
 tests/test_cross_native.py
 tests/test_cross_posture_stress.py
 tests/test_cross_rune_vision.py
+tests/test_cross_sentry_live_flash.py
 tests/test_cross_shooter.py
 tests/test_cross_ui.mjs
 tests/test_cross_world.py

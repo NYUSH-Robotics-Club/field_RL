@@ -323,7 +323,8 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
     await page.waitForFunction(()=>document.getElementById('seatLabel').textContent==='红方 01');
   };
   await page.goto(url.href);await ready('哨兵');
-  assert.equal(await q('.cross-only:visible,#programBtn:visible,#visionBtn:visible').count(),0);
+  assert.equal(await q('.cross-only:visible,#visionBtn:visible').count(),0);
+  assert.ok(await q('#programBtn').isVisible());
   await page.keyboard.press('m');await q('#sentryPanel').waitFor();
   assert.equal(await q('#sentryWheels tbody tr').count(),4);
   await q('#sentryCombat').waitFor();
