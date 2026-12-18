@@ -10,7 +10,9 @@
 | 本席车辆 | [demo.rmcar.json](demo.rmcar.json) | 一次载入轻型底盘和[队内移动按键计算](control/team.cpp) |
 | 控制程序 | `.wasm` | 为当前底盘单独加载已编译的运动代码 |
 
-组合包使用 `rm.car.v1` 格式，`vehicle` 保存底盘参数，`wasm` 保存 Base64 编码的 WebAssembly 模块。服务器只接收经校验的底盘参数和运动指令，模块在当前电脑的浏览器 Worker 中运行。底盘 JSON 复用下述四轮结构，不解析任意 CAD、URDF 或 MJCF。
+组合包使用 `rm.car.v1` 格式，`vehicle` 保存底盘参数，`wasm` 保存 Base64 编码的 WebAssembly 模块。通过上述浏览器本地入口加载时，服务器只接收经校验的底盘参数和运动指令，模块在当前电脑的浏览器 Worker 中运行。底盘 JSON 复用下述四轮结构，不解析任意 CAD、URDF 或 MJCF。
+
+开发机使用 [VS Code 或 CLI 刷写](../deploy/vscode/README.md)时会把组合包交给房间校验。控制器跟随席位，通过鉴权接口分发给驾驶员浏览器。若需改变四轮几何，请先按 [CAD 标注规范](../docs/cad-annotation-spec.md)生成自定义车型包。切换车型会为全场重开一局并保留座位。
 
 ## 内置车辆与自定义参数
 

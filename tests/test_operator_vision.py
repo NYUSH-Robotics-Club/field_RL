@@ -290,6 +290,22 @@ class OperatorRoom(HudAssertions, unittest.TestCase):
                 self.send('reset')
                 self.assertFalse(live.status()['renderer_ok'])
 
+    def test_operator_does_not_capture_when_autonomous_policy_skips_a_tick(self):
+        r = self.room
+        self.send('navigation', seat=0, enabled=True, mode='autonomous')
+        r.advance(0., 20)
+        policy = r.navigation.driver.policy
+        camera = policy._vision
+        before = camera.hud_snapshot()
+        self.send('armorVision', enabled=True)
+        with patch.object(policy, 'evaluate', return_value={'active': False}):
+            r.advance(.04, 50)
+        self.assertIs(r.armor_visions[0], camera)
+        self.assertEqual(self.cars()[0]['armorVision'], dict(before, assist=False))
+        self.send('navigation', seat=0, enabled=False)
+        r.advance(.14, 1)
+        self.assertEqual(camera.frame_count, before['meta']['frame_count'] + 1)
+
     def test_assist_ownership_noop_hook_and_lifetime(self):
         r = self.room
         for seat in (0, 1, 5):

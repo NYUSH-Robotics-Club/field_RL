@@ -420,7 +420,7 @@ class CrossCombat(unittest.TestCase):
         for name, (_, _, q) in c.gimbal_actuators.items():
             self.assertEqual(joints[name], round(float(w.data.qpos[q]), 5))
 
-    def test_host_training_controls(self):
+    def test_team_training_controls(self):
         self.assertTrue({'targetMode', 'revive', 'heatMode'} <= ALLOWED)
         with tempfile.TemporaryDirectory() as directory:
             room = Room('ul1', directory, profile='cross')
@@ -451,11 +451,12 @@ class CrossCombat(unittest.TestCase):
             room.command('host', dict(type='heatMode', value='practice'), 1.1)
             self.assertEqual(w.frame()['heatMode'], 'practice')
             self.assertEqual(w.referee.snapshot(0)['heat_max'], 400.)
-            for op in ('targetMode', 'revive', 'heatMode'):
-                with self.assertRaises(ValueError):
-                    room.command('guest', dict(type=op, value='spin'), 0.)
+            with self.assertRaises(ValueError):
+                room.command('guest', dict(type='heatMode', value='spin'), 0.)
+            room.command('guest', dict(type='heatMode', value='standard'), 0.)
+            self.assertEqual(w.frame()['heatMode'], 'standard')
             for mode, key in (('patrol', 'v'), ('spin', 'w')):
-                room.command('host', dict(type='targetMode', value=mode), 0.)
+                room.command('guest', dict(type='targetMode', value=mode), 0.)
                 room.advance(1., 300)
                 room.publish()
                 packet = json.loads(room.packet)
@@ -467,7 +468,7 @@ class CrossCombat(unittest.TestCase):
             self.assertLess(abs(w.frame()['cars'][1]['w']), .02)
             w.referee.hp[0] = 0.
             w.referee.ammo[1] = 0
-            room.command('host', dict(type='revive'), 2.)
+            room.command('guest', dict(type='revive'), 2.)
             for i in range(2):
                 self.assertEqual(w.referee.hp[i], 200.)
                 self.assertEqual(w.referee.ammo[i], 500)

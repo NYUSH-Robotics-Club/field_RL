@@ -473,7 +473,7 @@ export function mountOperator({onExit,arena,send}){
     ref.link.title='往返延迟 ± 抖动 · '+delay;
     ref.dot.classList.toggle('op-offline',!!warning||rtt>200||jitter>40);
   }
-  function update(s,car,{mine,admin,held,online,fps,controller,navLabel}){
+  function update(s,car,{mine,held,online,fps,controller,navLabel}){
     if(hud.hidden||!s?.ready||!car)return;
     const now=performance.now(), replay=s.mode==='replay',rec=s.mode==='record';
     const spectator=mine!==car.i, end=s.ended;
@@ -543,7 +543,7 @@ export function mountOperator({onExit,arena,send}){
     }
     hide('event',now>=until);
     const alert=!online?'连接断开':replay&&s.replayTime>=s.replayDuration?'回放结束':
-      end&&!replay?result(s):s.paused?(admin?'已暂停　按 P 继续':'已暂停　等待房主继续'):'';
+      end&&!replay?result(s):s.paused?'已暂停　按 P 继续':'';
     hide('alert',!alert);set('alert',alert);
     drawMap(s,car,now);
     old=s;

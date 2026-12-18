@@ -1,0 +1,269 @@
+{
+  "loopback_port": 62018,
+  "max_rooms": 3,
+  "checks": [
+    {
+      "method": "POST",
+      "endpoint": "/api/rooms",
+      "room": "default",
+      "debugger": "Alice",
+      "body": {
+        "id": "second",
+        "seatProfiles": [
+          "sample",
+          "heavy"
+        ]
+      },
+      "status": 201,
+      "result": {
+        "id": "second"
+      }
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/debug-lock/acquire",
+      "room": "default",
+      "debugger": "Alice",
+      "body": {
+        "model_key": "profile:sample"
+      },
+      "status": 200,
+      "result": {
+        "model_key": "profile:sample",
+        "debugger_id": "Alice",
+        "remaining_s": 120
+      }
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/flash",
+      "room": "default",
+      "debugger": "Alice",
+      "body": {
+        "seat": 0,
+        "tune": {
+          "chassis_mass_kg": 17
+        }
+      },
+      "status": 200,
+      "result": {
+        "revision": 1,
+        "action": "tune",
+        "diff": {
+          "chassis_mass_kg": [
+            14.0,
+            17.0
+          ]
+        },
+        "model_key": "profile:sample"
+      }
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/flash",
+      "room": "default",
+      "debugger": "Bob",
+      "body": {
+        "seat": 0,
+        "tune": {
+          "chassis_mass_kg": 17
+        }
+      },
+      "status": 409,
+      "result": {
+        "reason": "profile:sample 正由 Alice 调试，租约剩余 120 秒"
+      }
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/debug-lock/acquire",
+      "room": "second",
+      "debugger": "Bob",
+      "body": {
+        "model_key": "profile:sample"
+      },
+      "status": 409,
+      "result": {
+        "reason": "profile:sample 正由 Alice 调试，租约剩余 120 秒"
+      }
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/flash",
+      "room": "second",
+      "debugger": "Bob",
+      "body": {
+        "seat": 0,
+        "tune": {
+          "chassis_mass_kg": 17
+        }
+      },
+      "status": 409,
+      "result": {
+        "reason": "profile:sample 正由 Alice 调试，租约剩余 120 秒"
+      }
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/flash/rollback",
+      "room": "second",
+      "debugger": "Bob",
+      "body": {
+        "seat": 0
+      },
+      "status": 409,
+      "result": {
+        "reason": "profile:sample 正由 Alice 调试，租约剩余 120 秒"
+      }
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/debug-lock/release",
+      "room": "default",
+      "debugger": "Bob",
+      "body": {
+        "model_key": "profile:sample"
+      },
+      "status": 409,
+      "result": {
+        "reason": "profile:sample 正由 Alice 调试，租约剩余 120 秒"
+      }
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/flash",
+      "room": "second",
+      "debugger": "Bob",
+      "body": {
+        "seat": 1,
+        "tune": {
+          "damping_ns_per_m": 135
+        }
+      },
+      "status": 200,
+      "result": {
+        "revision": 1,
+        "action": "tune",
+        "diff": {
+          "damping_ns_per_m": [
+            190.0,
+            135.0
+          ]
+        },
+        "model_key": "profile:heavy"
+      }
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/debug-lock/status",
+      "room": "default",
+      "debugger": "Bob",
+      "body": {},
+      "status": 200,
+      "result": {
+        "locks": [
+          {
+            "model_key": "profile:heavy",
+            "debugger_id": "Bob",
+            "room": "second",
+            "remaining_s": 120
+          },
+          {
+            "model_key": "profile:sample",
+            "debugger_id": "Alice",
+            "room": "default",
+            "remaining_s": 120
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/debug-lock/release",
+      "room": "default",
+      "debugger": "Alice",
+      "body": {
+        "model_key": "profile:sample"
+      },
+      "status": 200,
+      "result": {
+        "model_key": "profile:sample",
+        "released": true
+      }
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/flash",
+      "room": "second",
+      "debugger": "Bob",
+      "body": {
+        "seat": 0,
+        "tune": {
+          "chassis_mass_kg": 17
+        }
+      },
+      "status": 200,
+      "result": {
+        "revision": 2,
+        "action": "tune",
+        "diff": {
+          "chassis_mass_kg": [
+            14.0,
+            17.0
+          ]
+        },
+        "model_key": "profile:sample"
+      }
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/rooms",
+      "room": "default",
+      "debugger": "Alice",
+      "body": {
+        "id": "third"
+      },
+      "status": 201,
+      "result": {
+        "id": "third"
+      }
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/rooms",
+      "room": "default",
+      "debugger": "Alice",
+      "body": {
+        "id": "fourth"
+      },
+      "status": 429,
+      "result": {
+        "reason": "已达到房间数上限 (3/3)，请加入现有房间或关闭空闲房间"
+      }
+    },
+    {
+      "method": "DELETE",
+      "endpoint": "/api/rooms/third",
+      "room": "default",
+      "debugger": "Alice",
+      "body": {},
+      "status": 200,
+      "result": {
+        "id": "third"
+      }
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/rooms",
+      "room": "default",
+      "debugger": "Alice",
+      "body": {
+        "id": "fourth"
+      },
+      "status": 201,
+      "result": {
+        "id": "fourth"
+      }
+    }
+  ]
+}

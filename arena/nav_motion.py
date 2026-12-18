@@ -8,8 +8,13 @@ def clusters(points, edges):
     """Connect adjacent occupied columns. Keep subcell precision for motion."""
     if not len(points):
         return
-    cells, labels = np.unique(np.rint(points/.09).astype(int), axis=0, return_inverse=True)
-    remaining = {tuple(cell): i for i, cell in enumerate(cells.tolist())}
+    # Sort one integer per column, preserving lexicographic (x, y) order.
+    x, y = np.rint(points/.09).astype(int).T
+    start = int(y.min())
+    stride = int(y.max()) - start + 1
+    cells, labels = np.unique(x*stride + (y-start), return_inverse=True)
+    rows, cols = np.divmod(cells, stride)
+    remaining = {cell: i for i, cell in enumerate(zip(rows.tolist(), (cols+start).tolist()))}
     while remaining:
         cell, label = remaining.popitem()
         stack, component = [cell], [label]

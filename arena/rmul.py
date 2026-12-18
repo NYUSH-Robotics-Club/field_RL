@@ -47,7 +47,7 @@ def roster(field, profile, teams):
         # Mixed rooms choose chassis per seat, independently on each side.
         roles = {'sentry': SENTRY, 'cross': infantry(), 'sample': infantry(), 'heavy': HEAVY}
         for vehicle in profile:
-            yield DUEL if field == 'ul1' else roles[vehicle]
+            yield DUEL if field == 'ul1' else roles['sample' if vehicle.startswith('custom:') else vehicle]
         return
     # Keep the driver's selected role in the first seat on both sides.
     order = (SENTRY, infantry(), HEAVY) if profile == 'sentry' else (infantry(), SENTRY, HEAVY)

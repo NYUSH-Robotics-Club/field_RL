@@ -86,6 +86,7 @@ class Pinhole:
         self.cx, self.cy = lens['cx'] * sx, lens['cy'] * sy
         self.distortion = camera['distortion']
         self.focal = self.fy
+        self._rgb = np.empty((self.height, self.width, 3), dtype=np.uint8)
         self._map = None
         if (self.fx != self.fy or self.cx != self.width/2 or self.cy != self.height/2
                 or any(self.distortion.values())):
@@ -137,7 +138,7 @@ class Pinhole:
             eye.frustum_center = 0.
             eye.frustum_top = eye.frustum_near * self.height / (2 * self.focal)
             eye.frustum_bottom = -eye.frustum_top
-        rgb = renderer.render()
+        rgb = renderer.render(out=self._rgb)
         if self._map is None:
             return rgb
         i, j, du, dv = self._map
@@ -165,7 +166,10 @@ def _extract_patch(rgb, target_color, u0, u1, v0, v1, size=16):
 def _components(mask):
     """Bounding boxes of 4-connected runs. Large solid field markings are common."""
     # Find the two edges of every horizontal run in one pass.
-    ys, xs = np.nonzero(np.diff(mask, axis=1, prepend=False, append=False))
+    edges = np.flatnonzero(np.diff(mask, axis=1, prepend=False, append=False))
+    stride = mask.shape[1] + 1
+    ys, starts = np.divmod(edges[::2], stride)
+    ends = edges[1::2] % stride
     previous, current = [], []
     row = -2
     # Keep an index per run and merge overlapping components from the row above.
@@ -177,7 +181,7 @@ def _components(mask):
             i = labels[i]
         return i
 
-    for y, a, b in zip(ys[::2].tolist(), xs[::2].tolist(), xs[1::2].tolist()):
+    for y, a, b in zip(ys.tolist(), starts.tolist(), ends.tolist()):
         if y != row:
             previous, current = (current if y == row + 1 else []), []
             row, start = y, 0
@@ -218,12 +222,14 @@ def _strip_height(crop, rows):
 
 def find_lightbars(rgb, target_color, det_cfg):
     """Pure-NumPy connected-component vertical LED lightbar extractor."""
-    r = rgb[:, :, 0].astype(np.int16)
-    g = rgb[:, :, 1].astype(np.int16)
-    b = rgb[:, :, 2].astype(np.int16)
-    diff = (r - np.maximum(b, g)) if target_color == 'red' else (b - np.maximum(r, (g * 3) // 4))
-    bright = np.maximum(r, b)
-    mask = (diff >= int(det_cfg['color_diff_threshold'])) & (bright >= int(det_cfg['brightness_threshold']))
+    r, g, b = rgb.transpose(2, 0, 1)
+    target, other = (r, b) if target_color == 'red' else (b, r)
+    if target_color != 'red':
+        g = np.multiply(g, 3, dtype=np.uint16) >> 2
+    diff = np.subtract(target, np.maximum(other, g), dtype=np.int16)
+    # A positive contrast threshold already requires target > other.
+    threshold = int(det_cfg['color_diff_threshold'])
+    mask = (diff >= threshold) & (target >= int(det_cfg['brightness_threshold']))
     bars = []
     for xmin, ymin, xmax, ymax, count in _components(mask):
         bh, bw = ymax - ymin, xmax - xmin
@@ -234,7 +240,12 @@ def find_lightbars(rgb, target_color, det_cfg):
         # one-pixel bar alone cannot resolve motion across a pixel boundary.
         x0, y0 = max(0, xmin-1), max(0, ymin-1)
         crop = diff[y0:ymax+1, x0:xmax+1]
-        weights = np.maximum(crop - int(det_cfg['color_diff_threshold']) // 2, 0)
+        # Use symmetric red-blue contrast for subpixel weights. At 4x MSAA,
+        # retain partial edge coverage down to 60% of the segmentation cutoff
+        # without giving a tinted panel background weight in the centroid.
+        roi = np.s_[y0:ymax+1, x0:xmax+1]
+        contrast = np.subtract(target[roi], other[roi], dtype=np.int16)
+        weights = np.maximum(contrast - round(.6*threshold), 0)
         total = weights.sum()
         bars.append((
             x0 + .5 + float(weights.sum(axis=0) @ np.arange(crop.shape[1]) / total),
@@ -441,11 +452,13 @@ class ArmorVisionSystem:
         self.mount_t = np.array(self.cam_cfg['mount']['translation_m'])
         self.mount_r = _rpy_matrix(self.cam_cfg['mount']['rpy_deg'])
         self._renderer = mj.Renderer(model, height=self.height, width=self.width)
+        self.defer_render = False
         self.reset()
 
     def reset(self):
         self.kalman.reset()
         self._queue = deque()
+        self._pending = None
         self._last_render_s = self._next_render_s = -1e9
         self.frame_count = 0
         self.last_raw_detections = 0
@@ -456,6 +469,7 @@ class ArmorVisionSystem:
         self.last_track = VisionTrack(valid=False, latency_s=self.latency_s)
 
     def close(self):
+        self._pending = None
         if self._renderer is not None:
             self._renderer.close()
             self._renderer = None
@@ -508,6 +522,19 @@ class ArmorVisionSystem:
         accepted.sort(key=lambda item: item[0])
         return len(accepted), accepted[:4]
 
+    def render_due(self, now_s):
+        # Spread GL readback and the 15 Hz scan over different physics ticks,
+        # using only the latency already budgeted for this image.
+        return self._pending is not None and now_s >= self._last_render_s + min(.008, self.latency_s)
+
+    def finish_capture(self):
+        """Render the frozen scene on its owning thread before it can be replaced."""
+        capture_s, pos, rot = self._pending
+        self._pending = None
+        rgb = self.lens.render(self._renderer, pos, rot)
+        count, detections = self._detect_in_frame(rgb, pos, rot)
+        self._queue.append((capture_s + self.latency_s, capture_s, count, detections))
+
     def update(self, data, now_s, *, frozen_wall_s=None):
         """Render at configured FPS, queue latency, and update the Kalman tracker."""
         if now_s < self._last_render_s:
@@ -521,6 +548,8 @@ class ArmorVisionSystem:
             if self._frozen_since is None:
                 self._frozen_since = frozen_wall_s
             delivery_s += frozen_wall_s - self._frozen_since
+            if self._pending is not None:
+                self.finish_capture()
             if self.last_update_s == now_s and (not self._queue or self._queue[0][0] > delivery_s):
                 return self.last_track
         base = data.cam_xmat[self.cam_id].reshape(3, 3)
@@ -528,6 +557,9 @@ class ArmorVisionSystem:
         cam_rot = base @ self.mount_r
         self._cam_pos, self._cam_rot = cam_pos, cam_rot
         self.last_update_s = now_s
+        if self._pending is not None and (now_s >= self._next_render_s - 1e-9
+                                          or delivery_s >= self._last_render_s + self.latency_s - 1e-9):
+            self.finish_capture()
         if self._renderer is not None and now_s >= self._next_render_s - 1e-9:
             # Keep cadence on a fixed grid when simulation ticks do not
             # divide the frame period. Never backfill missed frames.
@@ -537,10 +569,9 @@ class ArmorVisionSystem:
             self._last_render_s = now_s
             self.frame_count += 1
             self._renderer.update_scene(data, camera=self.cam_name)
-            rgb = self.lens.render(self._renderer, cam_pos, cam_rot)
-            count, detections = self._detect_in_frame(rgb, cam_pos, cam_rot)
-            deliver_s = now_s + self.latency_s
-            self._queue.append((deliver_s, now_s, count, detections))
+            self._pending = now_s, cam_pos, cam_rot
+            if not self.defer_render or not self.latency_s or frozen_wall_s is not None:
+                self.finish_capture()
 
         while self._queue and self._queue[0][0] <= delivery_s + 1e-9:
             _, capture_s, count, self._detections = self._queue.popleft()

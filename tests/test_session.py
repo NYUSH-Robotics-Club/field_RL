@@ -109,9 +109,9 @@ class RoomTest(unittest.TestCase):
         r.start_record()
         r.advance(.1, 10)
         r.finish_record()
-        self.assertEqual(r.archive["version"], "1.2.0")
+        self.assertEqual(r.archive["version"], "1.3.0")
         current = r.archive
-        for version in ("0.4.0", "0.5.0", "1.1.0", "1.2.0"):
+        for version in ("0.4.0", "0.5.0", "1.1.0", "1.2.0", "1.3.0"):
             with self.subTest(version=version):
                 previous = dict(current, version=version)
                 r.file().write_text(json.dumps(previous))
@@ -227,8 +227,9 @@ class NetworkTest(unittest.IsolatedAsyncioTestCase):
         await expect(two,lambda m:m.get('cars') and m['cars'][0]['driver']==a['id'])
         await two.send_json(dict(type='seat',i=0))
         await expect(two,lambda m:m['type']=='error')
+        previous = self.room.round_id
         await two.send_json(dict(type='reset'))
-        await expect(two,lambda m:m['type']=='error')
+        await expect(two,lambda m:m.get('roundId',0)>previous)
         await two.send_json(dict(type='seat',i=3))
         await expect(one,lambda m:m['cars'][3]['driver']==b['id'])
         await one.send_json(dict(type='record',value=True))

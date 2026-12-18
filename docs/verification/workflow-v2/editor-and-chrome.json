@@ -1,0 +1,83 @@
+{
+  "vscode_event_columns": {
+    "rev": [
+      "profile",
+      "revision",
+      "wasm_sha256",
+      "chassis_mass_kg"
+    ]
+  },
+  "vscode_events": [
+    [
+      "activated",
+      "1.124.2",
+      true
+    ],
+    [
+      "tasks",
+      [
+        "RM-Sim: One-Click Real→Sim & Live Tune (Watch)"
+      ]
+    ],
+    [
+      "pid",
+      61282
+    ],
+    [
+      "rev",
+      "custom:sentry-live",
+      1,
+      "bb71da44ad78560ebed9456d416497dacb26cd69d0908ac73113b826ded9adc4",
+      14.8115405460016
+    ],
+    [
+      "rev",
+      "custom:sentry-live",
+      2,
+      "1b320121bde169485d051e575fb706ac555f9ff559bed1c676ecc6f1b69ef7f5",
+      14.8115405460016
+    ],
+    [
+      "requested browser URL",
+      "http://127.0.0.1:61863/"
+    ],
+    [
+      "end",
+      null
+    ],
+    [
+      "locks",
+      0
+    ],
+    [
+      "PASS"
+    ]
+  ],
+  "chrome_test": "tests/test_flash_ui.mjs",
+  "chrome_samples": [
+    {
+      "profile": "sample",
+      "revision": 1,
+      "wasm_sha256": "bb71da44ad78560ebed9456d416497dacb26cd69d0908ac73113b826ded9adc4",
+      "command_f": 0.777778,
+      "mean_speed_m_per_s": 0.6673,
+      "frames": 16
+    },
+    {
+      "profile": "custom:precision",
+      "revision": 2,
+      "wasm_sha256": "bb71da44ad78560ebed9456d416497dacb26cd69d0908ac73113b826ded9adc4",
+      "command_f": 0.777778,
+      "mean_speed_m_per_s": 0.6911,
+      "frames": 16
+    },
+    {
+      "profile": "custom:precision",
+      "revision": 3,
+      "wasm_sha256": "1b320121bde169485d051e575fb706ac555f9ff559bed1c676ecc6f1b69ef7f5",
+      "command_f": 0.388889,
+      "mean_speed_m_per_s": 0.3468,
+      "frames": 17
+    }
+  ]
+}

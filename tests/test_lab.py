@@ -109,17 +109,17 @@ class Sensors(unittest.IsolatedAsyncioTestCase):
             await host.send_json({'type':'adjust','team':0,'delta':1})
             await receive(host,lambda v:v.get('type')=='error')
 
-    async def test_timing_requires_host_and_preserves_seat(self):
+    async def test_anyone_can_change_timing_and_preserve_seat(self):
         async with self.c.ws_connect('/ws') as host, self.c.ws_connect('/ws') as guest:
             uid=(await host.receive_json())['id']
             await host.send_json({'type':'seat','i':0})
             await receive(host,lambda v:v.get('t',0)>.05)
-            for ws,timing in ((guest,'free'),(host,'invalid')):
+            for ws,timing in ((guest,'invalid'),(host,'invalid')):
                 await ws.send_json({'type':'timing','timing':timing})
                 await receive(ws,lambda v:v.get('type')=='error')
             status=await (await self.c.get('/api/status')).json()
             self.assertEqual((status['free'],status['duration']),(False,300))
-            await host.send_json({'type':'timing','timing':'free'})
+            await guest.send_json({'type':'timing','timing':'free'})
             free=await receive(guest,lambda v:v.get('free'))
             self.assertIsNone(free['duration'])
             self.assertEqual(free['scores'],[None,None])

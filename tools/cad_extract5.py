@@ -243,7 +243,6 @@ def triangles(shape, limit):
     from OCP.TopLoc import TopLoc_Location
     from OCP.TopoDS import TopoDS
     from OCP.BRep import BRep_Tool
-    import fast_simplification
 
     mesh = BRepMesh_IncrementalMesh(shape, 0.22, False, 0.4, False)
     if not mesh.IsDone():
@@ -280,6 +279,7 @@ def triangles(shape, limit):
     v = v[vi]
     f = ri.reshape(-1)[f].astype(np.int32)
     if len(f) > limit:
+        import fast_simplification
         v, f = fast_simplification.simplify(v, f, target_count=limit, agg=6.0)
         v = np.clip(v, lo, hi)
     keep = (

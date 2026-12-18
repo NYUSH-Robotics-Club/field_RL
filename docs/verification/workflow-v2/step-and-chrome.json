@@ -1,0 +1,116 @@
+{
+  "port": 62227,
+  "fixture": "tests.test_cad_import_pipeline.CadImport.test_step_assembly_or_helpful_dependency_diagnostic",
+  "source_bytes": 81229,
+  "manifest": {
+    "id": "step-bench",
+    "density_kg_m3": {
+      "default": 1000
+    }
+  },
+  "quickstart_seconds": 1.862,
+  "validation": {
+    "passed": true,
+    "mass_balance_error_kg": 1.7763568394002505e-15,
+    "com_supported": true,
+    "ground_error_m": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "body_clearance_m": 0.11499999687075615,
+    "level_delta_m": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "static_sag_m": 0.0,
+    "wheel_body_aabb_gap_m": [
+      -0.00500000044703483,
+      -0.00500000044703483,
+      -0.00500000044703483,
+      -0.00500000044703483
+    ],
+    "inertia_eigenvalues_kg_m2": [
+      0.15682519024390248,
+      0.2669947902439025,
+      0.36837119999999995
+    ],
+    "inertia_positive_definite": true,
+    "warnings": [
+      "轮组与车架包围盒重叠，请复核实际旋转扫掠间隙"
+    ]
+  },
+  "controller_sha256": "bb71da44ad78560ebed9456d416497dacb26cd69d0908ac73113b826ded9adc4",
+  "lock": {
+    "ok": true,
+    "model_key": "custom:step-bench",
+    "debugger_id": "tester",
+    "room": "step-lab",
+    "remaining_s": 120,
+    "acquired": true
+  },
+  "check": {
+    "status": "passed",
+    "keyOrder": [
+      "W",
+      "S",
+      "A",
+      "D",
+      "Q",
+      "E",
+      "Shift"
+    ],
+    "combinations": 128,
+    "failed": 0,
+    "counts": {
+      "brake": 0,
+      "nonFinite": 0,
+      "overLinear": 0,
+      "overAngular": 0,
+      "exceptions": 0
+    }
+  },
+  "remote_check": {
+    "status": "passed",
+    "keyOrder": [
+      "W",
+      "S",
+      "A",
+      "D",
+      "Q",
+      "E",
+      "Shift"
+    ],
+    "combinations": 128,
+    "failed": 0,
+    "counts": {
+      "brake": 0,
+      "nonFinite": 0,
+      "overLinear": 0,
+      "overAngular": 0,
+      "exceptions": 0
+    }
+  },
+  "browser": {
+    "chrome": "159.0.8154.108",
+    "room": "step-lab",
+    "profile": "custom:step-bench",
+    "sha256": "bb71da44ad78560ebed9456d416497dacb26cd69d0908ac73113b826ded9adc4",
+    "assets": [
+      [
+        "/local-models/custom/step-bench/model.glb",
+        200
+      ],
+      [
+        "/api/flash/controller/0",
+        200
+      ]
+    ],
+    "peak_speed_m_per_s": 0.7127,
+    "peak_f": 0.7777777645323012,
+    "errors": []
+  }
+}

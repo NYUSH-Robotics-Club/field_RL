@@ -15,13 +15,13 @@ test('control-zone comparison accepts archived and current matches only',async t
   });
   comparePanel({getState:()=>state},path=>path);
   const file=new Blob([JSON.stringify(scores)]);
-  for(const version of ['0.4.0','0.5.0','1.1.0','1.2.0']){
+  for(const version of ['0.4.0','0.5.0','1.1.0','1.2.0','1.3.0']){
     replay={...scores,version};
     await elements.auditFile.onchange({target:{files:[file]}});
     assert.equal(elements.auditOut.disabled,false,version);
     assert.match(elements.auditText.textContent,/控制度不同 0 条/);
   }
-  for(replay of [{...scores,version:'0.3.0'},{...scores,version:'1.2.0',free:true}]){
+  for(replay of [{...scores,version:'0.3.0'},{...scores,version:'1.3.0',free:true}]){
     await elements.auditFile.onchange({target:{files:[file]}});
     assert.equal(elements.auditOut.disabled,true);
   }

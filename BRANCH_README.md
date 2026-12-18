@@ -1,6 +1,14 @@
 # cross_tunnel · 过洞步兵仿真与姿态回归
 
-本分支从 [V1.2（1.2.0）](README.md) 保留完整的场地、物理引擎和浏览器客户端。重点是伸缩姿态边界、连续切换和车体运动时的稳定性。所有专题文件按仓库相对路径列在 [BRANCH_FILES.txt](BRANCH_FILES.txt)。
+本分支从 [V1.3（1.3.0）](README.md) 保留完整的场地、物理引擎和浏览器客户端。重点是伸缩姿态边界、连续切换和车体运动时的稳定性。所有专题文件按仓库相对路径列在 [BRANCH_FILES.txt](BRANCH_FILES.txt)。
+
+## V1.3 一键试车与团队调试
+
+在独立房间按 [CAD 标注规范](docs/cad-annotation-spec.md)检查轮组与底盘，配合 [drive.h](profiles/control/drive.h) 编译运动程序，保存后观察席位版本和车辆响应。自定义车辆的试车结果只覆盖已标注的结构，伸缩姿态与原生库仍需在内置 `cross` 上回归。
+
+- [Real→Sim 与 Sim→Real 审计](docs/sim2real-audit.md)列出可复用的代码、参数和需要上车复核的项目。[导入器](tools/import_cad_robot.py)处理带标注的模型，[车辆装配](arena/custom_robot.py)将模型接入仿真。
+- 按 [VS Code 指南](deploy/vscode/README.md)运行 **RM-Sim: One-Click Real→Sim & Live Tune (Watch)**，或用 [CLI](tools/rmsim_cli.py) 的 `quickstart` 命令。保存后自动构建并检查，支持[按席刷写、调参与回滚](arena/flash.py)。仅更新仿真席位。
+- 通过房间准入检查的成员均可调试。[车型锁](arena/debug_lock.py)跨房间独占，写入冲突返回 `409 Conflict`。[房间管理](arena/rooms.py)的 `--max-rooms` 默认 4 间，含默认房，超限返回 `429 Too Many Requests`。参阅[在线复验](docs/workflow-verification.md)。
 
 ## 启动与复现
 
@@ -24,7 +32,7 @@ sh start.sh --field ul3 --profile cross --open
 | UC 联动 | [cross_vision.py](arena/cross_vision.py)、[rune.py](arena/rune.py) 和 [web/rune.js](web/rune.js) 覆盖模拟相机与机关显示，详见[UC 说明](docs/uc-rune.md) |
 | 资源与工程记录 | [local-models/](local-models/) 包含模型、原生库和 [cross-definition/](local-models/cross-definition/) 资源。[固件建议记录](docs/crosstunnel-firmware-recommendations.md) 与仿真代码分开维护，桌面测试结果只覆盖仿真环境 |
 
-## V1.2 混编检查
+## 混编检查
 
 - 在 UL3 混编房间选择红方或蓝方 02，核对桌面与[操作手 HUD](web/operator.js)的队伍金币、购买资格和战亡倒计时。[单局裁判](arena/rmul.py)负责交易与复活结算。
 - 战亡或停用时装甲灯变暗。满足返航条件时仅底盘可低速移动，复活后恢复队色。金币买活和低速返航是 [UL3 仿真扩展](docs/rmul-2027-rules.md)。
@@ -39,6 +47,9 @@ sh start.sh --field ul3 --profile cross --open
 export UV_PROJECT_ENVIRONMENT=".venv-$(uname -s)"
 uv sync --locked --python 3.12
 . "$UV_PROJECT_ENVIRONMENT/bin/activate"
+
+# V1.3 调试锁、房间隔离与容量
+python -m unittest tests.test_workflow_v2
 
 # 单独复测姿态，或完整执行 test_cross_*.py
 python -B -m unittest -v tests.test_cross_posture_stress
