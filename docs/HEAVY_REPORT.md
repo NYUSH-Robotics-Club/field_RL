@@ -21,11 +21,11 @@
 
 ## CAD findings
 
-原件为 AP214 heavy.STEP，SHA-256 为 `f113d804a85603ed840d5b8810a852b2f3777479722aaac246d575d9d414951b`。p 编号按 PRODUCT 顺序。1,083 个色值记录相同，橙、黑、白为显示分色。按装配路径和配合面分组。[转换器](../tools/build_heavy.py)将 607 个叶实例的 2,743,260 个源三角形简化为 19 组、160,424 个三角形。小件可被简化省略，质量账仍保留。无新增外观网格、台子、桥柱或吊耳，`added_kg = 0.0`。
+原件为 AP214 heavy.STEP，SHA-256 为 `f113d804a85603ed840d5b8810a852b2f3777479722aaac246d575d9d414951b`。p 编号按 PRODUCT 顺序。1,083 个色值记录相同，橙、黑、白为显示分色。按装配路径和配合面分组。[转换器](../tools/build_heavy.py)读取 607 个叶实例、2,743,260 个源三角形，剔除唯一悬空的 p80 后保留 606 个实例，简化为 19 组、159,864 个三角形。小件可被简化省略，质量账仍保留。无新增外观网格、台子、桥柱或吊耳，`added_kg = 0.0`。
 
 - **DetachHead** 包含根下 p42、p272 下的 p25、p22、p126 和 p65 子树。p25 是随握把取出的黑色中心管，p22、p126 是与发射器相连的上下连接块。其余 p72 弹舱留车。
 - **PitchCradle** 2.46198780007 kg，含白色弹舱、p211 桁架、p280/p333 导轨、p174 止挡及 p201/p236 锁件。**YawCradle** 1.22044975762 kg，含永久回转支承。两组可随各自云台轴运动，均不能拆走。p44/p287 为永久底座轴承面。Frame 为 8.55160607370 kg。
-- [逐件账本](../local-models/heavy-budget.json)按实体体积乘假设密度，成品采用单件预算，按平行轴定理合并。碳板 1550、铝 2700、聚合物 1120、复合件 1350、钢 7850 kg/m³。p244 按碳板、p91 轮毂按铝、p84 胶圈按聚合物、p134 与 p222 各按 160 g。p25 按复合件估算，单件占模块质量约 57%，应优先称重。无实物材料、线束或电池补重依据。材料重分类使总估算从 22.68784810481 调至 **23.14391206940 kg**。同一套材料下源模型、所有分组和 MuJoCo 总质量守恒。收臂、装好、悬架零行程时整车重心为 (−51.5293, −34.6932, 87.6517) mm，装拆时总重心随构型变化。
+- [逐件账本](../local-models/heavy-budget.json)按实体体积乘假设密度，成品采用单件预算，按平行轴定理合并。碳板 1550、铝 2700、聚合物 1120、复合件 1350、钢 7850 kg/m³。p244 按碳板、p91 轮毂按铝、p84 胶圈按聚合物、p134 与 p222 各按 160 g。p25 按复合件估算，单件占模块质量约 57%，应优先称重。无实物材料、线束或电池补重依据。剔除 p80 后整车估算从 23.14391206940 kg 降至 **22.95391206940 kg**。保留件质量之和与 MuJoCo 总质量一致。收臂、装好、悬架零行程时整车重心为 (−49.9030, −37.4720, 88.8133) mm，装拆时总重心随构型变化。
 
 ### Physical estimates
 
@@ -51,7 +51,7 @@
 
 [七轴控制器](../arena/heavy_arm.py)采用几何逆解、冗余轴姿态和途经点搜索、速度时间分配及 MuJoCo 回放。未训练神经网络。选择 −0.55 rad 对接角，折叠待机 TCP (113, −276, 71) mm。闭爪结束 10.4 s，抬升 13.7 s，槽前 18.6 s，沿槽插入 148 mm 至 19.7 s 锁紧，松爪原路退出后 25 s 收臂。拆卸反向执行。点动和 VR 共用分段通道与限速，见[操作说明](heavy-vr-arm-report.md)。
 
-- 500 Hz 标称关节峰值 1.194 rad/s、14.93 rad/s²，限制 3 和 90。工作台实测 TCP 峰值 0.15032 m/s，限制 0.18。两侧分别加入 (+8, −10) 和 (+8, +10) mm 世界平移及 ±0.006 rad 偏航后均完成装头。
+- 500 Hz 标称关节峰值 1.194 rad/s、14.93 rad/s²，限制 3 和 90。工作台实测 TCP 峰值 0.15031 m/s，限制 0.18。两侧分别加入 (+8, −10) 和 (+8, +10) mm 世界平移及 ±0.006 rad 偏航后均完成装头。
 - [原始 STEP 三角网格扫查](../tools/heavy_path_audit.py)按 50 ms 采样，模块到弹舱、桁架、基座、锁件最小距离分别为 25.020、7.214、6.724、2.000 mm。机械臂到永久接收组件最小 9.749 mm。另以显示网格对倒角台体采样，标称和上述两种偏差下臂到台边最小 14.23、20.87、6.27 mm。采样检查不能证明连续空间的所有姿态都无碰撞。最后入槽的导向和止挡接触单独核查。
 - p25 宽度与导向槽均为 100 mm，名义侧隙为零。STEP 中 p22、p126 对 p280 交叠 11.375、25.984 mm³。装配时仅将两件沿局部 Y 平移 +0.150632 mm 对中，网格形状保持原样。实际滑动必须重新校核制造间隙、倒角、挠度及温差。
 
@@ -72,18 +72,22 @@
 | 工况 | 轴向 N | 剪切 N | 弯矩 N·m | 扭矩 N·m | 建议安全系数 |
 |---|---:|---:|---:|---:|---|
 | A 静载 | 16.206 / 16.206 | 0.025 / 0.025 | 0.655 / 0.655 | 0.001 / 0.001 | 静强度 2 |
-| B 入槽锁紧 | 16.206 / 16.281 | 0.023 / 3.894 | 0.655 / 0.729 | 0.001 / 0.451 | 保持 2 |
-| C 加速、制动、旋转及撞墙 | 14.943 / 178.822 | 10.846 / 307.712 | 1.368 / 26.531 | −0.081 / 20.612 | 防脱 2 |
-| D 快速云台换向 | 15.352 / 17.350 | 1.565 / 9.396 | 0.658 / 0.890 | −0.004 / 0.330 | 疲劳 1.5 |
-| E 42 mm 发射 | 16.215 / 17.555 | 0.095 / 30.166 | 0.651 / 1.035 | 0.001 / 0.016 | 强度 2 |
+| B 入槽锁紧 | 16.206 / 16.280 | 0.022 / 3.893 | 0.655 / 0.730 | 0.001 / 0.451 | 保持 2 |
+| C 加速、制动、旋转及撞墙 | 15.254 / 166.355 | 11.451 / 289.833 | 1.415 / 24.946 | −0.069 / 19.432 | 防脱 2 |
+| D 快速云台换向 | 15.352 / 17.350 | 1.566 / 9.396 | 0.658 / 0.890 | −0.004 / 0.330 | 疲劳 1.5 |
+| E 42 mm 发射 | 16.215 / 17.551 | 0.095 / 30.150 | 0.651 / 1.034 | 0.001 / 0.016 | 强度 2 |
 
-- 抓点稳持 16.202 N、0.427 N·m，全程峰值 **18.799 N、0.629 N·m**。旧模型峰值 11.058 N·m，降低同时来自剔除白色舱体和更换抓点。首次落座采样为 16.147 N、0.953 N、0.595 N·m、0.006 N·m。这里测量锁紧反力，无法解析真实碰撞接触压力。
-- 加速、Space 制动、旋转、停转的剪切峰值分别为 4.227、13.018、0.562、7.640 N。撞墙最大轴向间隙 0.063 mm，横向偏差 0.1464 mm，接近 0.15 mm 测试上限。单发剪切峰值 30.068 N。静态重力与重心叉乘逐分量校验，静置峰峰值小于 0.002，未出现非有限值或求解警告。
-- 实车优先试验导入锥面、可更换导向条和承剪销，预紧螺钉保持压合。按两倍撞墙包络分别校核 615.4 N 剪切、53.1 N·m 弯矩、41.2 N·m 扭矩和 357.6 N 轴向力。增大承弯支点跨距，采用自锁机构和独立到位检测防反驱。应测称重、导轨公差、握把根部强度、夹持力和摩擦系数，再用六轴力传感器逐级验证。表中为接口合力和合矩，不能代替各螺栓拉力、局部应力和疲劳计算。
+- 抓点稳持 16.202 N、0.427 N·m，全程峰值 **18.694 N、0.629 N·m**。旧模型峰值 11.058 N·m，降低同时来自剔除白色舱体和更换抓点。首次落座采样为 16.148 N、0.951 N、0.595 N·m、0.005 N·m。这里测量锁紧反力，无法解析真实碰撞接触压力。
+- 加速、Space 制动、旋转、停转的剪切峰值分别为 4.231、12.793、0.554、7.806 N。撞墙最大轴向间隙 0.062 mm，横向偏差 0.1395 mm，接近 0.15 mm 测试上限。单发剪切峰值 30.052 N。静态重力与重心叉乘逐分量校验，静置峰峰值小于 0.002，未出现非有限值或求解警告。
+- 实车优先试验导入锥面、可更换导向条和承剪销，预紧螺钉保持压合。按两倍撞墙包络分别校核 579.7 N 剪切、49.9 N·m 弯矩、38.9 N·m 扭矩和 332.7 N 轴向力。增大承弯支点跨距，采用自锁机构和独立到位检测防反驱。应测称重、导轨公差、握把根部强度、夹持力和摩擦系数，再用六轴力传感器逐级验证。表中为接口合力和合矩，不能代替各螺栓拉力、局部应力和疲劳计算。
 
 ## Wheels, suspension and armor
 
-The two p48/p283 wheel beams carry four p261 **hexroll麦轮** wheels with four p243 M3508 drives, pivot hardware and eight p331 85 mm dampers. One p80 toothed wheel is present at the left rear. The four axles are parallel to Y and have no steering forks. The measured radius is 76.99 mm with a nominal 41 mm width. The single repeated wheel definition does not specify distinct left and right roller constraint models. The simulation assumes an alternating 45° mecanum layout.
+[左后轮近景](screenshots/heavy/heavy-rear-left.png)显示原装轮毂和悬架。仅移除路径 p290 → p48 → p21 → p80 的履带动力轮，原预算 190 g。源网格实测它离最近的 p208 麦轮外侧加工件 18.50 mm，间隙内没有其他连接件。账本保留 STEP 原始目录与 `excluded` 记录。左后轮外端距轮心从 78.05 mm 回到 39.55 mm。
+
+四个轮组都由 p261、p64、p208、p179 组成，每轮 3,584 个三角形、0.50407020537 kg，绕轮轴转动惯量 0.00143124466 kg·m²。重心沿轮轴向外偏 3.27846 mm，左右镜像，径向偏差小于 0.001 mm。不同滚子相位保留了微小的惯量分量差异。
+
+The two p48/p283 wheel beams carry four p261 **hexroll麦轮** wheels with four p243 M3508 drives, pivot hardware and eight p331 85 mm dampers. The four axles are parallel to Y and have no steering forks. The measured radius is 76.99 mm with a nominal 41 mm width. The single repeated wheel definition does not specify distinct left and right roller constraint models. The simulation assumes an alternating 45° mecanum layout.
 
 | Index | Corner | Export hub x, y, z (mm) | Roller angle | Spring preload (mm) |
 |---|---|---|---:|---:|
@@ -150,7 +154,7 @@ HEAVY_SCREENSHOTS=1 "$NODE" --test tests/test_heavy_ui.mjs
 
 ### Verification results
 
-* A fresh conversion of the pinned STEP reproduced the GLB and all three JSON files byte for byte. GLB SHA-256 is `af479e9f70ff4cba69eb1c9dd10591fba0f4bdeb933feed27518ad55fac03479`.
+* A fresh conversion of the pinned STEP reproduced the GLB and all three JSON files byte for byte. GLB SHA-256 is `7ea0bc5e3cea5d329fe8862928c58940d4ca8386bf0536d971e539c258fddf9c`.
 * [Workbench tests](../tests/test_heavy_workbench.py) check both stationary world anchors during driving, return and capture, distant rejection, VR latching, the combined center of mass, both ammunition ledgers and physical hits on a Sentry.
 * [Chrome tests](../tests/test_heavy_ui.mjs) exercise a real UL3 mixed room over WebSocket, with no fabricated referee state. The firing image captures the rendered WebGL frame during flight. The other images include the browser HUD.
 * [Arm tests](../tests/test_heavy_vr_arm.py) check the calibrated packet path, tracking loss, hard stops, workspace, collisions and seat permissions. These are simulator checks. No physical tracker or robot is required.

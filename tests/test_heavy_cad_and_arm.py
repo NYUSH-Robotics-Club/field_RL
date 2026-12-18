@@ -37,7 +37,25 @@ class HeavyTests(unittest.TestCase):
         self.assertAlmostEqual(spec['groups']['DetachHead']['mass_kg'], 1.65227524052)
         self.assertEqual(spec['arm']['grip_offset_m'], [.014, 0., .127])
         self.assertEqual(ledger['total']['mass_kg'], ledger['source']['mass_kg'])
-        self.assertEqual(ledger['glb']['triangles'], 160424)
+        self.assertEqual(ledger['glb']['triangles'], 159864)
+        self.assertEqual([r['path'] for r in ledger['excluded']], [[290, 48, 21, 80]])
+        self.assertEqual(ledger['excluded'][0]['kg'], .19)
+        self.assertNotIn(80, [r['part'] for r in ledger['instances']])
+        self.assertEqual(ledger['leaves'], 606)
+        self.assertAlmostEqual(spec['chassis']['mass_kg'], 22.9539120694, places=10)
+        for i, side in enumerate((-1, 1, 1, -1)):
+            name = f'Wheel{i}'
+            wheel = spec['groups'][name]
+            parts = sorted(r['part'] for r in ledger['instances'] if r['group'] == name)
+            self.assertEqual(parts, [64, 179, 208, 261])
+            self.assertEqual(ledger['glb']['by_group'][name], 3584)
+            self.assertEqual(wheel['mass_kg'], .50407020537)
+            self.assertEqual(wheel['spin_inertia'], .00143124466)
+            # The wheels have different roller clocking and mirrored hub offsets.
+            np.testing.assert_allclose(wheel['com_m'], [0, side*.00327846172, 0], atol=1e-6)
+            np.testing.assert_allclose(wheel['inertia_kg_m2'],
+                                       [.000832305, .00143124466, .000832305, 0, 0, 0],
+                                       atol=5e-9, rtol=0)
         self.assertFalse({'pickup','collar'} & {b['name'] for b in spec['boxes']})
         self.assertAlmostEqual(spec['arm']['dock_m'][2], .21813981443)
         self.assertEqual((len(ledger['catalog']), ledger['occurrences']), (338, 680))

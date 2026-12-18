@@ -61,6 +61,7 @@ docs/screenshots/heavy/heavy-assembling.png
 docs/screenshots/heavy/heavy-firing.png
 docs/screenshots/heavy/heavy-mounted.png
 docs/screenshots/heavy/heavy-operator.png
+docs/screenshots/heavy/heavy-rear-left.png
 docs/screenshots/heavy/heavy-stowed.png
 docs/screenshots/heavy/heavy-vr.jpg
 docs/screenshots/heavy/heavy-workspace.png
