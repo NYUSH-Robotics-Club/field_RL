@@ -6,7 +6,7 @@ import mujoco as mj
 import numpy as np
 
 from arena.lidar import Scanner
-from arena.nav_grid import GroundMap, STEP
+from arena.nav_grid import GroundMap, STEP, _inflate
 from arena.world import STOP, World
 
 
@@ -18,6 +18,23 @@ class SerialScanner(Scanner):
 
 
 class ScanParity(unittest.TestCase):
+    def test_clipped_footprint_kernel_at_edges_and_overlaps(self):
+        rng = np.random.default_rng(2027)
+        for hard in (.52, 1.36):
+            n = math.ceil((hard+.4)/STEP)
+            i, j = np.ogrid[-n:n+1, -n:n+1]
+            distance = np.hypot(i, j)*STEP - hard
+            kernel = np.where(distance <= 0., np.inf, 1. + 2.8*np.exp(-9.*distance))
+            for density in (0., .002, .1):
+                occupied = rng.random((80, 80)) < density
+                cost = rng.uniform(1., 1.65, occupied.shape)
+                expected = np.pad(cost, n)
+                for x, y in np.argwhere(occupied):
+                    window = expected[x:x+2*n+1, y:y+2*n+1]
+                    np.maximum(window, kernel, out=window)
+                _inflate(cost, occupied, hard)
+                np.testing.assert_array_equal(cost, expected[n:-n, n:-n])
+
     def test_live_scan_matches_single_batch(self):
         for profile in ('sample', 'mixed', 'sentry'):
             world = World('ul3', profile=profile)

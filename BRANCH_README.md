@@ -1,6 +1,14 @@
 # vision · 标定 RGB、操作手 HUD 与 UC 大能量机关
 
-本分支保留 [V1.2（1.2.0）](README.md) 的服务端、Web 客户端和模型。[BRANCH_FILES.txt](BRANCH_FILES.txt) 列出了本专题的源码、资源、文档和回归测试，路径均相对仓库根目录。
+本分支保留 [V1.3（1.3.0）](README.md) 的服务端、Web 客户端和模型。[BRANCH_FILES.txt](BRANCH_FILES.txt) 列出了本专题的源码、资源、文档和回归测试，路径均相对仓库根目录。
+
+## V1.3 一键试车与团队调试
+
+按 [CAD 标注规范](docs/cad-annotation-spec.md)核对相机安装位置，再逐席检查[相机配置](arena/camera_config.py)与[浏览器画面](web/camera.js)。用内置哨兵和过洞步兵复测 RGB 检测、遮挡和重获。控制器热更新只更换仿真运动程序，装甲跟踪器仍只接收本车图像观测。
+
+- [Real→Sim 与 Sim→Real 审计](docs/sim2real-audit.md)列出可复用的代码、参数和需要上车复核的项目。[导入器](tools/import_cad_robot.py)处理带标注的模型，[车辆装配](arena/custom_robot.py)将模型接入仿真。
+- 按 [VS Code 指南](deploy/vscode/README.md)运行 **RM-Sim: One-Click Real→Sim & Live Tune (Watch)**，或用 [CLI](tools/rmsim_cli.py) 的 `quickstart` 命令。保存后自动构建并检查，支持[按席刷写、调参与回滚](arena/flash.py)。仅更新仿真席位。
+- 通过房间准入检查的成员均可调试。[车型锁](arena/debug_lock.py)跨房间独占，写入冲突返回 `409 Conflict`。[房间管理](arena/rooms.py)的 `--max-rooms` 默认 4 间，含默认房，超限返回 `429 Too Many Requests`。参阅[在线复验](docs/workflow-verification.md)。
 
 ## 先看哪条路径
 
@@ -35,6 +43,9 @@
 export UV_PROJECT_ENVIRONMENT=".venv-$(uname -s)"
 uv sync --locked --python 3.12
 . "$UV_PROJECT_ENVIRONMENT/bin/activate"
+
+# V1.3 调试锁、房间隔离与容量
+python -m unittest tests.test_workflow_v2
 python -B -c 'from tools.scene import reference; reference()'
 python -m unittest -v tests.test_armor_vision tests.test_armor_vision_zero_cheat tests.test_camera_config
 python -m unittest -v tests.test_operator_vision tests.test_universal_aim_and_rune

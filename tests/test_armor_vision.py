@@ -125,6 +125,25 @@ class MarkerTests(unittest.TestCase):
 
 
 class OpticalTests(unittest.TestCase):
+    def test_six_metre_capture_survives_deferred_readback(self):
+        for seat in (0, 1):
+            w = scene('sentry')
+            self.assertFalse(w.model.light_castshadow.any())
+            self.assertEqual(w.model.vis.quality.shadowsize, 0)
+            with closing(w.carts[seat].armor_vision(w.teams[seat])) as camera:
+                self.assertEqual((camera.width, camera.height, camera.fps), (800, 600, 30))
+                camera.defer_render = True
+                face = place(w, seat, 6.).copy()
+                camera.update(w.data, 0.)
+                place(w, seat, 3., .2)
+                self.assertTrue(camera.render_due(.01))
+                camera.finish_capture()
+                self.assertFalse(camera.update(w.data, .032).valid)
+                track = camera.update(w.data, .033)
+                self.assertTrue(track.valid)
+                self.assertLessEqual(np.linalg.norm(track.pos_world - face), .02)
+                self.assertEqual(camera.frame_count, 1)
+
     def test_static_both_colours(self):
         for profile in PROFILES:
             for seat in (0, 1):
@@ -139,6 +158,8 @@ class OpticalTests(unittest.TestCase):
                             self.assertTrue(track.valid)
                             self.assertEqual(track.raw_detections, 1)
                             self.assertLess(np.linalg.norm(track.pos_world-face), .25)
+                            if distance == 6.:
+                                self.assertLessEqual(np.linalg.norm(track.pos_world-face), .02)
 
     def test_oblique_plate_scale(self):
         for profile in PROFILES:

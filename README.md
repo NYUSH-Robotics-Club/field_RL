@@ -1,12 +1,20 @@
-# RM Sim 2027 · V1.2
+# RM Sim 2027 · V1.3
 
 **NYUSH Robotics Club** · [快速开始](#快速开始) · [部署和回滚](deploy/README.md) · [队员连接指南](deploy/client/README.md) · [第一代历史版本](docs/generation-1.md)
 
-## V1.2 版本说明
+## V1.3 版本说明
 
-应用版本 **1.2.0**，Git 标签 `v1.2`。MuJoCo 在服务端推进比赛，浏览器用 WebGL 显示同一个房间。仿真不连接实车或裁判硬件。
+应用版本 **1.3.0**，Git 标签 `v1.3`。本版支持从带标注的 CAD 和控制器源码直接进入仿真试车。MuJoCo 在服务端推进比赛，浏览器用 WebGL 显示所选房间。
 
-- **三车型混编**　UL3 默认每队一台哨兵、一台过洞步兵和一台重载样车。两队可独立换车。按场地和阵容保存录像，兼容 `0.4.0`、`0.5.0` 和 `1.1.0` 的控区回放。
+- **Real→Sim 与 Sim→Real**　[工程审计](docs/sim2real-audit.md)区分可导入的机械参数、运动代码和需要上车复核的传感器、时序与硬件接口。刷写只更新仿真席位，不连接实车、MCU 或裁判硬件。
+- **一键试车**　按 [VS Code 指南](deploy/vscode/README.md)准备依赖，运行 **RM-Sim: One-Click Real→Sim & Live Tune (Watch)**。任务导入模型、编译并检查控制器、连接或启动本地房间。保存后自动重新构建并刷写，检查失败保留上一版。可在线调参并按席回滚。
+- **通用机器人导入**　按 [CAD 标注规范](docs/cad-annotation-spec.md)描述底盘、轮组和安装位置，配合 STEP / STP、GLB 或 glTF 导入。控制器可用符合 [drive.h](profiles/control/drive.h) 的 C / C++ 源码或预编译 WASM。
+- **队员共同调试**　通过房间准入检查后，每位成员均可调试，无需房主授权。同一服务的所有房间共享车型独占锁。另一位成员写入已锁车型时返回 `409 Conflict`，不同车型可同时调试。
+- **多房间**　用 `--max-rooms` 设置容量（1 至 16，默认 **4**，含默认房）。各房间独立维护物理、席位和录像。满额再建房返回 `429 Too Many Requests`。详见[一键试车与多房实测](docs/workflow-verification.md)。
+
+### 混编比赛与回放
+
+- **三车型混编**　UL3 默认每队一台哨兵、一台过洞步兵和一台重载样车。两队可独立换车。按场地和阵容保存录像，兼容 `0.4.0`、`0.5.0`、`1.1.0` 和 `1.2.0` 的控区回放。
 - **[RMUL 2027 单局规则](docs/rmul-2027-rules.md)**　覆盖 UL3 控区、角色、补给、判罚和结算，以及 UL1 单挑。UL3 全队共享金币，可按角色购买额度。金币买活和战亡后仅靠底盘低速返航是仿真扩展。战亡或停用时装甲灯熄灭。
 - **[Odin1 导航](docs/ODIN1_ZERO_CHEAT_REPORT.md)**　从空图开始，仅用本车观测。全分辨率射线并行计算，建图减少临时分配。物理目标为 500 Hz，雷达以 15 Hz 扫描。红方 01 哨兵的行为树负责出发、争夺控区和返航，见[对抗训练记录](docs/sentry-adversarial-report.md)。
 - **[操作手视觉](docs/camera.md)**　每席的 `ArmorVisionSystem` 用标定相机的 RGB 图像识别装甲，卡尔曼跟踪不读取目标真值。HUD 显示检测、估计和预测。哨兵和过洞步兵均支持装甲辅瞄与 [UC 能量机关跟踪](docs/uc-rune.md)。
@@ -19,6 +27,10 @@
 
 | 模块 | 入口与职责 | 延伸阅读 |
 |---|---|---|
+| 实车与仿真边界 | [Real→Sim 与 Sim→Real 审计](docs/sim2real-audit.md)涵盖机械、控制、感知与上车复核 | [实施计划](docs/sim2real-workflow-plan.md) · [复验记录](docs/workflow-verification.md) |
+| 一键试车与在线调试 | [VS Code 任务与启动配置](.vscode/)、[命令行](tools/rmsim_cli.py)、[一键启动与监听](tools/quickstart.py)、[按席刷写、调参与回滚](arena/flash.py) | [VS Code 指南](deploy/vscode/README.md) · [控制器接口](profiles/control/drive.h) |
+| CAD 与控制器导入 | [模型转换](tools/import_cad_robot.py)、[模型包校验](arena/cad_package.py)、[自定义车辆装配](arena/custom_robot.py)、[控制器构建](tools/build_drive.py) | [标注规范](docs/cad-annotation-spec.md) · [标注示例](profiles/cad-import-example.json) |
+| 多房间与团队协作 | [房间管理](arena/rooms.py)、[跨房间车型锁](arena/debug_lock.py)、[浏览器房间菜单](web/rooms.js) | [并发与锁测试](tests/test_workflow_v2.py) · [多房间性能测试](tools/benchmark_rooms.py) |
 | 核心仿真与物理引擎 | [世界步进](arena/world.py)、[地形](arena/terrain.py)、[控区计分](arena/league.py)、[RMUL 裁判与金币](arena/rmul.py)、[房间与录像](arena/session.py)、[HTTP 与 WebSocket](server.py) | [比赛规则](docs/rules.md) |
 | 哨兵底盘、云台、发射机构与自主决策 | [sentry.py](arena/sentry.py)、[sentry_gimbal.py](arena/sentry_gimbal.py)、[bt_engine.py](arena/bt_engine.py)、[sentry_bt.py](arena/sentry_bt.py)、[sentry_engage.py](arena/sentry_engage.py) | [自主决策](docs/sentry-autonomous-decision.md) · [验收报告](docs/SENTRY_REPORT.md) |
 | Odin1 激光雷达与零作弊导航 | [lidar.py](arena/lidar.py)、[arena/nav_*.py](arena/) 负责观测、定位、建图与房间接入，[navigation.py](arena/navigation.py) 负责导航 | [传感器边界与路线测试](docs/odin1-sentry-nav.md) |
@@ -30,7 +42,7 @@
 
 ### 维护中的专题分支
 
-三个分支都能独立运行完整的 V1.2。切换后先读根目录的 `BRANCH_README.md`，再按 `BRANCH_FILES.txt` 查找相关文件。
+三个分支都能独立运行完整的 V1.3。切换后先读根目录的 `BRANCH_README.md`，再按 `BRANCH_FILES.txt` 查找相关文件。
 
 | 分支 | 维护范围 | 重点验证 |
 |---|---|---|
@@ -48,7 +60,7 @@
 sh start.sh --field ul3 --profile mixed --open
 ```
 
-1. 浏览器打开[本地训练室](http://127.0.0.1:8765/)。若 8765 已有服务，可在命令末尾加 `--port 8766`。第一位加入者是房主，默认坐入红方 01。
+1. 浏览器打开[本地训练室](http://127.0.0.1:8765/)。若 8765 已有服务，可在命令末尾加 `--port 8766`。第一位加入者默认坐入红方 01。
 2. 按 **C** 查看驾驶席与导航选项。更换阵容会重开并释放席位。用 **WASD** 移动，**Q / E** 转向，空格制动。按 **O** 进入操作手界面。
 3. 在 UC 场地按 **B** 打开或关闭机关观察窗。哨兵和过洞步兵驾驶席还可按 **U** 切换跟踪。
 4. 多人开房可追加 `--lan`，仅向队员私发完整邀请链接。已有 `--lan-key-file` 的服务沿用原配置。远程接入和故障排查见[连接指南](docs/multiplayer-access.md)。
@@ -74,7 +86,7 @@ sh start.sh --field ul3 --profile mixed --open
 - **Windows x64**　解压完整发行包到可写位置，双击 `start.cmd`。发行包内带 uv，第一次需联网下载独立 Python 3.12 和锁定的依赖。保留终端窗口，退出用 Ctrl+C。Windows 未在目标电脑上启动验证，切换系统会停止 Ubuntu 服务。
 - **其他安装**　安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)，在项目目录执行 `sh start.sh --open`。首次运行自动建立独立环境。Mac、Linux 和 Windows 的环境目录互相隔离。UC 使用带校验的静态缓存，缓存缺失时第一次进入 UC 需要访问 GitHub。
 
-第一名加入的操作手拥有房主权限，自动坐入红方 01。其余人从左上角选择空座，或选眼睛图标观战。保持浏览器前台焦点，选择英文键盘布局。
+第一名加入的操作手自动坐入红方 01。每位成员都能调试、重置和切换阵容。其余人从左上角选择空座，或选眼睛图标观战。保持浏览器前台焦点，选择英文键盘布局。
 
 | 操作 | 功能 |
 |---|---|
@@ -89,7 +101,7 @@ sh start.sh --field ul3 --profile mixed --open
 | C、U、F | 选择驾驶席、切换队内状态图层、全屏 |
 | G、F | 过洞步兵：供弹、发射。驾驶视角下 F 发射，非驾驶视角下 F 全屏 |
 | 方向键、Z、X | 过洞步兵：← → 转动云台 yaw，↑ ↓ 抬低头部，Z 缩头，X 伸头。伸头到位且无故障时才允许发射 |
-| P、R | 房主暂停或继续、开始或停止录制 |
+| P、R | 暂停或继续、开始或停止录制 |
 | 左上角场地菜单 | 切换场地、全场车型或自定义阵容。会重置全场并释放席位 |
 | 回放 | 回看、拖动时间轴、下载 JSON。退出后恢复录制现场。每个场地和车型组合在 recordings 中保留最近一段，下一段会覆盖该组合的旧录像 |
 
@@ -100,6 +112,8 @@ sh start.sh --field ul3 --profile mixed --open
 ![相机标定板](docs/screenshots/desktop-vision.png)
 
 ## 第二个房间和维护
+
+点击顶部房间名可新建、切换房间，查看房间数和调试锁。原链接进入 `default`，指定房间用 `/?room=design`，末尾可照常带 `#key=…`。同一服务默认最多 4 间，含默认房。每间房独立仿真，同一车型的调试锁由所有房间共享。见[一键试车与多房实测](docs/workflow-verification.md)。
 
 新安装的用户服务默认只接受本机连接。已配置密钥的房间请按[多人连接指南](docs/multiplayer-access.md)验证身份。使用 `deploy/peer.sh` 后还允许一台指定的私网工作站。地址授权保存在用户的运行目录，退出该用户的所有会话后失效。只在可信网络使用。以下命令在联想的项目目录运行。
 
@@ -117,7 +131,7 @@ sh start.sh --field ul3 --profile mixed --open
 
 ## 车型与画面
 
-- [样车配置](profiles/README.md) 使用 16.2 kg 和 24.2 kg 两套演示参数。四个独立弹簧滑动关节，球形接触近似全向轮。JSON 可调整车身质量、悬挂刚度、阻尼、速度、加速度和轮端扭矩上限。标准与重载样车共享外形，尚未实现任意 CAD 或固件的自动导入。
+- [样车配置](profiles/README.md) 使用 16.2 kg 和 24.2 kg 两套演示参数。四个独立弹簧滑动关节，球形接触近似全向轮。JSON 可调整车身质量、悬挂刚度、阻尼、速度、加速度和轮端扭矩上限。标准与重载样车共享外形。可[一键导入](deploy/vscode/README.md)符合标注规范的四轮 CAD 与实现驱动接口的 C/C++、WASM 或组合包。
 - [场地说明](fields/README.md) 包含来源、坐标和验收边界。UL 两张图由官方 CAD 转换，碰撞用分块近似。UL 3V3 可选地垫浮雕接触。UC 已用官方 STEP 抽查六个子件并修正两类坡面标高，使用第三方 2027 参考资产，去除额外封口和支架，能量机关在网页中旋转，物理碰撞模型仍保持初始姿态。软件渲染客户端会自动使用轻量 UC 画面，物理不变。
 - 普通车载相机垂直视场角 65°。操作手相机使用海康标定内参和居中裁切，两者的样车安装俯角均为 8°。首版使用 Three.js 0.180.0 和 [本地依赖](web/vendor/LICENSE)。未接入 UE5。Mac 测试截图采用无独显的软件渲染，截图中的 FPS 不代表联想的显卡。
 - 车载状态图层沿用现有 referee_task.c 的状态坐标和功率条布局。POWER 为样车驱动机械输出相对 80 W 的估算比例，标为 SIM。ESTOP 为 N/A。没有接入官方裁判系统。当前手感没有用实车日志校准。

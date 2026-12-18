@@ -1,29 +1,49 @@
-// Only the validated mechanical parameters cross the network. The controller
-// stays on this desktop, in the same worker as a separately imported .wasm.
+// Local vehicle files stay on this desktop. Room-wide CAD upload is an
+// explicit, separate action that includes the optional controller.
 const $=id=>document.getElementById(id);
+export function roomKey(loc=location){
+  const hash=loc.hash.slice(1);
+  return new URLSearchParams(hash).get('key')||new URLSearchParams(loc.search).get('key')||
+    (hash&&!hash.includes('=')?hash:null);
+}
+// Only route the room selector and key. Never propagate arbitrary page parameters.
+export function roomQuery(loc=location){
+  const result=new URLSearchParams(),room=new URLSearchParams(loc.search).get('room'),key=roomKey(loc);
+  if(room)result.set('room',room);
+  if(key)result.set('key',key);
+  return result.toString()?'?'+result:'';
+}
+export const modelKey=profile=>profile.startsWith('custom:')?profile:'profile:'+profile;
 export const profileNames={sample:'标准样车',heavy:'重载样车',cross:'过洞步兵',sentry:'哨兵',mixed:'混编战队'};
+export const customProfile=profile=>profile?.startsWith('custom:')??false;
+export function profileName(s,profile){
+  return profileNames[profile]||s?.chassisByProfile?.[profile]?.name||profile;
+}
 export function seatProfile(s,seat){
   return s?.cars?.[seat]?.profile??s?.seatProfiles?.[seat]??s?.profile;
 }
 export function seatChassis(s,seat){
   const profile=seatProfile(s,seat);
+  if(customProfile(profile))return s?.chassisByProfile?.[profile]??null;
   if(profile!=='sentry'&&profile!=='cross')return null;
   return s?.chassisByProfile?.[profile]??s?.chassis;
 }
 export function vehicleName(s,seat){
-  return s?.vehicles?.[seat]?.name||seatChassis(s,seat)?.name||profileNames[seatProfile(s,seat)]||profileNames.sample;
+  const profile=seatProfile(s,seat);
+  if(customProfile(profile))return profileName(s,profile);
+  return s?.vehicles?.[seat]?.name||seatChassis(s,seat)?.name||profileNames[profile]||profileNames.sample;
 }
 
 // Keep the CAD order. Steering is displacement from each tire's own rest angle.
 const corners=['右前','左前','左后','右后'];
-export function wheelReadings(drive,i){
+export function wheelReadings(drive,i,steer=i%2){
   const read=(key,scale)=>{
     const v=drive?.[key]?.[i];
     if(!Number.isFinite(v))return '—';
     const text=(v*scale).toFixed(1);
     return text==='-0.0'?'0.0':text;
   };
-  return [read('rpm',1),i%2?read('steer',180/Math.PI):'固定',read('travel',1000)];
+  return [read('rpm',1),steer?read('steer',180/Math.PI):'固定',read('travel',1000)];
 }
 function sentryTelemetry(api){
   const root=$('sentryDrive'),panel=$('sentryPanel'),toggle=$('sentryToggle');
@@ -40,16 +60,25 @@ function sentryTelemetry(api){
     panel.append(combatLine);
   }
   function update(s){
-    root.hidden=seatProfile(s,api.getFocus())!=='sentry';
+    const profile=seatProfile(s,api.getFocus()),custom=customProfile(profile);
+    root.hidden=profile!=='sentry'&&!custom;
     if(root.hidden&&!panel.hidden)expand(false);
     if(root.hidden||panel.hidden)return;
     const car=s.cars[api.getFocus()],chassis=seatChassis(s,api.getFocus());
-    const mass=chassis?.total_mass_kg??chassis?.mass_kg;
+    const tuning=s.vehicles?.[api.getFocus()];
+    const mass=custom&&tuning?chassis.wheels.reduce((kg,w)=>kg+w.mass_kg,tuning.chassis_mass_kg):
+      chassis?.total_mass_kg??chassis?.mass_kg;
     const text=Number.isFinite(mass)?'整车 '+mass.toFixed(2)+' kg':'';
     if($('sentryMass').textContent!==text)$('sentryMass').textContent=text;
-    rows.forEach((cells,i)=>wheelReadings(car?.drive,i).forEach((value,j)=>{
-      if(cells[j].textContent!==value)cells[j].textContent=value;
-    }));
+    rows.forEach((cells,i)=>{
+      const steer=custom?chassis.wheels[i].steer:i%2;
+      const type=steer?'舵轮':custom?'固定':'全向';
+      const label=cells[0].parentElement.querySelector('small');
+      if(label.textContent!==type)label.textContent=type;
+      wheelReadings(car?.drive,i,steer).forEach((value,j)=>{
+        if(cells[j].textContent!==value)cells[j].textContent=value;
+      });
+    });
     const r=car?.referee,l=car?.drive?.launcher,j=car?.drive?.gimbal?.joints;
     if(r&&l){
       const deg=v=>Number.isFinite(v)?(v*180/Math.PI).toFixed(1).replace(/^-0\.0$/,'0.0')+'°':'—';
@@ -73,8 +102,136 @@ function sentryTelemetry(api){
   return {update,expand};
 }
 
+function glbData(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result.split(',')[1]);
+    reader.onerror=()=>reject(Error('无法读取 model.glb'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function robotPackage(files){
+  const parts=new Map([...files].map(f=>[f.name,f]));
+  if(parts.size!==files.length||[...parts.keys()].some(name=>
+    !['model.json','model.glb','controller.rmcar.json','validation.json'].includes(name)))
+    throw Error('请只选一个导入目录里的模型和程序文件。');
+  const glb=parts.get('model.glb'),model=parts.get('model.json'),program=parts.get('controller.rmcar.json');
+  if(!glb||!model)throw Error('请同时选择 model.json 和 model.glb。');
+  if(glb.size>16*1024*1024||model.size>1024*1024||program?.size>400*1024)
+    throw Error('文件过大，请简化模型后重新导入。GLB 上限 16 MiB。');
+  const robot={model:JSON.parse(await model.text()),glb:await glbData(glb)};
+  if(program)robot.controller=JSON.parse(await program.text());
+  return robot;
+}
+
+function mountRobots(api,panel){
+  const dialog=panel('robotDialog','刷写、调参与回滚',`
+    <label>目标席位<select id="robotTarget"></select></label>
+    <details><summary>机械调参</summary>
+      <form id="robotTuning">
+        <label>车身质量 kg<input name="chassis_mass_kg"></label>
+        <label>单角刚度 N/m<input name="spring_n_per_m"></label>
+        <label>单角阻尼 N·s/m<input name="damping_ns_per_m"></label>
+        <label>限速 m/s<input name="max_linear_mps"></label>
+        <label>角速度上限 rad/s<input name="max_angular_radps"></label>
+        <button class="primary" id="robotTune">应用调参</button>
+      </form>
+    </details>
+    <p id="robotCurrent"></p>
+    <label>车型或程序<select id="robotSelect"></select></label>
+    <section id="robotUpload">
+      <p>选择一个 .rmcar.json 组合包，或同时选中导入器生成的 model.json、model.glb 和绑定的 controller.rmcar.json（如有）。</p>
+      <input id="robotFiles" type="file" multiple accept=".json,.glb" aria-label="CAD 模型和程序文件">
+    </section>
+    <p>上传的模型会保存在服务器。更换车型将重开本局并保留驾驶席。刷写和调参将锁定目标车型。</p>
+    <output id="robotStatus" role="status"></output>
+    <div class="pair"><button id="robotRollback">回滚</button><button class="primary" id="robotApply">刷写到目标席位</button></div>`);
+  const select=$('robotSelect'),files=$('robotFiles'),status=$('robotStatus');
+  const target=$('robotTarget'),form=$('robotTuning'),inputs=[...form.querySelectorAll('input')];
+  for(const el of inputs){el.type='number';el.step='any';el.required=true}
+  let seat,turn=0,busy=false,revision,round,snapshot;
+  select.onchange=()=>{$('robotUpload').hidden=!!select.value;status.textContent=''};
+  const editable=s=>s?.ready&&s.mode==='drive'&&!s.loading;
+  function lock(value){
+    busy=value;
+    for(const el of dialog.querySelectorAll('button,input,select'))el.disabled=value;
+    $('robotTune').disabled=value||!snapshot?.[seat];
+  }
+  function showTarget(){
+    seat=Number(target.value);
+    const s=api.getState(),profile=seatProfile(s,seat);
+    const key=profile&&modelKey(profile),lease=s?.debugLocks?.find(item=>item.model_key===key);
+    $('robotCurrent').textContent=(key||'')+' · r'+(s?.flash?.[seat]?.revision??0)+
+      (lease?' · 调试中 '+lease.debugger_id:'');
+    for(const el of inputs)el.value=snapshot?.[seat]?.tuning[el.name]??'';
+    lock(false);
+  }
+  target.onchange=()=>{status.textContent='';showTarget()};
+  async function open(){
+    api.menus();api.release();
+    const s=api.getState();
+    if(!editable(s)){api.toast('请等待房间就绪，并先结束录制或回放。');return}
+    const ticket=++turn;
+    round=s.roundId;revision=s.vehicleRev??{};snapshot=null;
+    target.replaceChildren(...s.cars.map(c=>new Option(
+      (c.team?'蓝':'红')+'方 '+String(c.i%(s.cars.length/2)+1).padStart(2,'0')+' · '+vehicleName(s,c.i)+' · 席位 '+c.i,c.i)));
+    target.value=api.getSeat()>=0?api.getSeat():api.getFocus();
+    dialog.querySelector('details').open=false;
+    files.value='';select.replaceChildren(new Option('上传模型或组合包',''));
+    select.onchange();showTarget();dialog.showModal();
+    try{
+      const [catalog,flash]=await Promise.all([api.request('/api/robots'),api.request('/api/flash/status')]);
+      if(turn!==ticket||busy)return;
+      for(const item of catalog.robots)select.add(new Option(item.name+' · '+item.profile,item.profile));
+      snapshot=flash.seats;showTarget();
+    }catch{if(turn===ticket&&!busy)status.textContent='暂时无法读取目录与调参值，可直接上传。'}
+  }
+  async function change(){
+    if(select.value)return {profile:select.value};
+    const file=files.files[0];
+    if(files.files.length===1&&file.name.endsWith('.rmcar.json')){
+      if(file.size>400*1024)throw Error('控制包过大');
+      return {bundle:JSON.parse(await file.text()),run_check:true};
+    }
+    return {robot:await robotPackage(files.files),run_check:true};
+  }
+  async function submit(action){
+    if(busy)return;
+    lock(true);status.textContent='正在校验并提交…';
+    try{
+      let data={};
+      if(action==='flash')data=await change();
+      if(action==='tune'){
+        const tune={};
+        for(const el of inputs){
+          if(el.valueAsNumber!==snapshot[seat].tuning[el.name])tune[el.name]=el.valueAsNumber;
+        }
+        if(!Object.keys(tune).length)throw Error('请先修改至少一项参数。');
+        data={tune};
+      }
+      const s=api.getState();
+      if(!editable(s)||s.roundId!==round||s.vehicleRev?.[seat]!==revision[seat])
+        throw Error('房间或席位版本已变更，请关闭后重新选择。');
+      const targetProfile=data.profile??(data.robot?'custom:'+data.robot.model.id:seatProfile(s,seat));
+      await api.request(action==='rollback'?'/api/flash/rollback':'/api/flash',
+        {seat,model_key:modelKey(targetProfile),...data});
+      dialog.close();
+    }catch(e){status.textContent=e instanceof SyntaxError?'模型或控制包 JSON 无效。':e.message}
+    finally{lock(false)}
+  }
+  dialog.oncancel=e=>{if(busy)e.preventDefault()};
+  dialog.onclose=()=>{++turn;files.value=''};
+  $('robotApply').onclick=()=>submit('flash');
+  $('robotRollback').onclick=()=>submit('rollback');
+  form.onsubmit=e=>{e.preventDefault();submit('tune')};
+  $('robotEntry').onclick=open;
+  return open;
+}
+
 export function mountVehicles(api,program,panel){
   const telemetry=sentryTelemetry(api);
+  const robots=mountRobots(api,panel);
   const ui=panel('vehicleDialog','本席车辆',`
     <p>保持当前位置，更换本席底盘。其他车辆和本局计时不变。</p>
     <div class="choices">
@@ -196,6 +353,7 @@ export function mountVehicles(api,program,panel){
   function open(){
     api.menus();api.release(true);const s=api.getState();seat=api.getSeat();
     if(seatProfile(s,api.getFocus())==='sentry'&&!s.loading){telemetry.expand(true);return}
+    if(customProfile(seatProfile(s,seat))){robots();return}
     if(!s||seat<0||s.mode!=='drive'||s.loading){
       api.toast('请先选车，结束录制并退出回放后再导入');return;
     }

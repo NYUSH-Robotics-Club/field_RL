@@ -3,7 +3,8 @@ import {Arena,fields,teams} from './arena.js';
 import {updateCross,matchStatus} from './cross.js';
 import {mountMatchShop,updateTeamUI} from './team-ui.js';
 import {mountLab,startControlLoop} from './lab.js';
-import {profileNames,vehicleName,seatProfile,seatChassis} from './vehicles.js';
+import {profileNames,profileName,customProfile,vehicleName,seatProfile,seatChassis,roomKey,roomQuery} from './vehicles.js';
+import {mountRooms,roomLink} from './rooms.js';
 import {mountNavigation} from './navigation.js';
 import {mountOperator} from './operator.js';
 import {cameraProfiles} from './camera.js';
@@ -12,14 +13,25 @@ let runeView;
 let lab,opHud,operating=false,lastCamera=0,latency=null,rateFPS=0,activePing=null;
 const $=id=>document.getElementById(id), all=selector=>document.querySelectorAll(selector);
 const timecode=value=>[Math.floor(value/60),Math.floor(value%60)].map(n=>String(n).padStart(2,'0')).join(':');
-const key=new URLSearchParams(location.hash.slice(1)).get('key');
-const query=key?'?key='+encodeURIComponent(key):'';
+const key=roomKey();
+const query=roomQuery();
+const roomId=new URLSearchParams(query).get('room')||'default';
+function roomUrl(path){
+  const url=new URL(path,location.href);
+  for(const [name,value] of new URLSearchParams(query))url.searchParams.set(name,value);
+  return url.href;
+}
+if(key&&new URLSearchParams(location.search).has('key')){
+  const clean=new URL(location.href);
+  clean.searchParams.delete('key');clean.hash='key='+encodeURIComponent(key);
+  history.replaceState(history.state,'',clean);
+}
 // Pasting a corrected invitation in this tab may only change the fragment.
 window.addEventListener('hashchange',()=>{
-  if(new URLSearchParams(location.hash.slice(1)).get('key')!==key)location.reload();
+  if(roomKey()!==key)location.reload();
 });
 $('download').href='/api/replay'+query;
-let newest=null,arena,socket,id,admin=false,state,mine=-1,focus=0,loaded=false,autoseat=true,roster='',toastTimer;
+let newest=null,arena,socket,id,debugToken,admin=false,state,mine=-1,focus=0,loaded=false,autoseat=true,roster='',toastTimer;
 let waitingSeat=-1,seatTimer,failed=false,inSeq=0;
 let lastState=0,lastPong=0,jitter=0,previousRTT=null,congested=false;
 let retry=0,retryTimer,attempt=0;
@@ -79,7 +91,7 @@ function releasePointer(){
   if(document.pointerLockElement)document.exitPointerLock?.();
 }
 function release(keepModule=false){
-  if(keepModule!==true)lab?.stop();
+  if(keepModule!==true)lab?.release();
   releasePointer();
   held.clear();keyPaint();if(mine>=0)control(true);
 }
@@ -145,7 +157,7 @@ function mirrorSlots(){
 }
 $('mirror').onchange=mirrorSlots;
 function updateLineup(s,canManage){
-  const seats=s.seatProfiles??[],half=seats.length/2,choices=installed(s);
+  const seats=s.seatProfiles??[],half=seats.length/2,choices=installed(s).concat(s.profiles?.filter(customProfile)??[]);
   $('lineup').hidden=!s.ready||!s.profiles?.includes('mixed')||!half;
   $('lineup').disabled=!canManage;
   const key=[s.field,choices,seats,s.profile,s.roundId].join('|');
@@ -155,7 +167,7 @@ function updateLineup(s,canManage){
   $('slots').replaceChildren(...seats.map((p,i)=>{
     const label=document.createElement('label'),select=document.createElement('select');
     select.dataset.seat=i;
-    for(const value of choices)select.add(new Option(profileNames[value],value));
+    for(const value of choices)select.add(new Option(profileName(s,value),value));
     select.value=p;
     label.append(document.createTextNode(' '),select);
     return label;
@@ -196,7 +208,7 @@ function seats(s){
   $('cars').replaceChildren();
   for(const c of s.cars){
     const row=document.createElement('div');row.className='row'+(focus===c.i?' active':'');row.style.setProperty('--team',teams[c.team]);
-    const btn=document.createElement('button');btn.textContent=label(c)+' · '+profileNames[seatProfile(s,c.i)];
+    const btn=document.createElement('button');btn.textContent=label(c)+' · '+profileName(s,seatProfile(s,c.i));
     const status=document.createElement('small');
     const nav=s.navigation?.enabled&&c.i===s.navigation.seat;
     status.textContent=watching()?'回放':nav?(c.driver?'导航中':'导航中 · 可接管'):c.i===mine?'驾驶中':c.driver?'已占用':'空闲';
@@ -415,7 +427,7 @@ function hud(s){
   $('roundStatus').hidden=!car.referee?.role;
   if(car.referee?.role)set('roundStatus',[roundStatus(car.referee),matchStatus(car.referee)].filter(Boolean).join(' · '));
   if(operating){
-    opHud.update(s,car,{mine,admin,held,online:online(),fps:rateFPS,navLabel,
+    opHud.update(s,car,{mine,held,online:online(),fps:rateFPS,navLabel,
       controller:lab?.controller?.()||'标准驾驶'});
     updateTeamUI(s,car,arena.view,mine);
     return;
@@ -431,22 +443,33 @@ function hud(s){
   updateCross(s,car);
   const name=vehicleName(s,car.i);
   set('vehicleName',name);
+  const badge=$('flashBadge'),flash=s.flash?.[car.i];
+  badge.hidden=replay||!(flash?.revision||flash?.controller||flash?.cad);
+  if(!badge.hidden){
+    const status=mine===car.i&&flash.controller?lab.flashState():'';
+    const prefix={ready:'已启用',loading:'加载中',failed:'制动',local:'本机覆盖'}[status];
+    const text=[prefix,'r'+flash.revision,flash.name].filter(Boolean).join(' · ');
+    if(badge.dataset.state!==status)badge.dataset.state=status;
+    if(badge.textContent!==text){
+      badge.title=[text,flash.controller,flash.cad].filter(Boolean).join('\n');
+      badge.textContent=text;
+    }
+  }
   set('seatLabel',(replay?'回放 · ':mine<0?'观战 · ':'')+label(car));set('carTag',label(car)+' · '+name);
   $('carTag').style.setProperty('--team',teams[car.team]);
   set('speed',car.v.toFixed(2));set('yaw',car.w.toFixed(2));
   const power=Math.round(car.power*100);set('pct',power+'%');$('power').style.width=power+'%';
   set('carMode',navLabel||(replay?'录像':mine<0?'观战':s.paused?'待命':held.has('Space')?'制动':own?.limp_home?'低速返航':held.has('ShiftLeft')||held.has('ShiftRight')?'加速':'驾驶中'));
-  $('stop').hidden=!s.paused&&!s.error;set('stop',s.error||(replay&&s.replayTime>=s.replayDuration?'回放结束':end&&!replay?result(s)+' · 等待房主重置':'已暂停'));
-  $('pauseBtn').disabled=!admin||!!s.error||end&&!replay;
-  $('record').disabled=!admin||replay||end;$('replay').disabled=!admin||(!s.hasReplay&&!replay)||rec;
+  $('stop').hidden=!s.paused&&!s.error;set('stop',s.error||(replay&&s.replayTime>=s.replayDuration?'回放结束':end&&!replay?result(s)+' · 可重置本局':'已暂停'));
+  $('pauseBtn').disabled=!!s.error||end&&!replay;
+  $('record').disabled=replay||end;$('replay').disabled=(!s.hasReplay&&!replay)||rec;
   $('record').classList.toggle('active',rec);icon('record','rec',rec?'停止录制':'录制');
   icon('replay','film',replay?'返回现场':'回放');
   icon('pauseBtn',s.paused?'play':'pause',s.paused?'继续':'暂停');
   $('timeline').hidden=!replay;$('keys').hidden=replay||mine<0;$('touch').hidden=!coarse.matches||replay||mine<0;
   if(replay){
     icon('resume',s.paused?'play':'pause');
-    for(const el of ['resume','seek','exit'])$(el).disabled=!admin;
-    $('download').hidden=!admin;
+    $('resume').disabled=false;
     $('seek').max=s.replayDuration;
     if(document.activeElement!==$('seek'))$('seek').value=s.replayTime;
     set('elapsed',timecode(s.replayTime));set('length',timecode(s.replayDuration));
@@ -454,7 +477,7 @@ function hud(s){
   seats(s);map(s);updateTeamUI(s,car,arena.view,mine);
 }
 function updateMenus(s){
-  const canManage=admin&&!s.loading;
+  const canManage=online()&&!s.loading;
   const profile=seatProfile(s,focus),sentry=profile==='sentry';
   updateLineup(s,canManage);
   for(const el of all('.cross-only'))el.hidden=profile!=='cross';
@@ -463,7 +486,7 @@ function updateMenus(s){
   for(const el of all('.nav-only'))el.hidden=!s.navigation||watching();
   $('programBtn').hidden=sentry;
   if(sentry&&$('driveDialog').open)$('driveDialog').close();
-  $('controlsEntry').firstChild.textContent=sentry?'查看四轮遥测 ':seatChassis(s,focus)?'当前底盘 ':'导入运动定义 ';
+  $('controlsEntry').firstChild.textContent=sentry?'查看四轮遥测 ':customProfile(profile)?'更换 CAD 车辆 ':seatChassis(s,focus)?'当前底盘 ':'导入运动定义 ';
   $('controlsEntry').title=sentry?'按 M 查看四轮数据':'按 K 直接进入，保留当前控制程序';
   set('regulation',({ul3:5,ul1:2,uc:7})[s.field]+' 分钟');
   for(const b of all('[data-timing]')){
@@ -494,7 +517,6 @@ function updateMenus(s){
     if(b.disabled!==!canManage)b.disabled=!canManage;
     b.classList.toggle('active',current);
   }
-  set('fieldNote',admin?'切换场地或车型将重置本局进度和驾驶席。':'只有房主可以切换场地和车型。');
   for(const b of ['seatBtn','resume','pauseBtn','record','replay']){
     if(!s.ready||s.loading||!loaded)$(b).disabled=true;
   }
@@ -504,14 +526,17 @@ let menuState;
 async function accept(s){
   const old=state,changed=!state?.ready||!sameLineup(state,s)||state.relief!==s.relief;
   state=s;
+  rooms.update(s);
   // Recovery depends on the room connection, even if the renderer failed.
-  $('resetBtn').disabled=!online()||!admin||!!s.loading||!(s.ready||s.error);
-  $('resetBtn').title=admin?'重置本局':'仅房主可重置，请在首个连接的窗口操作';
+  $('resetBtn').disabled=!online()||!!s.loading||!(s.ready||s.error);
   if(old&&old.roundId!==s.roundId){
     release();
     toast('本局已重置');
   }
-  const signature=[admin,loaded,s.ready,s.loading,s.field,s.profile,s.profiles,s.seatProfiles,focus,s.roundId,s.free,!!s.ball,!!s.navigation,
+  const updates=old?.ready&&s.ready&&!s.loading&&s.flash?
+    Object.entries(s.flash).filter(([i,f])=>f.revision&&f.revision!==old.flash?.[i]?.revision):[];
+  if(updates.length)toast(updates.map(([i,f])=>label(s.cars[i])+' 已刷写 r'+f.revision+' · '+f.name).join(' / '));
+  const signature=[loaded,s.ready,s.loading,s.field,s.profile,s.profiles,s.seatProfiles,focus,s.roundId,s.free,!!s.ball,!!s.navigation,
     s.targetMode,s.heatMode??'standard',s.relief,arena.sourceMesh,watching()].join('|');
   if(signature!==menuState){
     menuState=signature;
@@ -526,7 +551,10 @@ async function accept(s){
   if(changed||arena.field!==s.field||old?.loading){
     runeView.update(null);
     if(operating)cockpit(false);
-    loaded=false;failed=false;autoseat=true;clearSeat();mine=-1;focus=0;release();menus();set('fieldName',fields[s.field][2]);
+    lab?.disconnect();
+    // A topology flash preserves the roster, including spectators' focus.
+    if(!updates.length){autoseat=true;focus=0}
+    loaded=false;failed=false;clearSeat();mine=-1;release();menus();set('fieldName',fields[s.field][2]);
     banner('正在加载赛场模型',fields[s.field][2]);
     try{
       if((!arena.ready||arena.field!==s.field||arena.profile!==s.profile||arena.lineup!==(s.seatProfiles?.join()??''))&&
@@ -544,16 +572,17 @@ async function accept(s){
   if($('seatBtn').disabled)$('seatBtn').disabled=false;
   if(autoseat){
     autoseat=false;
-    if(admin&&!watching()&&s.cars[0]?.driver==null)requestSeat(0);
+    if(admin&&!watching()&&s.cars[0]?.driver==null&&!s.cars.some(c=>c.driver===id))requestSeat(0);
   }
   const seat=s.cars.find(c=>c.driver===id)?.i??-1;
+  const granted=seat>=0&&seat===waitingSeat;
   if(seat!==mine||(!changed&&(old?.paused!==s.paused||(old?.mode==='replay')!==watching()))){
-    const granted=seat>=0&&seat===waitingSeat;
     if(!granted)release();
     clearSeat();mine=seat;
-    if(granted)control();
     if(mine>=0&&!watching())focus=mine;
   }
+  lab?.syncFlash();
+  if(granted)control();
   if(focus>=s.cars.length)focus=0;
   arena.update(s);runeView.update(s,focus);lab?.vehicleTick();hud(s);
 }
@@ -573,7 +602,7 @@ function inviteOptions(auth){
       auth.access==='keyed'?'请用局域网地址打开完整链接，再复制邀请。':'仅限本机，未开启多人邀请。');
     return;
   }
-  const url=origin+'/#key='+encodeURIComponent(key);
+  const url=roomLink(origin,roomId,key);
   $('copyInvite').onclick=async()=>{
     menus();release();
     if(window.isSecureContext&&navigator.clipboard?.writeText){
@@ -617,7 +646,9 @@ function disconnect(){
   if(operating)cockpit(false);
   latency=previousRTT=activePing=null;jitter=0;congested=false;
   lab.error('连接断开，重新连接后请检查配置。');
-  newest=null;id=null;admin=false;state=null;loaded=false;mine=-1;clearSeat();release();menus();lock();
+  lab.disconnect();
+  newest=null;id=null;debugToken=null;admin=false;state=null;loaded=false;mine=-1;clearSeat();release();menus();lock();
+  rooms.update(null);
   $('conn').classList.remove('online');$('conn').querySelector('span').textContent='已断开';
 }
 async function connect(){
@@ -629,6 +660,9 @@ async function connect(){
     const auth=await res.json().catch(()=>({}));
     if(ticket!==attempt)return;
     if(res.status===403||res.status===401)return unauthorized(auth.reason);
+    if(res.status===404&&roomId!=='default'){
+      banner('房间不存在','请点击顶部的房间名称，选择其他房间。');$('bar').hidden=true;return;
+    }
     if(!res.ok||!auth.ok)return reconnect(auth.reason==='room_full');
     inviteOptions(auth);
     socket=new WebSocket(proto+'://'+location.host+'/ws'+query);
@@ -648,7 +682,8 @@ async function connect(){
     }
     if(msg.type==='hello'){
       if(id&&!admin&&msg.admin)toast('你已接任房主');
-      id=msg.id;admin=msg.admin;lastPong=performance.now();
+      id=msg.id;debugToken=msg.debugToken;admin=msg.admin;lastPong=performance.now();
+      rooms.refresh();
       $('field').disabled=false;$('conn').classList.add('online');$('conn').querySelector('span').textContent='已连接';
     }else if(msg.type==='state'){
       lastState=performance.now();retry=0;newest=msg;
@@ -677,12 +712,14 @@ function animate(now){
   if(now-interval>=800){rateFPS=Math.round(frames*1000/(now-interval));set('fps',rateFPS+' FPS');interval=now;frames=0}
   last=now;
 }
+const rooms=mountRooms({roomId,key,roomUrl,menus,release,online,getFocus:()=>focus,getState:()=>state,
+  getId:()=>id,getToken:()=>debugToken});
 try{
   arena=new Arena($('track'));
   runeView=mountRuneView(arena,camera,{send,getSeat:()=>mine});
   opHud=mountOperator({arena,send,onExit:()=>cockpit(false)});
-  lab=mountLab({arena,getState:()=>state,getSeat:()=>mine,getFocus:()=>focus,getKey:()=>key,
-    isAdmin:()=>admin,isActive:active,release,toast,send,menus});
+  lab=mountLab({arena,getState:()=>state,getSeat:()=>mine,getFocus:()=>focus,roomUrl,
+    request:rooms.request,acquire:rooms.acquire,isActive:active,release,toast,send,menus});
   connect();requestAnimationFrame(animate);
 }catch(error){
   console.error(error);banner('图形环境不可用','请使用支持 WebGL 2 的浏览器，开启硬件加速后刷新。');

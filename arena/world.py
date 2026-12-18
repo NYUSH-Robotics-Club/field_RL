@@ -2,13 +2,13 @@
 import math
 import mujoco as mj
 import numpy as np
-from . import cross, sentry
+from . import cross, sentry, cad_package, custom_robot, cross_motion
 from .cross_referee import Referee
 from .league import League, duration
 from .rune import PowerRune
 from .rmul import BUFFER_J, LIMP_LINEAR, LIMP_YAW
 from .fiducials import MARKER_ASSET
-from .cart import Cart, CartProfile, body, load_profile
+from .cart import Cart, CartProfile, body, load_profile, parse_vehicle
 
 INSTALLED = cross.ROOM_PROFILES + (('sentry',) if sentry.INSTALLED else ())
 PROFILES = INSTALLED + (('mixed',) if len(INSTALLED) >= 2 else ())
@@ -20,20 +20,38 @@ STOP = (0., 0., 0., False, True)
 NEUTRAL = (0., 0., 0., False, False)
 
 
-def lineup(profile, count, seat_profiles=None):
-    if profile not in PROFILES:
+def profiles():
+    return PROFILES + tuple('custom:' + rid for rid in cad_package.ids())
+
+
+def lineup(profile, count, seat_profiles=None, *, staged=None):
+    packages = {} if staged is None else staged
+
+    def installed(p):
+        if p in INSTALLED:
+            return True
+        if not isinstance(p, str) or not p.startswith('custom:'):
+            return False
+        if p not in packages:
+            model, _, controller = cad_package.read_package(p[7:])
+            packages[p] = model, controller
+        return True
+
+    if profile != 'mixed' and not installed(profile):
         raise ValueError('车型未安装')
     if seat_profiles is None:
         if profile != 'mixed':
             return (profile,) * count
         return tuple(PRESET[(i % (count // 2)) % len(PRESET)] for i in range(count))
     if (not isinstance(seat_profiles, (tuple, list)) or len(seat_profiles) != count
-            or any(p not in INSTALLED for p in seat_profiles)):
+            or any(not installed(p) for p in seat_profiles)):
         raise ValueError('请为每个驾驶席选择已安装的车型')
     return tuple(seat_profiles)
 
 
 def configuration(profile):
+    if profile.startswith('custom:'):
+        return cad_package.load(profile[7:]), None, None
     if profile not in CAD:
         return load_profile(profile), None, None
     module, _ = CAD[profile]
@@ -50,8 +68,9 @@ def assemble(spawns, profiles, configs, teams):
         seats = [(i, spawn, teams[i]) for i, spawn in enumerate(spawns)
                  if profiles[i] == profile]
         if profile not in CAD:
+            builder = custom_robot.body if profile.startswith('custom:') else body
             for i, spawn, team in seats:
-                bodies[i] = body(i, spawn, config[0], team=team)
+                bodies[i] = builder(i, spawn, config[0], team=team)
             continue
         module, _ = CAD[profile]
         parts, actuators, exclude, asset = module.build_parts(seats, *config)
@@ -77,7 +96,7 @@ def passive_spec(profile):
 
 class World:
     def __init__(self, field, terrain=None, profile='sample', *, relief=False, free=False, ball=False,
-                 seat_profiles: list[str] | tuple[str, ...] | None = None):
+                 seat_profiles: list[str] | tuple[str, ...] | None = None, staged=None):
         if terrain is None:
             from . import terrain
         self.field = field
@@ -87,8 +106,17 @@ class World:
         self.target_mode = 'static'
         self.spawns = terrain.spawns(field, relief=True) if self.relief else terrain.spawns(field)
         self.mixed = profile == 'mixed' or seat_profiles is not None
-        self.seat_profiles = lineup(profile, len(self.spawns), seat_profiles)
-        self.configs = {p: configuration(p) for p in dict.fromkeys(self.seat_profiles)}
+        # A pending HTTP import can be built and settled before publishing its directory.
+        self.packages = dict(staged or {})
+        self.seat_profiles = lineup(profile, len(self.spawns), seat_profiles, staged=self.packages)
+        self.configs = {}
+        for p in dict.fromkeys(self.seat_profiles):
+            if p.startswith('custom:'):
+                self.configs[p] = (self.packages[p][0], None, None)
+            else:
+                self.configs[p] = configuration(p)
+        self.cad_defaults = {}
+        self.cad_scale = {}
         # The audited Red-01 sensor boundary reads only these primary-seat defaults.
         # Room.profile separately identifies the preset presented to clients.
         self.profile = self.seat_profiles[0]
@@ -121,6 +149,16 @@ class World:
                 car = cls(self.model, i, cfg, shooter, gimbal, team=self.teams[i])
                 if p not in self.chassis_by_profile:
                     self.chassis_by_profile[p] = car.info(cfg)
+                suspension = cfg['suspension']
+                self.cad_defaults[i] = dict(
+                    chassis_mass_kg=float(self.model.body_mass[car.body_id]),
+                    spring_n_per_m=suspension['stiffness'], damping_ns_per_m=suspension['damping'],
+                    max_linear_mps=sentry.MAX_LINEAR if p == 'sentry' else cross_motion.MAX_LINEAR,
+                    max_angular_radps=sentry.MAX_ANGULAR if p == 'sentry' else cross_motion.MAX_TURN)
+            elif p in self.packages:
+                car = custom_robot.CustomCart(self.model, i, cfg, team=self.teams[i])
+                self.chassis_by_profile[p] = car.info()
+                self.vehicles[str(i)] = car.config.as_dict()
             else:
                 car = Cart(self.model, i, cfg, team=self.teams[i])
             car.profile = p
@@ -157,11 +195,18 @@ class World:
             raise ValueError(f"{name}使用独立的轮组模型。请先切换到标准样车或重载样车，再导入样车参数。")
         if definition is not None and not isinstance(definition, CartProfile):
             raise ValueError("底盘定义无效")
-        cfg = definition or self.configs[profile][0]
+        spec = self.configs[profile][0]
+        custom = profile in self.packages
+        cfg = definition or (parse_vehicle(spec['vehicle']) if custom else spec)
+        if custom:
+            sus = spec['suspension']
+            sag = cfg.chassis_mass_kg * 9.81 / (4 * cfg.spring_n_per_m) - sus['preload_m']
+            gap = min(b['center_m'][2] - b['half_m'][2] for b in spec['collision_boxes'])
+            if abs(sag) >= sus['travel_m'] or sag >= gap:
+                raise ValueError('调参后静态悬挂超出行程或车架触地')
         m, old = self.model, self.carts[seat]
         base = old.body_id
-        # Only the rectangular shell contributes mass on this body. Its
-        # principal inertias scale linearly for the supported fixed geometry.
+        # Uniformly scale the principal inertias at fixed geometry and centre of mass.
         m.body_inertia[base] *= cfg.chassis_mass_kg / m.body_mass[base]
         m.body_mass[base] = cfg.chassis_mass_kg
         for j in range(4):
@@ -175,17 +220,56 @@ class World:
         a = old.qvel_adr
         self.data.qfrc_applied[a:a+22] = 0.
         self.data.qacc_warmstart[a:a+22] = 0.
-        self.carts[seat] = Cart(m, seat, cfg, team=self.teams[seat])
+        if custom:
+            self.carts[seat] = custom_robot.CustomCart(m, seat, spec, cfg, team=self.teams[seat])
+            self.carts[seat].restore_wheels(old)
+        else:
+            self.carts[seat] = Cart(m, seat, cfg, team=self.teams[seat])
         self.carts[seat].profile = profile
         self.carts[seat].referee = self.referee
         if not self.alive(seat):
             self.carts[seat].disable(self.data)
         self.output[seat] = 0.
         mj.mj_forward(m, self.data)
-        if definition is None:
+        if definition is None and not custom:
             self.vehicles.pop(str(seat), None)
         else:
             self.vehicles[str(seat)] = cfg.as_dict()
+
+    def tuning(self, seat):
+        if seat in self.cad_defaults:
+            return self.vehicles.get(str(seat), self.cad_defaults[seat]).copy()
+        return self.carts[seat].config.as_dict()
+
+    def apply_tuning(self, seat, values):
+        if seat not in self.cad_defaults:
+            return self.set_vehicle(seat, None if values is None else parse_vehicle(values))
+        # Keep the built-in linkage and motor models. Only the frame body's
+        # mass is tunable. Never scale the upper assembly or wheel motors.
+        base = self.cad_defaults[seat]
+        cfg = base if values is None else values
+        bounds = dict(chassis_mass_kg=(3., 30.), spring_n_per_m=(1500., 8000.),
+                      damping_ns_per_m=(30., 400.), max_linear_mps=(.05, base['max_linear_mps']),
+                      max_angular_radps=(.05, base['max_angular_radps']))
+        if cfg.keys() != base.keys() or any(type(cfg[k]) not in (int, float) or not lo <= cfg[k] <= hi
+                                             for k, (lo, hi) in bounds.items()):
+            raise ValueError('内置 CAD 调参越界，速度不可超过原生驱动上限')
+        m, car = self.model, self.carts[seat]
+        m.body_inertia[car.body_id] *= cfg['chassis_mass_kg'] / m.body_mass[car.body_id]
+        m.body_mass[car.body_id] = cfg['chassis_mass_kg']
+        for j in range(4):
+            slide = m.joint(f'cart_{seat}_slide{j}').id
+            m.jnt_stiffness[slide] = cfg['spring_n_per_m']
+            m.dof_damping[m.jnt_dofadr[slide]] = cfg['damping_ns_per_m']
+        if values is None:
+            self.vehicles.pop(str(seat), None)
+            self.cad_scale.pop(seat, None)
+        else:
+            self.vehicles[str(seat)] = cfg.copy()
+            self.cad_scale[seat] = (cfg['max_linear_mps']/base['max_linear_mps'],
+                                    cfg['max_angular_radps']/base['max_angular_radps'])
+        mj.mj_setConst(m, mj.MjData(m))
+        mj.mj_forward(m, self.data)
 
     @property
     def duration(self):
@@ -398,6 +482,11 @@ class World:
                 control = controls[i]
                 if control is None:
                     control = self.target_control()
+                if i in self.cad_scale:
+                    linear, angular = self.cad_scale[i]
+                    f, l, r = control[:3]
+                    gain = linear / max(1., math.hypot(f, l))
+                    control = (f*gain, l*gain, r*angular, *control[3:])
                 if car.drive(data, *self._fields(car, control)):
                     shots.append(i)
             elif self.has_cad:
@@ -488,7 +577,7 @@ class World:
             cars.append(dict(imu=imu, i=i, profile=car.profile, team=self.teams[i], p=p[:3].round(5).tolist(),
                              q=p[3:].round(6).tolist(), v=round(math.hypot(v[0], v[1]), 4),
                              w=round(float(v[5]), 4), power=round(self.output[i], 4)))
-            if car.profile in CAD:
+            if car.profile in CAD or car.profile in self.packages:
                 cars[-1]['drive'] = car.telemetry(self.data)
             if self.referee:
                 cars[-1]['projectiles'] = car.projectiles(self.data)
