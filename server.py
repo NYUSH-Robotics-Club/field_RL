@@ -33,7 +33,7 @@ SLOT = web.RequestKey('room_slot', RoomSlot) if hasattr(web, 'RequestKey') else 
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger("rm-sim")
-ALLOWED = {"lineup", "vision", "armorVision", "armorAssist", "profile", "input", "seat", "field",
+ALLOWED = {"heavy_head", "lineup", "vision", "armorVision", "armorAssist", "profile", "input", "seat", "field",
            "pause", "reset", "record", "replay", "seek", "timing", "practiceBall", "navigation",
            "vehicle", "relief", "targetMode", "revive", "heatMode", "exchange", "performance",
            "buyAmmo", "buyRevive", "ping"}
@@ -327,7 +327,7 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
 
     async def robots(request):
         def catalog():
-            names = dict(sample='标准样车', heavy='重载样车', cross='过洞步兵', sentry='哨兵')
+            names = dict(sample='标准样车', heavy='重装', cross='过洞步兵', sentry='哨兵')
             rows = [dict(profile=p, name=names[p]) for p in INSTALLED]
             for spec in cad_package.catalog():
                 rows.append(dict(profile='custom:'+spec['id'], name=spec['name'], drive=spec['drive'],
@@ -353,7 +353,7 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
 
     async def file(request):
         name = request.match_info.get('name') or 'index.html'
-        if name in ('local-models/sentry.glb', 'local-models/cross.glb', 'local-models/cross-turret-assembly.json'):
+        if name in ('local-models/heavy.glb', 'local-models/sentry.glb', 'local-models/cross.glb', 'local-models/cross-turret-assembly.json'):
             path = ROOT / name
         elif name in ('profiles/import-example.json','profiles/demo.rmcar.json',
                     'profiles/ethercat.rmcar.json','profiles/cboard.rmcar.json'):

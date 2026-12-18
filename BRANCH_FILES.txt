@@ -18,6 +18,8 @@ arena/drive_abi.py
 arena/fast_depth.py
 arena/feeds.py
 arena/flash.py
+arena/heavy.py
+arena/heavy_arm.py
 arena/league.py
 arena/lidar.py
 arena/nav_adapter.py
@@ -39,6 +41,7 @@ arena/world.py
 deploy/README.md
 deploy/client/README.md
 deploy/vscode/README.md
+docs/HEAVY_REPORT.md
 docs/ODIN1_ZERO_CHEAT_REPORT.md
 docs/SENTRY_REPORT.md
 docs/SUPERVISOR_REPORT.md
@@ -51,6 +54,9 @@ docs/odin1-sentry-nav.md
 docs/perf-and-ue-evaluation.md
 docs/rmul-2027-rules.md
 docs/rules.md
+docs/screenshots/heavy/heavy-assembling.png
+docs/screenshots/heavy/heavy-mounted.png
+docs/screenshots/heavy/heavy-stowed.png
 docs/sentry-adversarial-report.md
 docs/sentry-autonomous-decision.md
 docs/sentry-integration-brief.md
@@ -79,6 +85,9 @@ docs/workflow-verification.md
 fields/README.md
 fields/ul3.glb
 local-models/armor-detector-weights.npz
+local-models/heavy-budget.json
+local-models/heavy-model.json
+local-models/heavy.glb
 local-models/sentry-budget.json
 local-models/sentry-model.json
 local-models/sentry-upper-geometry.json
@@ -90,7 +99,10 @@ profiles/camera-hikvision.json
 profiles/control/comfort.cpp
 profiles/control/drive.h
 profiles/control/ethercat.cpp
+profiles/control/heavy_ethercat.cpp
 profiles/ethercat.rmcar.json
+profiles/heavy-ethercat.json
+profiles/heavy-ethercat.rmcar.json
 profiles/import-example.json
 profiles/lidar/odin1.json
 pyproject.toml
@@ -107,6 +119,8 @@ tests/test_cross_rune_vision.py
 tests/test_cross_sentry_live_flash.py
 tests/test_depth.py
 tests/test_flash_ui.mjs
+tests/test_heavy_cad_and_arm.py
+tests/test_heavy_ui.mjs
 tests/test_league.py
 tests/test_lidar.py
 tests/test_mixed_fleet.py
@@ -140,6 +154,7 @@ tests/test_workflow_v2.py
 tests/verify_odin1.py
 tools/benchmark_rooms.py
 tools/build_drive.py
+tools/build_heavy.py
 tools/build_sentry.py
 tools/cad_sources.py
 tools/check_live_ui.py

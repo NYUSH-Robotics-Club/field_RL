@@ -72,7 +72,7 @@ async function scene(t,software=false){
 
 test('CAD order, signed wheel units and HUD names',()=>{
   assert.equal(vehicleName({profile:'sentry',chassis},0),'哨兵');
-  assert.equal(vehicleName({profile:'heavy'},1),'重载样车');
+  assert.equal(vehicleName({profile:'heavy'},1),'重装');
   const d={rpm:[-101,55.6,20,0],steer:[0,-Math.PI/2,0,Math.PI/3],travel:[-.001,.004,0,.007]};
   assert.deepEqual(wheelReadings(d,0),['-101.0','固定','-1.0']);
   assert.deepEqual(wheelReadings(d,1),['55.6','-90.0','4.0']);
@@ -391,8 +391,8 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   await click('#field');
   assert.deepEqual(await q('[data-profile]:visible').evaluateAll(nodes=>nodes.map(n=>n.dataset.profile).sort()),
     ['cross','heavy','mixed','sample','sentry']);
-  await click('[data-profile=heavy]');await click('#apply');await ready('重载样车');
-  assert.ok(await q('#sentryDrive').isHidden());
+  await click('[data-profile=heavy]');await click('#apply');await ready('重装');
+  await q('#headButton').waitFor();
   await click('#field');await click('[data-profile=sentry]');
   await waitText('confirmTitle','哨兵');await click('#apply');await ready('哨兵');
   assert.equal(requests.length,2);
@@ -617,4 +617,48 @@ test('mixed seats share active CAD buffers and release both assets exactly once'
   await arena.load('ul3','sample');
   assert.equal(arena.cross,null);
   assert.equal(tracked[1]()[0],tracked[1]()[1]);
+});
+
+test('Heavy CAD shares LOD buffers, interpolates the mechanism and releases each resource once',async t=>{
+  const {arena,state,loads}=await scene(t);
+  const spec=JSON.parse(read('/local-models/heavy-model.json'));
+  const {arm,wheels,armor}=spec;
+  state.profile='heavy';
+  state.chassis={...spec.chassis,arm,wheels,armor};
+  const joints=Object.fromEntries(arm.joints.map(({name},i)=>[name,arm.standby_rad[i]]));
+  for(const car of state.cars)car.drive.arm={joints,head_pose_local:arm.stow_m,clamp:0};
+  await arena.load('ul3','heavy');
+  arena.update(state);
+  const draw=()=>arena.draw(state,0,.016);
+  draw();
+  assert.equal(loads.filter(n=>n.includes('heavy.glb')).length,1);
+  const asset=arena.heavy,car=arena.cars[0];
+  const costs=['full','mid','lite'].map(level=>asset[level+'Cost']);
+  t.diagnostic('Heavy cost full, mid, lite '+costs.join(', '));
+  assert.ok(costs[0]>costs[1]&&costs[1]>costs[2]);
+  assert.ok(costs[0]+5*costs[2]<=129000);
+  assert.equal(car.getObjectByName('Team').material.color.getHexString(),teams[0].slice(1));
+  assert.equal(arena.cars[3].getObjectByName('Team').material.color.getHexString(),teams[1].slice(1));
+  const drive=state.cars[0].drive;
+  const head=car.getObjectByName('DetachHead').parent;
+  vec(head.position,new V(...arm.stow_m));
+  const pose={...drive,angle:[1,0,0,0],travel:[.01,0,0,0],arm:{
+    joints:{...joints,arm_base_yaw:.1},clamp:1,head_pose_local:arm.dock_m}};
+  car.syncDrive(spec.chassis.hubs,pose,.5,drive);
+  vec(head.position,new V(...arm.stow_m).lerp(new V(...arm.dock_m),.5));
+  near(car.getObjectByName('ArmBase').parent.rotation.z,(.1+joints.arm_base_yaw)/2);
+  near(car.getObjectByName('JawB').parent.position.x,arm.finger_travel_m/2);
+  near(car.getObjectByName('Wheel0').parent.position.z,wheels[0].hub_m[2]+.005);
+  near(car.getObjectByName('Wheel0').rotation.y,.5);
+  arena.setView(2);draw();
+  for(const part of asset.parts)for(const other of arena.cars)
+    assert.equal(other.getObjectByName(part.part).geometry,part.lite);
+  const resources=new Set([asset.shadowMap,...asset.parts.flatMap(p=>[p.full,p.mid,p.lite])]);
+  const disposed=new Set();
+  for(const resource of resources)resource.addEventListener('dispose',()=>{
+    assert.ok(!disposed.has(resource));disposed.add(resource);
+  });
+  await arena.load('ul3','sample');
+  assert.equal(arena.heavy,null);
+  assert.equal(disposed.size,resources.size);
 });
