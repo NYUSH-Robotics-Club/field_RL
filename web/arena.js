@@ -690,7 +690,8 @@ export function crossRobot(asset,car,number,chassis){
 }
 // The Sentry export is already in vehicle FLU metres, one indexed primitive
 // per node. Prepare shared buffers once, before building any seat instances.
-function prepareSentry(asset,chassis,software){
+function prepareArticulated(asset,chassis,software){
+  const heavy=!!chassis.arm;
   const {scene,parts}=asset;
   scene.updateMatrixWorld();
   for(const mesh of scene.children){
@@ -708,13 +709,22 @@ function prepareSentry(asset,chassis,software){
       }
     }
     function batch(part,indices){
-      const full=compactGeometry(points,rgb,indices,.0038,rim);
+      const full=compactGeometry(points,rgb,indices,heavy ? .0057 : .0038,rim);
       // The thin perimeter rails disappear if their opposite edges merge.
       const keep=part==='Rails';
       parts.push({part,full,mid:keep?full:compactGeometry(points,rgb,indices,.013,rim),
-        lite:keep?full:compactGeometry(points,rgb,indices,.029,rim)});
+        lite:keep?full:compactGeometry(points,rgb,indices,heavy ? .041 : .029,rim)});
     }
-    if(name==='Frame'){
+    if(heavy&&name==='Frame'){
+      const frame=[],paint=[];
+      for(let j=0;j<index.length;j+=3){
+        const i=index[j];
+        const plate=color.getX(i)<.025&&color.getZ(i)<.045&&
+          (Math.abs(position.getX(i))>.24||Math.abs(position.getY(i))>.24);
+        (plate?paint:frame).push(i,index[j+1],index[j+2]);
+      }
+      batch(name,frame);batch('Team',paint);
+    }else if(name==='Frame'){
       // Tint the ivory side panels and collar, retaining CAD colours elsewhere.
       // Split vertices above the deck collar (z >= 0.155 m) into Upper so the
       // turret assembly rotates smoothly with the gimbal yaw joint while Frame
@@ -763,8 +773,33 @@ function prepareSentry(asset,chassis,software){
   asset.shadowMap=contactShadow(chassis.hubs);
 }
 
-function sentryRobot(asset,car,number,chassis){
+function mountArm(base,parents,arm){
+  let pivot=base;
+  const joints=arm.joints.map(j=>{
+    pivot=add(pivot,new T.Group(),...j.pivot_m);
+    parents[j.node]=pivot;
+    return {pivot,axis:new V(...j.axis),key:j.name};
+  });
+  parents.HeadDock=base;
+  const head=parents.DetachHead=add(base,new T.Group(),...arm.stow_m);
+  const a=parents.JawA=add(pivot,new T.Group());
+  const b=parents.JawB=add(pivot,new T.Group());
+  const lerp=T.MathUtils.lerp;
+  return (to,t,from=to)=>{
+    for(const [i,{pivot,axis,key}] of joints.entries()){
+      const end=to?.joints[key]??arm.standby_rad[i];
+      pivot.quaternion.setFromAxisAngle(axis,lerp(from?.joints[key]??end,end,t));
+    }
+    const p=to?.head_pose_local??arm.stow_m,q=from?.head_pose_local??p;
+    head.position.set(lerp(q[0],p[0],t),lerp(q[1],p[1],t),lerp(q[2],p[2],t));
+    b.position.x=arm.finger_travel_m*lerp(from?.clamp??0,to?.clamp??0,t);
+    a.position.x=-b.position.x;
+  };
+}
+
+function articulatedRobot(asset,car,number,chassis){
   const base=new T.Group(),parents={Frame:base,Team:base,Rails:base};
+  const syncArm=chassis.arm?mountArm(base,parents,chassis.arm):null;
   const gimbal=chassis?.gimbal??null;
   const yawPivot=gimbal?.yaw_pivot??[0,0,.165];
   const pitchPivot=gimbal?.pitch_pivot??[0,0,.255];
@@ -822,7 +857,12 @@ function sentryRobot(asset,car,number,chassis){
   const badges=new T.InstancedMesh(new T.PlaneGeometry(.098,.073),asset.numbers.get(number),4);
   for(let i=0;i<4;i++){
     const m=new T.Matrix4().makeRotationX(PI*5/12).setPosition(0,-.246,.02);
-    badges.setMatrixAt(i,m.premultiply(new T.Matrix4().makeRotationZ(i*PI/2)));
+    if(chassis.arm){
+      const plate=chassis.armor.plates[i],normal=new V(...plate.normal),up=new V(...plate.up);
+      m.makeBasis(new V().crossVectors(up,normal),up,normal);
+      m.setPosition(new V(...plate.center).addScaledVector(normal,.012));
+      badges.setMatrixAt(i,m);
+    }else badges.setMatrixAt(i,m.premultiply(new T.Matrix4().makeRotationZ(i*PI/2)));
   }
   base.add(badges);
   base.setLevel=level=>{
@@ -832,6 +872,7 @@ function sentryRobot(asset,car,number,chassis){
   };
   const shade=shadow(base,chassis.ground_z_m+.004,asset.shadowMap);
   base.syncDrive=(hubs,drive,blend=1,prev=drive)=>{
+    syncArm?.(drive.arm,blend,prev.arm);
     let travel=0;
     for(let i=0;i<4;i++){
       const {slide,steer,axis,wheel}=corners[i];
@@ -843,6 +884,7 @@ function sentryRobot(asset,car,number,chassis){
     }
     shade.position.z=chassis.ground_z_m+.004+travel/4;
   };
+  if(syncArm)return base;
   let flashTime=0,prevAmmo=null,prevInFlight=0;
   base.resetLauncherFx=()=>{flashTime=0;prevAmmo=null;prevInFlight=0;if(flash)flash.visible=false};
   const target=new T.Quaternion();
@@ -982,6 +1024,7 @@ function drivePose(sentry){
 }
 function copyDrive(out,drive){
   if(out.steer){
+    out.arm=drive?.arm;
     for(let i=0;i<4;i++){
       out.angle[i]=drive?.angle?.[i]??0;
       out.travel[i]=drive?.travel?.[i]??0;
@@ -1083,11 +1126,12 @@ export class Arena{
   }
   resetEye(){this.orbit=this.pitch=0;this.dist=this.sentry?1.75:1.93}
   setView(view){this.view=view;this.resetEye()}
-  async load(field,profile='sample',seatProfiles){
+  async load(field,profile='sample',seatProfiles,hasHeavy=true){
     const required=new Set(seatProfiles?.length?seatProfiles:[profile]);
+    if(!hasHeavy)required.delete('heavy');
     const customProfiles=[...required].filter(customProfile);
     const keep=[],drop=[];
-    for(const name of ['cross','sentry',...(this.customProfiles??[])]){
+    for(const name of ['cross','sentry','heavy',...(this.customProfiles??[])]){
       const asset=this[name];
       if(asset&&field===this.field&&required.has(name)){
         keep.push(asset);required.delete(name);
@@ -1132,9 +1176,9 @@ export class Arena{
     // settle, so a failed or superseded load can release all of its resources.
     const assets={};
     const results=await Promise.allSettled([...required].map(async name=>{
-      if(name==='sentry'){
-        const {scene}=await loader.loadAsync('/local-models/sentry.glb'+roomQuery());
-        assets.sentry={scene,parts:[]};
+      if(name==='sentry'||name==='heavy'){
+        const {scene}=await loader.loadAsync('/local-models/'+name+'.glb'+roomQuery());
+        assets[name]={scene,parts:[]};
       }else if(name==='cross')assets.cross=await loadCross(loader);
       else if(customProfile(name))assets[name]=await loadCustom(loader,name);
     }));
@@ -1175,8 +1219,10 @@ export class Arena{
     if(this.sentry){
       const spec=state.chassisByProfile?.sentry??state.chassis;
       if(spec?.hubs?.length!==4||spec.wheels?.length!==4)return;
-      if(this.sentry.scene)prepareSentry(this.sentry,spec,this.software);
+      if(this.sentry.scene)prepareArticulated(this.sentry,spec,this.software);
     }
+    const heavy=state.chassisByProfile?.heavy??(state.profile==='heavy'?state.chassis:null);
+    if(this.heavy?.scene&&heavy?.arm)prepareArticulated(this.heavy,heavy,this.software);
     if(this.cross&&(state.chassisByProfile?.cross??state.chassis)?.hubs?.length!==4)return;
     this.updateRune?.(state);
     this.updateZones(state.zones);
@@ -1242,14 +1288,15 @@ export class Arena{
       const chassis=state.chassisByProfile?.[profile]??state.chassis;
       if(!this.cars[i]){
         const n=String(i%Math.ceil(state.cars.length/2)+1).padStart(2,'0');
-        const model=profile==='sentry'?sentryRobot(this.sentry,car,n,chassis):
+        const model=profile==='heavy'&&heavy?.arm&&this.heavy?articulatedRobot(this.heavy,car,n,heavy):
+          profile==='sentry'?articulatedRobot(this.sentry,car,n,chassis):
           profile==='cross'?crossRobot(this.cross,car,n,chassis):
           customProfile(profile)?customRobot(this[profile],car,n,chassis):robot(car,n,this.shadowMap??=contactShadow());
         model.profile=profile;
         this.cars[i]=add(this.world,model);
       }
       const obj=this.cars[i];
-      if(!sameFrame||!obj.poses||obj.missingPose)snapshot(obj,car,this.snap||obj.missingPose,profile==='sentry'||customProfile(profile),state.t);
+      if(!sameFrame||!obj.poses||obj.missingPose)snapshot(obj,car,this.snap||obj.missingPose,profile==='sentry'||profile==='heavy'||customProfile(profile),state.t);
       obj.missingPose=false;
       if(!armed)return;
       const ref=car.referee;
@@ -1302,7 +1349,7 @@ export class Arena{
       frustum.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
     }
     // Reserve 21k for the hall, field, lighting details, ball and all pooled effects.
-    const costs=obj=>obj.profile==='sentry'?this.sentry:this.cross??this.sentry;
+    const costs=obj=>this[obj.profile]??this.cross??this.sentry;
     let budget=129000,count=0;
     for(let i=0;i<this.cars.length;i++){
       const obj=this.cars[i];
@@ -1310,7 +1357,7 @@ export class Arena{
       if(!obj.setLevel){if(obj.visible)budget-=obj.cost;continue}
       const {fullCost,liteCost}=costs(obj);
       if(!obj.visible||low){
-        obj.setLevel(obj.profile==='sentry'&&this.view===0&&obj===focus?'mid':'lite');
+        obj.setLevel(obj.profile==='heavy'&&this.view===0&&obj===focus?'full':obj.profile==='sentry'&&this.view===0&&obj===focus?'mid':'lite');
         continue;
       }
       if(obj===focus){obj.setLevel('full');budget-=fullCost;continue}
@@ -1414,12 +1461,13 @@ export class Arena{
       cam.position.copy(focus.position).addScaledVector(dir,-this.dist*Math.cos(elev));cam.position.z+=this.dist*Math.sin(elev)+.17;
       // Reduce look-ahead when zooming in so the taller vehicle and both
       // contact patches stay above the driving hints.
-      const ahead=focus.profile==='sentry'?T.MathUtils.clamp((this.dist-1)*.56,.06,.74):.74;
-      cam.up.copy(Z);cam.lookAt(target.copy(focus.position).addScaledVector(dir,ahead).addScaledVector(Z,focus.profile==='sentry' ? .07 : .035));
+      const heavy=focus.profile==='heavy'&&!!this.heavy;
+      const ahead=heavy?T.MathUtils.clamp((this.dist-1.25)*.64,0,.58):focus.profile==='sentry'?T.MathUtils.clamp((this.dist-1)*.56,.06,.74):.74;
+      cam.up.copy(Z);cam.lookAt(target.copy(focus.position).addScaledVector(dir,ahead).addScaledVector(Z,heavy ? .23:focus.profile==='sentry' ? .07 : .035));
     }
     if(cam.fov!==fov||cam.far!==far){cam.fov=fov;cam.far=far;cam.updateProjectionMatrix()}
     if(this.view===1&&this.calibratedLens)this.operatorProjection();
-    if(this.cross||this.sentry)this.selectDetail(focus,cam);
+    if(this.cross||this.sentry||this.heavy)this.selectDetail(focus,cam);
     this.render.render(this.scene,cam);
   }
 }

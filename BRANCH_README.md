@@ -4,7 +4,7 @@
 
 ## V1.3 一键试车与团队调试
 
-内置哨兵（席位 0、3）和过洞步兵（席位 1、4）可直接在 UL3 默认混编比赛房刷写。按 [8765 比赛房指南](deploy/vscode/README.md#直接刷写-8765-比赛房)启动监听。保存后浏览器自动加载新程序，按 K 调整八项参数或回滚最近 12 版，按 M 查看轮端遥测。详见[混编席位测试](tests/test_cross_sentry_live_flash.py)和[浏览器测试](tests/test_flash_ui.mjs)。
+UL3 默认混编支持直接刷写哨兵（席位 0、3）、过洞步兵（1、4）和 [CAD 重装](docs/HEAVY_REPORT.md)（2、5）。将 [heavy_ethercat.cpp](profiles/control/heavy_ethercat.cpp) 刷到席位 2，按 H 让机械臂装头，归位后再按 H 拆头。按 [8765 比赛房指南](deploy/vscode/README.md#直接刷写-8765-比赛房)启动监听。保存后浏览器自动加载新程序，按 K 调整八项参数或回滚最近 12 版，按 M 查看轮端遥测。详见[混编席位测试](tests/test_cross_sentry_live_flash.py)和[浏览器测试](tests/test_flash_ui.mjs)。
 
 按 [CAD 标注规范](docs/cad-annotation-spec.md)核对相机安装位置，再逐席检查[相机配置](arena/camera_config.py)与[浏览器画面](web/camera.js)。用内置哨兵和过洞步兵复测 RGB 检测、遮挡和重获。刷写时会应用包内底盘参数，装甲跟踪器仍只接收本车图像观测。
 

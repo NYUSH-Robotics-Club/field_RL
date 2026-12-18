@@ -17,6 +17,8 @@ arena/drive_abi.py
 arena/fast_depth.py
 arena/feeds.py
 arena/flash.py
+arena/heavy.py
+arena/heavy_arm.py
 arena/league.py
 arena/nav_adapter.py
 arena/nav_session.py
@@ -33,6 +35,7 @@ arena/world.py
 deploy/README.md
 deploy/client/README.md
 deploy/vscode/README.md
+docs/HEAVY_REPORT.md
 docs/ODIN1_ZERO_CHEAT_REPORT.md
 docs/cad-annotation-spec.md
 docs/camera.md
@@ -41,6 +44,9 @@ docs/desktop.md
 docs/multiplayer-access.md
 docs/rmul-2027-rules.md
 docs/rules.md
+docs/screenshots/heavy/heavy-assembling.png
+docs/screenshots/heavy/heavy-mounted.png
+docs/screenshots/heavy/heavy-stowed.png
 docs/sentry-autonomous-decision.md
 docs/sim2real-audit.md
 docs/sim2real-workflow-plan.md
@@ -53,6 +59,9 @@ fields/uc-lite.glb
 fields/uc-source.glb
 fields/uc.glb
 local-models/armor-detector-weights.npz
+local-models/heavy-budget.json
+local-models/heavy-model.json
+local-models/heavy.glb
 profiles/armor-detector.json
 profiles/cad-import-example.json
 profiles/cad-manifest.schema.json
@@ -61,7 +70,10 @@ profiles/camera/catalog.json
 profiles/control/comfort.cpp
 profiles/control/drive.h
 profiles/control/ethercat.cpp
+profiles/control/heavy_ethercat.cpp
 profiles/ethercat.rmcar.json
+profiles/heavy-ethercat.json
+profiles/heavy-ethercat.rmcar.json
 profiles/import-example.json
 pyproject.toml
 server.py
@@ -84,6 +96,8 @@ tests/test_cross_ui.mjs
 tests/test_depth.py
 tests/test_desktop_browser.py
 tests/test_flash_ui.mjs
+tests/test_heavy_cad_and_arm.py
+tests/test_heavy_ui.mjs
 tests/test_lab.py
 tests/test_league.py
 tests/test_mixed_fleet.py
@@ -108,6 +122,7 @@ tests/test_universal_aim_and_rune.py
 tests/test_workflow_v2.py
 tools/benchmark_rooms.py
 tools/build_drive.py
+tools/build_heavy.py
 tools/cad_sources.py
 tools/check_live_ui.py
 tools/import_cad_robot.py

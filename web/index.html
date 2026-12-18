@@ -60,6 +60,10 @@
         </table>
         <small>相对装配零位 · 逆时针转向、悬挂上移为正</small>
       </section>
+      <div id="headControl" hidden>
+        <button id="headButton" aria-keyshortcuts="H">机械臂装头 / 拆头 (H)</button>
+        <span id="headState" role="status"></span>
+      </div>
       <button id="sentryToggle" aria-expanded="false" aria-controls="sentryPanel" aria-keyshortcuts="M">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M4 16l5-3m11 3-5-3"/></svg>
         四轮 <kbd>M</kbd><svg class="arrow"><use href="#down"/></svg>
@@ -171,7 +175,7 @@
   <button data-profile="cross" hidden>过洞步兵 <small>四轮独立驱动</small></button>
   <button data-profile="sentry" hidden>哨兵 <small>双舵轮 + 双全向轮</small></button>
   <button data-profile="sample">标准样车 <small>STANDARD</small></button>
-  <button data-profile="heavy">重载样车 <small>HEAVY</small></button>
+  <button data-profile="heavy">重装 <small>麦轮 + 机械臂</small></button>
   <fieldset id="lineup" hidden>
     <legend>自定义阵容</legend>
     <label class="mirror"><input id="mirror" type="checkbox" checked> 双方同阵容</label>

@@ -41,3 +41,6 @@ local-models/geometry/*
 *.STEP
 *.stp
 *.STP
+!local-models/heavy.glb
+!local-models/heavy-model.json
+!local-models/heavy-budget.json

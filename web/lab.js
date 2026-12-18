@@ -183,9 +183,9 @@ function programs(api,url){
       yaw_step:raw.yaw_step,pitch_step:raw.pitch_step,posture:raw.posture??null};
     const car=api.getState()?.cars[api.getSeat()];if(!car)return {...halt,...turret};
     const state=api.getState(),seat=api.getSeat(),profile=state.vehicles?.[seat];
-    const type=seatProfile(state,seat),velocity=type==='cross'||type==='sentry';
+    const type=seatProfile(state,seat),velocity=type==='cross'||type==='sentry'||!!car.drive?.arm;
     const limits=state.flash?.[seat]?.limits??(profile?[profile.max_linear_mps,profile.max_angular_radps]:
-      type==='sentry'?[1.8,2.4]:[.9,1.2]);
+      type==='sentry'?[1.8,2.4]:car.drive?.arm?[1.6,2.2]:[.9,1.2]);
     const now=performance.now(),dt=last?Math.max(.001,Math.min(.12,(now-last)/1000)):inputIntervalMs/1000;
     const idle=!(raw.f||raw.l||raw.r),sig=[Math.sign(raw.f),Math.sign(raw.l),Math.sign(raw.r),raw.brake].join('/');
     if(sig!==signature){signature=sig;output=null}
