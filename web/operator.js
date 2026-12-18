@@ -1,7 +1,7 @@
 import {Matrix4,Vector3} from 'three';
 import {sideOf,teamOf,displayTime,numberText,phase,result,metric,progress,padName,roundStatus} from './match.js';
 import {fields} from './arena.js';
-import {vehicleName} from './vehicles.js';
+import {heavyStatus,vehicleName} from './vehicles.js';
 import {carLabel,hitLabel,matchStatus,powerReadings,postureLabel} from './cross.js';
 
 const pad = n => String(n).padStart(2,'0');
@@ -335,6 +335,7 @@ export function mountOperator({onExit,arena,send}){
       <div class="op-vitals" data-ref="vitals" hidden>
         <div class="op-count" data-ref="round" hidden></div>
         <div class="op-warning" data-ref="warning" hidden></div>
+        <div class="op-count" data-ref="heavyArm" hidden><b data-ref="latch"></b><span data-ref="vr"></span></div>
         <div class="op-gauge"><span>血量</span><i><span data-ref="hpBar"></span></i><b data-ref="hp"></b></div>
         <div class="op-gauge" data-ref="heatGauge"><span>热量</span><i><span data-ref="heatBar"></span></i><b data-ref="heat"></b></div>
         <div class="op-count" data-ref="ammoRow"><span>弹量 <b data-ref="ammo"></b></span><span data-ref="posture"></span></div>
@@ -382,6 +383,7 @@ export function mountOperator({onExit,arena,send}){
       <div class="op-keyset" data-ref="keys">${drivingKeys.map(([code,key,desc])=>`<kbd data-key="${code}">${key}${desc?'<small>'+desc+'</small>':''}</kbd>`).join('')}</div>
       <div class="op-readonly" data-ref="readonly" hidden></div>
       <span class="op-help" data-ref="crossHelp"><span><b>WASD</b> 视角移动</span> · <span><b>Q/E</b> 底盘/小陀螺</span> · <span><b>鼠标</b> 控云台/左键连发</span> · <span><b>Z/X</b> 缩伸头</span> · <span><b>O</b> 退出</span></span>
+      <span class="op-help" data-ref="heavyHelp" hidden><span><b>H</b> 装头/拆头</span> · <span><b>鼠标</b> 控云台</span> · <span><b>左键 / F</b> 发射</span> · <span><b>O</b> 退出</span></span>
       <span class="op-help" data-ref="driveHelp" hidden><span><b>WASD</b> 移动</span> · <span><b>Q/E</b> 转向</span> · <span><b>空格</b> 制动</span> · <span><b>O</b> 退出</span></span>
     </div>`;
   document.body.append(hud);
@@ -424,7 +426,10 @@ export function mountOperator({onExit,arena,send}){
   }
   function updateCrossHud(s,car,mine){
     const r=car.referee,profile=car.profile??s.profile;
-    const cross=profile==='cross'||(profile==='sentry'&&!!r);
+    const heavy=profile==='heavy'&&car.drive?.arm?heavyStatus(car):null;
+    hide('heavyArm',!heavy);
+    if(heavy){set('latch',heavy.latch);set('vr',heavy.vr)}
+    const cross=profile==='cross'||(profile==='sentry'&&!!r)||!!(heavy&&car.drive.launcher&&r);
     hide('vitals',!r);hide('summary',!r);
     hide('heatGauge',!cross);hide('ammoRow',!cross);
     hide('reticle',!cross);
@@ -456,7 +461,7 @@ export function mountOperator({onExit,arena,send}){
       if(style.transform!==transform)style.transform=transform;
     }
     set('ammo',`${r.ammo??'—'} / ${r.ammo_max??'—'}`);
-    set('posture',postureLabel(car.drive?.gimbal));
+    set('posture',heavy?.module??postureLabel(car.drive?.gimbal));
     hide('round',!r.role);set('round',roundStatus(r));
     const warning=matchStatus(r);
     hide('warning',!warning);set('warning',warning);
@@ -510,7 +515,8 @@ export function mountOperator({onExit,arena,send}){
     set('seat',teamNames[car.team]+' · '+(replay?'回放':spectator?'观战':'操作手'));
     set('model',vehicleName(s,car.i));
     hide('crossHelp',(car.profile??s.profile)!=='cross');
-    hide('driveHelp',(car.profile??s.profile)==='cross');
+    hide('heavyHelp',!car.drive?.arm||!car.drive?.launcher);
+    hide('driveHelp',(car.profile??s.profile)==='cross'||!ref.heavyHelp.hidden);
     updateCrossHud(s,car,mine);
     vision.update(s,car,mine);
     set('ctrl',replay?'回放':spectator?'观战':navLabel?'Odin1 地面导航':controller||'标准驾驶');

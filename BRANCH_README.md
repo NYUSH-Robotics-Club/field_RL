@@ -4,6 +4,8 @@
 
 ## V1.3 一键试车与团队调试
 
+重装 2、5 席已接入 [VR 机械臂](docs/heavy-vr-arm-report.md)和[双轴云台与 42 mm 模块](docs/HEAVY_REPORT.md#42-mm-module-and-interlocks)。按 L 点动、I 查看工作区、H 自动装拆。M 和 O 显示锁紧、限幅和裁判状态。未锁紧时禁止供弹和发射。自由训练有 200 发，UL3 正赛需另行确认工作台装配并兑换额度。参见[联锁测试](tests/test_heavy_42mm_launcher.py)与[遥操作测试](tests/test_heavy_vr_arm.py)。
+
 UL3 默认混编支持直接刷写哨兵（席位 0、3）、过洞步兵（1、4）和 [CAD 重装](docs/HEAVY_REPORT.md)（2、5）。将 [heavy_ethercat.cpp](profiles/control/heavy_ethercat.cpp) 刷到席位 2，按 H 让机械臂装头，归位后再按 H 拆头。按 [8765 比赛房指南](deploy/vscode/README.md#直接刷写-8765-比赛房)启动监听。保存后浏览器自动加载新程序，按 K 调整八项参数或回滚最近 12 版，按 M 查看轮端遥测。详见[混编席位测试](tests/test_cross_sentry_live_flash.py)和[浏览器测试](tests/test_flash_ui.mjs)。
 
 在独立房间按 [CAD 标注规范](docs/cad-annotation-spec.md)检查轮组与底盘，配合 [drive.h](profiles/control/drive.h) 编译运动程序，保存后观察席位版本和车辆响应。自定义车辆的试车结果只覆盖已标注的结构，伸缩姿态与原生库仍需在内置 `cross` 上回归。

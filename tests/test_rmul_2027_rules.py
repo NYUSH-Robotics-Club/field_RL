@@ -419,7 +419,7 @@ class RoundTests(unittest.TestCase):
             self.m.workbench(2, True, at_bench=False)
         self.m.workbench(2, True, at_bench=True)
         self.assertFalse(self.m.immune(2))
-        self.assertFalse(self.ref.can_fire(2))  # No modular hardware in the cart.
+        self.assertFalse(self.ref.can_fire(2))  # This fixture still has a small projectile registered.
         self.ref.track(2,'large')
         self.ref.shot(2,'large',16.5,0)
         self.assertEqual((self.ref.hp[2],self.ref.max[2],self.ref.heat[2]),(100,450,100))

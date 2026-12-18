@@ -39,7 +39,7 @@ export function matchStatus(referee) {
   const warnings = [];
   if (referee?.power_cut_s > 0) warnings.push('底盘断电 '+referee.power_cut_s.toFixed(1)+'s');
   if (referee?.weak) warnings.push('虚弱 · 返回补给区');
-  else if (referee?.locked) warnings.push(referee.lock_reason==='module' ? '缺少重装模块'
+  else if (referee?.locked) warnings.push(referee.lock_reason==='module' ? '裁判未确认装配'
     : (lockText[referee.lock_reason] || '锁定')+(referee.permanent_lock?'至局末':''));
   if (referee?.invulnerable) warnings.push('无敌'+(referee.shield_s>0?' '+Math.ceil(referee.shield_s)+'s':''));
   return warnings.join(' · ');
