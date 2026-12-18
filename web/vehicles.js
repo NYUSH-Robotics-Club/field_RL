@@ -28,6 +28,11 @@ export function seatChassis(s,seat){
   if(profile!=='sentry'&&profile!=='cross')return null;
   return s?.chassisByProfile?.[profile]??s?.chassis;
 }
+export function vehicleMass(s,seat){
+  const chassis=seatChassis(s,seat),frame=s.vehicles?.[seat]?.chassis_mass_kg;
+  const delta=frame!=null&&chassis?.frame_mass_kg!=null?frame-chassis.frame_mass_kg:0;
+  return chassis?.total_mass_kg!=null?chassis.total_mass_kg+delta:chassis?.mass_kg;
+}
 export function vehicleName(s,seat){
   const profile=seatProfile(s,seat);
   if(customProfile(profile))return profileName(s,profile);
@@ -67,7 +72,7 @@ function sentryTelemetry(api){
     const car=s.cars[api.getFocus()],chassis=seatChassis(s,api.getFocus());
     const tuning=s.vehicles?.[api.getFocus()];
     const mass=custom&&tuning?chassis.wheels.reduce((kg,w)=>kg+w.mass_kg,tuning.chassis_mass_kg):
-      chassis?.total_mass_kg??chassis?.mass_kg;
+      vehicleMass(s,api.getFocus());
     const text=Number.isFinite(mass)?'整车 '+mass.toFixed(2)+' kg':'';
     if($('sentryMass').textContent!==text)$('sentryMass').textContent=text;
     rows.forEach((cells,i)=>{
@@ -135,6 +140,9 @@ function mountRobots(api,panel){
         <label>单角阻尼 N·s/m<input name="damping_ns_per_m"></label>
         <label>限速 m/s<input name="max_linear_mps"></label>
         <label>角速度上限 rad/s<input name="max_angular_radps"></label>
+        <label>线加速度 m/s²<input name="linear_accel_mps2"></label>
+        <label>角加速度 rad/s²<input name="angular_accel_radps2"></label>
+        <label>单轮力矩上限 N·m<input name="wheel_torque_nm"></label>
         <button class="primary" id="robotTune">应用调参</button>
       </form>
     </details>
@@ -352,13 +360,9 @@ export function mountVehicles(api,program,panel){
   }
   function open(){
     api.menus();api.release(true);const s=api.getState();seat=api.getSeat();
-    if(seatProfile(s,api.getFocus())==='sentry'&&!s.loading){telemetry.expand(true);return}
-    if(customProfile(seatProfile(s,seat))){robots();return}
+    if(seatChassis(s,seat)){robots();return}
     if(!s||seat<0||s.mode!=='drive'||s.loading){
       api.toast('请先选车，结束录制并退出回放后再导入');return;
-    }
-    if(seatProfile(s,seat)==='cross'){
-      api.toast('已启用过洞步兵 · '+seatChassis(s,seat)?.controller+' 行走控制。按 M 查看四轮数据，导入样车参数前请切换车型。');return;
     }
     run++;clearCheck();config=undefined;wasm=null;file.hidden=true;file.value='';
     select(null);lock(false);describe(s.vehicles?.[seat],'当前席位');

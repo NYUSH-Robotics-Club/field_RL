@@ -10,7 +10,7 @@ from math import hypot, isfinite
 from pathlib import Path
 import platform
 
-from .cross_motion import CrossMotion, MAX_LINEAR, MAX_TURN, WheelCommand, _INVALID
+from .cross_motion import CrossMotion, DEFAULT_LIMITS, MAX_LINEAR, MAX_TURN, WheelCommand, _INVALID
 
 _ROOT = Path(__file__).resolve().parents[1] / "local-models"
 _LIBRARIES = {
@@ -39,6 +39,10 @@ class _NativeMotion(CrossMotion):
         self._input, self._output = _Frame(), _Frame()
 
     def step(self, dt, forward, left, ccw, boost, brake, wheel_rates):
+        # The pinned binary has fixed limits. The reference implementation
+        # shares its ramp state, so switching limits needs no controller reset.
+        if self.limits != DEFAULT_LIMITS:
+            return super().step(dt, forward, left, ccw, boost, brake, wheel_rates)
         axes = forward, left, ccw
         if not all(isfinite(x) and abs(x) <= 1.000001 for x in axes):
             self.reset()
@@ -47,6 +51,8 @@ class _NativeMotion(CrossMotion):
         return self._run(mode, dt, axes, boost, brake, wheel_rates)
 
     def step_velocity(self, dt, forward, left, ccw, brake, wheel_rates):
+        if self.limits != DEFAULT_LIMITS:
+            return super().step_velocity(dt, forward, left, ccw, brake, wheel_rates)
         if not all(isfinite(x) for x in (forward, left, ccw)):
             self.reset()
             return _INVALID

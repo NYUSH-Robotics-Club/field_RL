@@ -20,6 +20,7 @@ from . import cross, sentry_gimbal
 from .fiducials import MARKER_ASSET, PROXY_ASSET, led_geom_ids, sentry_markers, set_fiducial_lit
 from .nav_packet import MixedDriveCalibration, Wheel
 from .cart import CAMERA_FOV, CAMERA_PITCH, CAMERA_POS
+from .cross_motion import DriveLimits
 from .cross_vision import RuneVisionTracker
 
 LOCAL = Path(__file__).resolve().parents[1] / 'local-models'
@@ -451,6 +452,7 @@ class SentryCart:
             else:
                 self.wheel_dofs.extend((spin_dof, spin_dof + 1, spin_dof + 2))
             self.wheels.append((x, y, ax, ay, w['radius_m'], steer))
+        self.drive_limits = DriveLimits(MAX_LINEAR, MAX_ANGULAR, LINEAR_SLEW, ANGULAR_SLEW, DRIVE_LIMIT)
         self.calibration = MixedDriveCalibration(
             spec['chassis']['nominal_origin_height_m'], spec['envelope']['conservative']['radius_m'],
             MAX_LINEAR, MAX_ANGULAR, spec['odin1']['rpy_deg'][2] * pi / 180.,
@@ -636,22 +638,48 @@ class SentryCart:
                     code, data.qpos[qpos_adr], data.qvel[dof], data.actuator_force[actuator]
                 )
 
-    def _slew(self, forward, left, turn, boost, brake):
+    def navigation_control(self, command):
+        """Preserve Odin1's fixed calibration and normalized 5/14-field ABI."""
+        limits = self.drive_limits
+        if limits.max_linear_mps == MAX_LINEAR and limits.max_angular_radps == MAX_ANGULAR:
+            return command
+        gain = MAX_LINEAR / limits.max_linear_mps
+        return (command[0] * gain, command[1] * gain,
+                command[2] * MAX_ANGULAR / limits.max_angular_radps, *command[3:])
+
+    def spring_refs(self, base, refs, mass, spring):
+        """Keep the CAD ride height, distributing only the added frame load."""
+        delta = mass - base['chassis_mass_kg']
+        if not delta and spring == base['spring_n_per_m']:
+            return refs
+        xy = np.asarray(self.spec['chassis']['hubs'])[:, :2]
+        support = np.vstack((np.ones(4), xy.T))
+        moment = delta * np.array([1., *self.model.body_ipos[self.body_id, :2]])
+        added = np.linalg.lstsq(support, moment, rcond=None)[0]
+        return (refs * base['spring_n_per_m'] - added * 9.81) / spring
+
+    def _slew(self, forward, left, turn, boost, brake, velocity_cmd=False):
         if brake or not (isfinite(forward) and isfinite(left) and isfinite(turn)):
             self.vx = self.vy = self.yaw = 0.
             return
-        tier = 1. if boost else .5
-        speed = MAX_LINEAR * tier / max(1., hypot(forward, left))
+        limits = self.drive_limits
+        if velocity_cmd:
+            speed = limits.max_linear_mps / max(limits.max_linear_mps, hypot(forward, left))
+            target_yaw = _limit(turn, limits.max_angular_radps)
+        else:
+            tier = 1. if boost else .5
+            speed = limits.max_linear_mps * tier / max(1., hypot(forward, left))
+            target_yaw = limits.max_angular_radps * tier * _limit(turn, 1.)
         dx, dy = forward * speed - self.vx, left * speed - self.vy
-        scale = min(1., LINEAR_SLEW * self.dt / max(hypot(dx, dy), 1e-12))
+        scale = min(1., limits.linear_accel_mps2 * self.dt / max(hypot(dx, dy), 1e-12))
         self.vx += scale * dx
         self.vy += scale * dy
-        delta = MAX_ANGULAR * tier * _limit(turn, 1.) - self.yaw
-        self.yaw += _limit(delta, ANGULAR_SLEW * self.dt)
+        delta = target_yaw - self.yaw
+        self.yaw += _limit(delta, limits.angular_accel_radps2 * self.dt)
 
     def drive(self, data, forward, left, turn, boost, brake, feed=False, fire=False,
               yaw=0., pitch=0., posture=None, yaw_step=0., pitch_step=0., frame='chassis',
-              vision=False):
+              vision=False, velocity_cmd=False):
         # All feedback is from the same mj_step1 sample, before applying effort.
         self.wheel_rates[:] = data.actuator_velocity[self.motors]
         self.gyro_z = float(data.qvel[self.qvel_adr + 5])
@@ -661,7 +689,7 @@ class SentryCart:
             theta = float(data.qpos[yaw_q])
             c, s = cos(theta), sin(theta)
             forward, left = forward * c - left * s, forward * s + left * c
-        self._slew(forward, left, turn, boost, brake)
+        self._slew(forward, left, turn, boost, brake, velocity_cmd)
         for j, (x, y, ax, ay, radius, steer) in enumerate(self.wheels):
             if steer:
                 pos, vel = steer.pos, steer.vel
@@ -706,7 +734,7 @@ class SentryCart:
                 # leaves some authority to damp yaw at each rolling axis.
                 force = _limit(force, 32.) - 470 * self.gyro_z * (x * ay - y * ax)
             effort = radius * force + self.integral[j]
-            data.ctrl[self.motors.start + j] = _limit(effort, DRIVE_LIMIT)
+            data.ctrl[self.motors.start + j] = _limit(effort, self.drive_limits.wheel_torque_nm)
 
         if self.disabled:
             return False

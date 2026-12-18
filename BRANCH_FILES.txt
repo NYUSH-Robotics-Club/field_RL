@@ -7,6 +7,8 @@ arena/cad_package.py
 arena/camera_config.py
 arena/cart.py
 arena/cross.py
+arena/cross_motion.py
+arena/cross_native.py
 arena/cross_referee.py
 arena/cross_shooter.py
 arena/cross_vision.py
@@ -87,6 +89,9 @@ profiles/cad-manifest.schema.json
 profiles/camera-hikvision.json
 profiles/control/comfort.cpp
 profiles/control/drive.h
+profiles/control/ethercat.cpp
+profiles/ethercat.rmcar.json
+profiles/import-example.json
 profiles/lidar/odin1.json
 pyproject.toml
 server.py
@@ -99,6 +104,7 @@ tests/test_cart.py
 tests/test_comparison.mjs
 tests/test_cross_combat.py
 tests/test_cross_rune_vision.py
+tests/test_cross_sentry_live_flash.py
 tests/test_depth.py
 tests/test_flash_ui.mjs
 tests/test_league.py

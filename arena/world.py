@@ -1,4 +1,5 @@
 """Physics for a shared driving practice session. No device connections."""
+from dataclasses import asdict
 import math
 import mujoco as mj
 import numpy as np
@@ -8,7 +9,7 @@ from .league import League, duration
 from .rune import PowerRune
 from .rmul import BUFFER_J, LIMP_LINEAR, LIMP_YAW
 from .fiducials import MARKER_ASSET
-from .cart import Cart, CartProfile, body, load_profile, parse_vehicle
+from .cart import PARAMETER_BOUNDS, Cart, CartProfile, body, load_profile, parse_vehicle
 
 INSTALLED = cross.ROOM_PROFILES + (('sentry',) if sentry.INSTALLED else ())
 PROFILES = INSTALLED + (('mixed',) if len(INSTALLED) >= 2 else ())
@@ -116,7 +117,7 @@ class World:
             else:
                 self.configs[p] = configuration(p)
         self.cad_defaults = {}
-        self.cad_scale = {}
+        self.cad_baseline = {}
         # The audited Red-01 sensor boundary reads only these primary-seat defaults.
         # Room.profile separately identifies the preset presented to clients.
         self.profile = self.seat_profiles[0]
@@ -149,12 +150,16 @@ class World:
                 car = cls(self.model, i, cfg, shooter, gimbal, team=self.teams[i])
                 if p not in self.chassis_by_profile:
                     self.chassis_by_profile[p] = car.info(cfg)
-                suspension = cfg['suspension']
+                m = self.model
+                joints = [m.joint(f'cart_{i}_slide{j}').id for j in range(4)]
                 self.cad_defaults[i] = dict(
-                    chassis_mass_kg=float(self.model.body_mass[car.body_id]),
-                    spring_n_per_m=suspension['stiffness'], damping_ns_per_m=suspension['damping'],
-                    max_linear_mps=sentry.MAX_LINEAR if p == 'sentry' else cross_motion.MAX_LINEAR,
-                    max_angular_radps=sentry.MAX_ANGULAR if p == 'sentry' else cross_motion.MAX_TURN)
+                    chassis_mass_kg=float(m.body_mass[car.body_id]),
+                    spring_n_per_m=float(m.jnt_stiffness[joints[0]]),
+                    damping_ns_per_m=float(m.dof_damping[m.jnt_dofadr[joints[0]]]),
+                    **asdict(car.drive_limits))
+                self.cad_baseline[i] = (joints, m.body_inertia[car.body_id].copy(),
+                                        m.qpos_spring[car.slides].copy(), m.actuator_ctrlrange[car.motors].copy())
+                self.chassis_by_profile[p]['frame_mass_kg'] = self.cad_defaults[i]['chassis_mass_kg']
             elif p in self.packages:
                 car = custom_robot.CustomCart(self.model, i, cfg, team=self.teams[i])
                 self.chassis_by_profile[p] = car.info()
@@ -190,11 +195,10 @@ class World:
         if type(seat) is not int or not 0 <= seat < len(self.carts):
             raise ValueError("无效驾驶席")
         profile = self.seat_profiles[seat]
-        if profile in CAD:
-            name = self.chassis_by_profile[profile]['name']
-            raise ValueError(f"{name}使用独立的轮组模型。请先切换到标准样车或重载样车，再导入样车参数。")
         if definition is not None and not isinstance(definition, CartProfile):
             raise ValueError("底盘定义无效")
+        if profile in CAD:
+            return self.apply_tuning(seat, definition.as_dict() if definition else None)
         spec = self.configs[profile][0]
         custom = profile in self.packages
         cfg = definition or (parse_vehicle(spec['vehicle']) if custom else spec)
@@ -244,32 +248,41 @@ class World:
     def apply_tuning(self, seat, values):
         if seat not in self.cad_defaults:
             return self.set_vehicle(seat, None if values is None else parse_vehicle(values))
-        # Keep the built-in linkage and motor models. Only the frame body's
-        # mass is tunable. Never scale the upper assembly or wheel motors.
+        # A built-in frame excludes the upper assembly and wheel bodies.
+        # Cross's stock frame is lighter than the sample profile minimum.
         base = self.cad_defaults[seat]
         cfg = base if values is None else values
-        bounds = dict(chassis_mass_kg=(3., 30.), spring_n_per_m=(1500., 8000.),
-                      damping_ns_per_m=(30., 400.), max_linear_mps=(.05, base['max_linear_mps']),
-                      max_angular_radps=(.05, base['max_angular_radps']))
-        if cfg.keys() != base.keys() or any(type(cfg[k]) not in (int, float) or not lo <= cfg[k] <= hi
-                                             for k, (lo, hi) in bounds.items()):
-            raise ValueError('内置 CAD 调参越界，速度不可超过原生驱动上限')
+        if cfg.keys() - {'name'} != base.keys():
+            raise ValueError('内置 CAD 调参字段无效')
+        for key, low, high in PARAMETER_BOUNDS:
+            if key == 'chassis_mass_kg':
+                low = 3.
+            if type(cfg[key]) not in (int, float) or not low <= cfg[key] <= high:
+                raise ValueError(f'{key} 必须是 {low:g} 至 {high:g} 之间的数值')
+        mass, spring = cfg['chassis_mass_kg'], cfg['spring_n_per_m']
+        if mass * 9.81 / (4 * spring) > .03:
+            raise ValueError('车重与弹簧刚度不匹配')
         m, car = self.model, self.carts[seat]
-        m.body_inertia[car.body_id] *= cfg['chassis_mass_kg'] / m.body_mass[car.body_id]
-        m.body_mass[car.body_id] = cfg['chassis_mass_kg']
-        for j in range(4):
-            slide = m.joint(f'cart_{seat}_slide{j}').id
-            m.jnt_stiffness[slide] = cfg['spring_n_per_m']
-            m.dof_damping[m.jnt_dofadr[slide]] = cfg['damping_ns_per_m']
+        joints, inertia, refs, ranges = self.cad_baseline[seat]
+        current = self.tuning(seat)
+        if any(cfg[k] != current[k] for k in ('chassis_mass_kg', 'spring_n_per_m', 'damping_ns_per_m')):
+            body = car.body_id
+            # Always scale from the original principal inertias, never from
+            # the preceding revision. Restore the original references exactly.
+            m.body_inertia[body] = inertia * (mass / base['chassis_mass_kg'])
+            m.body_mass[body] = mass
+            m.jnt_stiffness[joints] = spring
+            m.dof_damping[m.jnt_dofadr[joints]] = cfg['damping_ns_per_m']
+            if isinstance(car, sentry.SentryCart):
+                m.qpos_spring[car.slides] = car.spring_refs(base, refs, mass, spring)
+            mj.mj_setConst(m, mj.MjData(m))
+        car.drive_limits = cross_motion.DriveLimits(**{k: cfg[k] for k in asdict(car.drive_limits)})
+        torque = car.drive_limits.wheel_torque_nm
+        m.actuator_ctrlrange[car.motors] = ranges if torque == base['wheel_torque_nm'] else (-torque, torque)
         if values is None:
             self.vehicles.pop(str(seat), None)
-            self.cad_scale.pop(seat, None)
         else:
-            self.vehicles[str(seat)] = cfg.copy()
-            self.cad_scale[seat] = (cfg['max_linear_mps']/base['max_linear_mps'],
-                                    cfg['max_angular_radps']/base['max_angular_radps'])
-        mj.mj_setConst(m, mj.MjData(m))
-        mj.mj_forward(m, self.data)
+            self.vehicles[str(seat)] = {k: cfg[k] for k in base}
 
     @property
     def duration(self):
@@ -425,13 +438,8 @@ class World:
 
     @staticmethod
     def _fields(car, control):
-        """Keep the turret fields for a vehicle that carries a gimbal.
-
-        The room protocol always sends yaw, pitch and posture after the
-        launcher flags, so a vehicle without a turret drops them instead of
-        receiving arguments it cannot take.
-        """
-        return control if getattr(car, 'gimbal', None) is not None else control[:7]
+        """Only the articulated drive API accepts turret fields and SI mode."""
+        return control if isinstance(car, (cross.CrossCart, sentry.SentryCart)) else control[:7]
 
     def _limp_drive(self, car, control):
         # Keep the driver frame but discard boost and all upper-body commands.
@@ -482,11 +490,6 @@ class World:
                 control = controls[i]
                 if control is None:
                     control = self.target_control()
-                if i in self.cad_scale:
-                    linear, angular = self.cad_scale[i]
-                    f, l, r = control[:3]
-                    gain = linear / max(1., math.hypot(f, l))
-                    control = (f*gain, l*gain, r*angular, *control[3:])
                 if car.drive(data, *self._fields(car, control)):
                     shots.append(i)
             elif self.has_cad:

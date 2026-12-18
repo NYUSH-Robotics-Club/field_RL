@@ -7,9 +7,9 @@ from .world import PERIOD
 
 
 def available(world):
-    if world is None or world.field != 'ul3' or str(SEAT) in world.vehicles:
+    if world is None or world.field != 'ul3':
         return False
-    return ((world.profile == 'sample' and isinstance(world.carts[SEAT], Cart))
+    return ((world.profile == 'sample' and str(SEAT) not in world.vehicles and isinstance(world.carts[SEAT], Cart))
             or (world.profile == 'sentry' and isinstance(world.carts[SEAT], SentryCart)))
 
 
