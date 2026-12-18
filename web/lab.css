@@ -1,4 +1,12 @@
 #programBtn[data-on]{color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+#flashBadge{margin-top:7px;border-radius:4px;background:#12333c;color:#8feedf;
+  padding:4px 7px;font:600 12px/1.4 ui-monospace,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#flashBadge[data-state="failed"]{background:#522521;color:#ffc29b}
+#robotDialog{width:min(440px,96vw);max-height:92dvh;overflow:auto}
+#robotCurrent{white-space:pre-line;color:var(--accent)}
+#robotDialog .pair{align-items:baseline}
+#robotDialog #robotRollback{flex:0 0 30%;min-height:42px;border:1px solid var(--line)}
+#robotStatus{display:block;color:#ffce9b;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 .lab-modal,.lab-modal input,.lab-modal select,#instruments{touch-action:manipulation}
 .lab-modal p{font-size:14px;line-height:1.65}.lab-modal>div:first-child button{padding:0 8px}
 .lab-modal select,.lab-modal input,#instruments select{

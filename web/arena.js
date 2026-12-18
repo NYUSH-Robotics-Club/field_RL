@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from '/vendor/GLTFLoader.js';
 import {mountRune} from './rune.js';
+import {roomKey,customProfile} from './vehicles.js';
 
 export const fields={ul3:[12,8,'RMUL 2027 · 3V3'],ul1:[5,5,'RMUL 2027 · 1V1'],uc:[28,16,'RMUC 2027']};
 export const teams=['#fa4255','#258cff'];
@@ -457,9 +458,12 @@ export function splitUpperMesh(mesh,assembly){
   }
   return buckets;
 }
+function roomQuery(){
+  const key=roomKey();
+  return key?'?key='+encodeURIComponent(key):'';
+}
 async function loadCross(loader,assemblyHint=null){
-  const key=new URLSearchParams(location.hash.slice(1)).get('key');
-  const query=key?'?key='+encodeURIComponent(key):'';
+  const query=roomQuery();
   let assembly=assemblyHint;
   if(!assembly){
     if(typeof fetch!=='function')throw new Error('缺少上装装配定义');
@@ -865,6 +869,74 @@ function sentryRobot(asset,car,number,chassis){
   return base;
 }
 
+// The importer writes a closed GLB subset in FLU metres. Wheel and carrier
+// meshes are hub-local. Store one GPU buffer per part across all seats.
+async function loadCustom(loader,profile){
+  const id=profile.slice('custom:'.length);
+  if(!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(id))throw Error('CAD 车型 ID 无效');
+  const {scene}=await loader.loadAsync('/local-models/custom/'+id+'/model.glb'+roomQuery());
+  const parts=[];
+  scene.traverse(o=>{
+    if(o.isMesh)parts.push({part:o.name,full:o.geometry,material:o.material});
+  });
+  const names=new Set(parts.map(p=>p.part));
+  if(['Frame','Wheel0','Wheel1','Wheel2','Wheel3'].some(name=>!names.has(name))){
+    dispose(scene);throw Error('CAD 模型缺少车架或轮组');
+  }
+  const body=standard(0x73889d),tire=standard(0x19232e),fork=standard(0xc0cad4);
+  for(const material of [body,tire,fork])material.flatShading=true;
+  for(const m of new Set(parts.map(p=>p.material)))m.dispose();
+  for(const p of parts)p.material=p.part==='Frame'?body:p.part.startsWith('Wheel')?tire:fork;
+  return {parts,material:fork};
+}
+
+function customRobot(asset,car,number,chassis){
+  const base=new T.Group();
+  const camera=chassis.sensors?.CAMERA_MAIN??{pos_m:[.12,0,.26],quat_wxyz:[1,0,0,0]};
+  const [w,x,y,z]=camera.quat_wxyz;
+  base.cameraMount=add(base,new T.Group(),...camera.pos_m);
+  base.cameraMount.quaternion.set(x,y,z,w).normalize();
+  const corners=chassis.wheels.map(wheel=>({
+    slide:add(base,new T.Group(),...wheel.hub_m),
+    axis:new V(...wheel.spin_axis).normalize(),
+    ground:wheel.hub_m[2]-wheel.radius_m
+  }));
+  base.cost=0;
+  for(const {part,full,material} of asset.parts){
+    const corner=corners[Number(part.at(-1))];
+    const mesh=make(corner?.slide??base,full,material);
+    mesh.name=part;
+    if(part.startsWith('Wheel'))corner.wheel=mesh;
+    base.cost+=full.index.count/3;
+  }
+  const frame=base.getObjectByName('Frame').geometry;
+  if(!frame.boundingBox)frame.computeBoundingBox();
+  const center=frame.boundingBox.getCenter(new V()),top=frame.boundingBox.max.z;
+  const paint=standard(teams[car.team]);
+  const plate=make(base,new T.BoxGeometry(.115,.152,.009),paint,center.x,center.y,top+.005);
+  plate.name='Team';
+  make(plate,new T.PlaneGeometry(.124,.094),label(number,'white',192,128),0,0,.005).rotation.z=-PI/2;
+  base.setTeamPaint=(dead,hit)=>{
+    paint.color.set(dead?0x383d46:teams[car.team]);
+    paint.emissive.set(!dead&&hit?0xffc68a:0);
+  };
+  const shade=shadow(base,0,asset.shadowMap??=contactShadow(chassis.hubs));
+  shade.name='Shadow';
+  base.syncDrive=(hubs,drive,blend=1,prev=drive)=>{
+    let floor=0;
+    for(let i=0;i<4;i++){
+      const {slide,wheel,ground,axis}=corners[i];
+      const dz=T.MathUtils.lerp(prev.travel[i],drive.travel[i],blend);
+      slide.position.z=hubs[i][2]+dz;
+      slide.rotation.z=T.MathUtils.lerp(prev.steer[i],drive.steer[i],blend);
+      wheel.quaternion.setFromAxisAngle(axis,T.MathUtils.lerp(prev.angle[i],drive.angle[i],blend));
+      floor+=ground+dz;
+    }
+    shade.position.z=.004+floor/4;
+  };
+  return base;
+}
+
 // A retained CAD asset owns its LODs and shared materials, even the levels
 // currently attached to a car. Per-seat paints and effects belong to the world.
 function* sharedResources(asset){
@@ -1017,17 +1089,20 @@ export class Arena{
   setView(view){this.view=view;this.resetEye()}
   async load(field,profile='sample',seatProfiles){
     const required=new Set(seatProfiles?.length?seatProfiles:[profile]);
+    const customProfiles=[...required].filter(customProfile);
     const keep=[],drop=[];
-    for(const name of ['cross','sentry']){
+    for(const name of ['cross','sentry',...(this.customProfiles??[])]){
       const asset=this[name];
       if(asset&&field===this.field&&required.has(name)){
         keep.push(asset);required.delete(name);
       }else{
         if(asset)drop.push(asset);
-        this[name]=null;
+        if(customProfile(name))delete this[name];
+        else this[name]=null;
       }
     }
     this.lineup=seatProfiles?.join()??'';
+    this.customProfiles=customProfiles;
     this.updateRune=null;
     this.field=field;this.profile=profile;this.ready=false;this.cars=[];this.ball=null;
     this.shots=[];this.shotShapes=new Map();this.shotPaint=null;
@@ -1057,15 +1132,15 @@ export class Arena{
     if(!model)model=await loader.loadAsync('/fields/'+field+'.glb');
     dressField(model.scene);
     if(this.ticket!==ticket){dispose(model.scene);return false}
-    // One asset per active CAD profile. Nothing is installed until both jobs
+    // One asset per active CAD profile. Nothing is installed until all jobs
     // settle, so a failed or superseded load can release all of its resources.
     const assets={};
     const results=await Promise.allSettled([...required].map(async name=>{
       if(name==='sentry'){
-        const key=new URLSearchParams(location.hash.slice(1)).get('key');
-        const {scene}=await loader.loadAsync('/local-models/sentry.glb'+(key?'?key='+encodeURIComponent(key):''));
+        const {scene}=await loader.loadAsync('/local-models/sentry.glb'+roomQuery());
         assets.sentry={scene,parts:[]};
       }else if(name==='cross')assets.cross=await loadCross(loader);
+      else if(customProfile(name))assets[name]=await loadCustom(loader,name);
     }));
     const error=results.find(r=>r.status==='rejected');
     if(this.ticket!==ticket||error){
@@ -1172,12 +1247,13 @@ export class Arena{
       if(!this.cars[i]){
         const n=String(i%Math.ceil(state.cars.length/2)+1).padStart(2,'0');
         const model=profile==='sentry'?sentryRobot(this.sentry,car,n,chassis):
-          profile==='cross'?crossRobot(this.cross,car,n,chassis):robot(car,n,this.shadowMap??=contactShadow());
+          profile==='cross'?crossRobot(this.cross,car,n,chassis):
+          customProfile(profile)?customRobot(this[profile],car,n,chassis):robot(car,n,this.shadowMap??=contactShadow());
         model.profile=profile;
         this.cars[i]=add(this.world,model);
       }
       const obj=this.cars[i];
-      if(!sameFrame||!obj.poses||obj.missingPose)snapshot(obj,car,this.snap||obj.missingPose,profile==='sentry',state.t);
+      if(!sameFrame||!obj.poses||obj.missingPose)snapshot(obj,car,this.snap||obj.missingPose,profile==='sentry'||customProfile(profile),state.t);
       obj.missingPose=false;
       if(!armed)return;
       const ref=car.referee;
@@ -1319,20 +1395,23 @@ export class Arena{
       far=Math.max(150,height+20);
       cam.position.set(0,0,height);cam.up.set(0,1,0);cam.lookAt(0,0,0);
     }else if(this.view===1){
-      const head=focus.turret?.headGroup;
+      const head=focus.cameraMount??focus.turret?.headGroup;
       dir.set(1,0,0);
       if(head){
         head.updateWorldMatrix(true,false);
         head.matrixWorld.decompose(pos,quat,target);
         if(!this.operatorLens)dir.applyAxisAngle(Y,this.pitch).applyAxisAngle(Z,this.orbit);
-        cam.position.set(.05,0,.045).applyQuaternion(quat).add(pos);
+        if(focus.cameraMount)cam.position.copy(pos);
+        else cam.position.set(.05,0,.045).applyQuaternion(quat).add(pos);
       }else{
         quat.copy(focus.quaternion);
         dir.applyAxisAngle(Y,PI*8/180+this.pitch).applyAxisAngle(Z,this.orbit);
         cam.position.set(.16,0,.21).applyQuaternion(quat).add(focus.position);
       }
       // Follow the head's forward axis while keeping the horizon level over bumps.
-      cam.up.copy(Z);cam.lookAt(dir.applyQuaternion(quat).add(cam.position));
+      cam.up.copy(Z);
+      if(focus.cameraMount)cam.up.applyQuaternion(quat);
+      cam.lookAt(dir.applyQuaternion(quat).add(cam.position));
     }else{
       dir.set(1,0,0).applyQuaternion(focus.quaternion);dir.z=0;dir.normalize().applyAxisAngle(Z,this.orbit);
       const elev=.51+this.pitch;

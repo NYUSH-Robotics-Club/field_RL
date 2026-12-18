@@ -61,8 +61,8 @@ def main():
         (DEFAULTS/'team.cpp').write_text(team(),encoding='utf8')
         if not args.source:
             return
-    if not args.source or args.source.suffix not in ('.cpp','.cc'):
-        parser.error('Expected a .cpp or .cc file')
+    if not args.source or args.source.suffix not in ('.cpp','.cc','.cxx','.c'):
+        parser.error('Expected a .c, .cpp, .cxx or .cc file')
     sources=[args.source,*args.unit]
     if not all(f.suffix in ('.c','.cc','.cpp','.cxx') and f.is_file() for f in sources):
         parser.error('Each --unit must be a local .c, .cpp, .cc or .cxx file')
@@ -77,20 +77,27 @@ def main():
         definition=json.loads(args.vehicle.read_text(encoding='utf8'))
     with TemporaryDirectory() as tmp:
         out=Path(tmp)/'drive.wasm'
-        # Keep C linkage/semantics intact. Only the ABI entry has to be C++.
-        driver=[args.zig_python,'-m','ziglang']
-        includes=['-I'+str(d.resolve()) for d in [DEFAULTS,*args.include]]
-        common=['-target','wasm32-freestanding','-Oz','-nostdlib',*includes]
-        objects=[]
-        for i,f in enumerate(args.unit):
-            obj=str(Path(tmp)/f'unit{i}.o')
-            flags=(['cc','-std=c11'] if f.suffix=='.c' else
-                   ['c++','-std=c++17','-fno-exceptions','-fno-rtti'])
-            subprocess.run([*driver,*flags,*common,'-c',str(f.resolve()),'-o',obj],
-                           check=True,timeout=90,cwd=tmp)
+        zig = [args.zig_python, '-m', 'ziglang']
+        has_zig = subprocess.run([*zig, 'version'], capture_output=True, timeout=10).returncode == 0
+        if not has_zig and not (shutil.which('clang') and shutil.which('wasm-ld')):
+            parser.error('Install ziglang==0.13.0 or LLVM clang + wasm-ld, or set RM_ZIG_PYTHON')
+
+        def compiler(path):
+            c = path.suffix == '.c'
+            driver = [*zig, 'cc' if c else 'c++'] if has_zig else ['clang' if c else 'clang++']
+            standard = ['-std=c11'] if c else ['-std=c++17', '-fno-exceptions', '-fno-rtti']
+            target = 'wasm32-freestanding' if has_zig else 'wasm32-unknown-unknown'
+            return [*driver, *standard, '-target', target, '-Oz', '-nostdlib',
+                    *['-I'+str(d.resolve()) for d in [DEFAULTS, *args.include]]]
+
+        objects = []
+        for i, f in enumerate(args.unit):
+            obj = str(Path(tmp)/f'unit{i}.o')
+            subprocess.run([*compiler(f), '-c', str(f.resolve()), '-o', obj],
+                           check=True, timeout=90, cwd=tmp)
             objects.append(obj)
-        cmd=[*driver,'c++',*common,'-std=c++17','-fno-exceptions','-fno-rtti',
-             '-Wl,--no-entry','-Wl,--strip-all',str(args.source.resolve()),*objects,'-o',str(out)]
+        cmd = [*compiler(args.source), '-Wl,--no-entry', '-Wl,--strip-all',
+               str(args.source.resolve()), *objects, '-o', str(out)]
         subprocess.run(cmd,check=True,timeout=90,cwd=tmp)
         if out.stat().st_size > 262144:
             raise ValueError('Module exceeds browser limit (256 KiB)')

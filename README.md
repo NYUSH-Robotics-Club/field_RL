@@ -19,6 +19,7 @@
 
 | 模块 | 入口与职责 | 延伸阅读 |
 |---|---|---|
+| 实车与仿真开发流程 | [编译、检查与按席刷写](tools/rmsim_cli.py)、[CAD 导入](tools/import_cad_robot.py)、[实施计划](docs/sim2real-workflow-plan.md) | [工程审计与视觉上车清单](docs/sim2real-audit.md) · [VS Code 指南](deploy/vscode/README.md) · [CAD 标注规范](docs/cad-annotation-spec.md) |
 | 核心仿真与物理引擎 | [世界步进](arena/world.py)、[地形](arena/terrain.py)、[控区计分](arena/league.py)、[RMUL 裁判与金币](arena/rmul.py)、[房间与录像](arena/session.py)、[HTTP 与 WebSocket](server.py) | [比赛规则](docs/rules.md) |
 | 哨兵底盘、云台、发射机构与自主决策 | [sentry.py](arena/sentry.py)、[sentry_gimbal.py](arena/sentry_gimbal.py)、[bt_engine.py](arena/bt_engine.py)、[sentry_bt.py](arena/sentry_bt.py)、[sentry_engage.py](arena/sentry_engage.py) | [自主决策](docs/sentry-autonomous-decision.md) · [验收报告](docs/SENTRY_REPORT.md) |
 | Odin1 激光雷达与零作弊导航 | [lidar.py](arena/lidar.py)、[arena/nav_*.py](arena/) 负责观测、定位、建图与房间接入，[navigation.py](arena/navigation.py) 负责导航 | [传感器边界与路线测试](docs/odin1-sentry-nav.md) |

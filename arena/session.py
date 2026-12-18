@@ -11,7 +11,8 @@ from pathlib import Path
 import sys
 import threading
 import time
-from .world import World, PERIOD, FIELDS, STOP, PROFILES, lineup
+from .world import World, PERIOD, FIELDS, STOP, lineup
+from .flash import Flash, Revision
 from .league import AMMO_LOT, duration
 from .rmul import infantry
 from .rune import rune_display
@@ -50,6 +51,7 @@ class Room:
         self.pending_relief = False
         self.vehicle_edits = {}
         self.vehicle_rev = {}
+        self.flash = Flash()
         self.serial = 0
         self.loading = first
         self.members = {}
@@ -99,7 +101,10 @@ class Room:
         if self.world.vehicles:
             key = json.dumps(self.world.vehicles,sort_keys=True,ensure_ascii=True)
             extra += '-' + sha256(key.encode()).hexdigest()[:16]
-        return self.folder / (self.world.field + '-' + self.profile + extra + '-latest.json')
+        stem = self.world.field + '-' + self.profile + extra
+        if 'custom:' in stem:  # Windows forbids colon and long per-seat filenames.
+            stem = self.world.field + '-custom-' + sha256(stem.encode()).hexdigest()[:24]
+        return self.folder / (stem + '-latest.json')
 
     def close_vision(self):
         """Release GL contexts on the same thread that rendered them."""
@@ -253,6 +258,8 @@ class Room:
             self.bind_navigation()
             self.vehicle_rev.clear()
             self.profile = self.pending_profile
+            self.flash.bind(world)
+            self.flash.refresh(self)
             self.round_id += 1
             self.cursor = None
             self.paused = False
@@ -297,7 +304,8 @@ class Room:
                 self.errors.put((None, '本局最后一帧异常，已跳过'))
         if len(self.frames) > 1:
             archive = dict(field=self.world.field, profile=self.profile, version=VERSION, frames=self.frames,
-                           seatProfiles=list(self.world.seat_profiles), vehicles=self.world.vehicles.copy(), relief=self.world.relief,
+                           seatProfiles=list(self.world.seat_profiles), vehicles=self.world.vehicles.copy(),
+                           flash=self.flash.snapshot[1], relief=self.world.relief,
                            free=self.free, duration=self.world.duration, practiceBall=bool(self.world.ball))
             try:
                 tmp = self.file().with_suffix('.tmp')
@@ -337,7 +345,7 @@ class Room:
         candidate = self.factory(self.world.field, profile=self.profile, free=free, **options,
                                  relief=self.world.relief, ball=ball)
         for seat, definition in self.world.vehicles.items():
-            candidate.set_vehicle(int(seat), parse_vehicle(definition))
+            candidate.apply_tuning(int(seat), definition)
         if candidate.vehicles:
             candidate.reset()
         if free:
@@ -345,6 +353,48 @@ class Room:
             if candidate.referee:
                 candidate.set_heat_mode(self.world.referee.heat_mode)
         return candidate
+
+    def build_lineup(self, lineup, changed, override, package):
+        """A new topology starts a round. Leave the old world intact until validated."""
+        world = self.world
+        staged = {p: world.packages[p] for p in lineup if p in world.packages}
+        if package:
+            staged[lineup[changed]] = (package[0], package[2])
+        # Restore the original preset (including its referee roster) when
+        # the last per-seat substitution has been undone.
+        preset = self.flash.original_preset
+        options = (dict(profile=preset) if all(p == preset for p in lineup)
+                   else dict(profile='mixed', seat_profiles=lineup))
+        candidate = self.factory(world.field, staged=staged, relief=world.relief,
+                                 free=self.free, ball=bool(world.ball), **options)
+        tuned = False
+        for seat, entry in self.flash.current.items():
+            cfg = override if seat == changed else entry.override
+            if cfg is not None:
+                candidate.apply_tuning(seat, cfg)
+                tuned = True
+        if tuned:
+            candidate.reset()
+        if self.free:
+            candidate.target_mode = world.target_mode
+            if candidate.referee and world.referee:
+                candidate.set_heat_mode(world.referee.heat_mode)
+        if any(w.number for w in candidate.data.warning):
+            raise ValueError('导入后物理求解不稳定')
+        return candidate
+
+    def replace_lineup(self, candidate):
+        self.navigation.cancel()
+        self.close_vision()
+        self.clear_inputs()
+        self.vision_seats.clear()
+        self.next_performance.clear()
+        self.world = candidate
+        self.profile = self.pending_profile = 'mixed' if candidate.mixed else candidate.profile
+        self.pending_seats = candidate.seat_profiles if candidate.mixed else None
+        self.fault = None
+        self.bind_navigation()
+        self.round_id += 1
 
     def clear_inputs(self, uid=None):
         for values in (self.controls, self.step_deltas, self.input_seq):
@@ -355,6 +405,16 @@ class Room:
 
     def command(self, uid, msg, when):
         op = msg.get("type")
+        if op == '_flash':
+            # Only the HTTP adapter can enqueue this private command. A
+            # cancelled, unstarted request must never apply after a timeout.
+            result = msg['result']
+            if result.set_running_or_notify_cancel():
+                try:
+                    result.set_result(self.flash.apply(self, msg['request']))
+                except Exception as exc:
+                    result.set_exception(exc)
+            return
         if op == "_join":
             self.members[uid] = -1
             return
@@ -467,6 +527,10 @@ class Room:
             self.navigation.cancel(uid)
             self.serial += 1
             self.vehicle_rev[i] = self.serial
+            self.flash.current[i] = Revision(self.world.seat_profiles[i], cfg.as_dict() if cfg else None)
+            self.flash.revisions.pop(i, None)
+            self.flash.history[i].clear()
+            self.flash.refresh(self)
             self.restore_archive()
             return
         if op == 'input':
@@ -573,7 +637,8 @@ class Room:
             self.pending_seats = lineup('mixed', count, seats)
             self.pending_profile = 'mixed'
             self.pending = self.world.field
-        elif op == 'profile' and msg.get('profile') in PROFILES:
+        elif op == 'profile':
+            lineup(msg.get('profile'), len(self.world.carts))
             self.pending_seats = None
             self.pending_profile = msg['profile']
             self.pending = self.world.field
@@ -694,7 +759,7 @@ class Room:
         drivers = {s:uid for uid,s in self.members.items() if s>=0}
         payload = dict(frame, targetMode=frame.get('targetMode', 'static'),
                        heatMode=frame.get('heatMode', 'standard'),
-                       type='state', profiles=PROFILES, chassis=getattr(self.world, 'chassis', None),
+                       type='state', profiles=self.flash.catalog, flash=self.flash.snapshot[1], chassis=getattr(self.world, 'chassis', None),
                        seatProfiles=self.world.seat_profiles if self.world else [],
                        chassisByProfile=self.world.chassis_by_profile if self.world else {},
                        vehicleRev=self.vehicle_rev, vehicles=self.world.vehicles if self.world else {},

@@ -40,6 +40,10 @@ def load_camera_config(path=None, profile='sentry', *, overrides=None):
     if overrides is not None:
         _merge(config, overrides)
     try:
+        # Imported mounts are already baked into the MJCF camera. The
+        # optional correction is relative to that frame, like built-in mounts.
+        if profile.startswith('custom:'):
+            config['mounts'].setdefault(profile, dict(translation_m=[0, 0, 0], rpy_deg=[0, 0, 0]))
         mount = config['mounts'][profile]
         for name in ('translation_m', 'rpy_deg'):
             vector = mount[name]

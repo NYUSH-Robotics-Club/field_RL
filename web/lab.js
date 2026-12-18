@@ -21,7 +21,7 @@ function panel(id,title,contents){
   dialog.querySelector('button').onclick=()=>dialog.close();document.body.append(dialog);
   return dialog;
 }
-function programs(api){
+function programs(api,url){
   const dialog=panel('driveDialog','底盘控制程序',`
     <p>选择本席的运动控制器。计算在本机浏览器内完成。</p>
     <button id="driveVehicle">本席车辆<span id="driveVehicleName"></span></button>
@@ -35,17 +35,34 @@ function programs(api){
     <p id="driveInfo">仅接受 RM Drive v1 无外部依赖模块，最大 256 KiB。失焦和换座后会回到手动驾驶。</p>
     <button class="primary" id="driveApply">应用到本席</button>`);
   let worker=null,ready=false,busy=false,output=null,timer=null,last=0,signature='',epoch=0;
-  let controllerName='标准驾驶',abort=null;
+  let controllerName='标准驾驶',abort=null,remote=null,subscription=null;
   const mode=$('driveModule'),apply=$('driveApply'),info=$('driveInfo');
-  function stop(){
+  function stopWorker(){
     controllerName='标准驾驶';abort?.();abort=null;
     ++epoch;worker?.terminate();worker=null;clearTimeout(timer);
     ready=busy=false;output=null;signature='';last=0;
     $('programBtn').removeAttribute('data-on');apply.disabled=false;
     $('programBtn').title='控制程序';
   }
+  function stop(){
+    remote?.request.abort();
+    remote=null;
+    stopWorker();
+  }
+  function disconnect(){subscription=null;stop()}
+  function release(){
+    // Local programs expire on blur. A room binding follows its seat, but
+    // held keys and output from before the release must not drive the car.
+    if(!remote)stop();
+    else{signature='';output=null}
+  }
   function fail(t){
-    stop();api.send('input',halt);if(dialog.open)info.textContent=t;else api.toast(t);
+    stopWorker();
+    if(remote){
+      remote.failed=true;
+      t='刷写程序未运行，已制动。请回滚或重新刷写。';
+    }
+    api.send('input',halt);if(dialog.open)info.textContent=t;else api.toast(t);
   }
   $('programBtn').onclick=()=>{
     api.release();
@@ -53,12 +70,13 @@ function programs(api){
     const chassis=seatChassis(state,api.getSeat());
     $('driveVehicleName').textContent=vehicleName(state,api.getSeat())+' ›';
     dialog.showModal();
-    info.textContent=chassis?'当前底盘由 crosstunnel '+chassis.controller+' 驱动四轮。这里的程序可以调整键盘输入。按 M 查看轮端数据。':'C++ 模块只处理本席的移动指令。打开选座或场地菜单、失焦或换座会退出程序。';
+    info.textContent=remote?'本席已绑定房间程序。本机选择将覆盖它，直至换座或下一次刷写。':
+      chassis?.controller?'当前底盘由 '+chassis.controller+' 驱动四轮。这里的程序可以调整键盘输入。按 M 查看轮端数据。':'C++ 模块只处理本席的移动指令。打开选座或场地菜单、失焦或换座会退出本机程序。';
   };
   mode.onchange=()=>{$('driveFile').hidden=mode.value!=='custom'};
-  dialog.onclose=()=>{if(!ready)stop()};
-  function prepare(bytes,label){
-    stop();
+  dialog.onclose=()=>{if(!ready&&!remote)stop()};
+  function prepare(bytes,label,fromRoom=false){
+    if(fromRoom)stopWorker();else stop();
     const w=new Worker('/drive-worker.js');worker=w;
     const ticket=epoch;
     return new Promise((resolve,reject)=>{
@@ -66,7 +84,7 @@ function programs(api){
       const bad=text=>{
         if(w!==worker)return;
         if(ready){fail(text);return}
-        abort=null;stop();reject(Error(text));
+        abort=null;stopWorker();reject(Error(text));
       };
       timer=setTimeout(()=>bad('程序初始化超时，已回到手动驾驶'),2500);
       w.onerror=()=>bad('控制程序未能启动，已回到手动驾驶');
@@ -86,6 +104,43 @@ function programs(api){
       w.postMessage({module:bytes},[bytes]);
     });
   }
+  async function loadFlash(seat,flash){
+    const token=remote={request:new AbortController(),failed:false};
+    const path='/api/flash/controller/'+seat+'?revision='+flash.revision;
+    const timer=setTimeout(()=>token.request.abort(),8000);
+    try{
+      const res=await fetch(url(path),{cache:'no-store',redirect:'error',signal:token.request.signal});
+      if(!res.ok)throw Error();
+      const bytes=await res.arrayBuffer();
+      if(bytes.byteLength>262144)throw Error();
+      // Plain HTTP LAN origins may lack Web Crypto. The server also checks
+      // the exact revision on the authenticated controller request.
+      if(crypto.subtle){
+        const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+        if(Array.from(hash,n=>n.toString(16).padStart(2,'0')).join('')!==flash.controller)throw Error();
+      }
+      if(remote!==token)return;
+      const activate=await prepare(bytes,'r'+flash.revision+' · '+flash.name,true);
+      if(remote===token&&!activate())throw Error();
+    }catch{if(remote===token)fail()}
+    finally{clearTimeout(timer)}
+  }
+  function syncFlash(){
+    const state=api.getState(),seat=api.getSeat();
+    const flash=state.mode==='replay'?null:state.flash?.[seat];
+    const next=flash?[seat,flash.revision,flash.controller].join('/'):null;
+    if(subscription===next)return;
+    subscription=next;
+    // A local vehicle edit clears the old binding while its new local
+    // Worker may already be waiting for this packet's acknowledgement.
+    if(!flash&&!remote)return;
+    stop();
+    if(seat>=0)api.send('input',halt);
+    if(flash?.controller)loadFlash(seat,flash);
+  }
+  function flashState(){
+    return !remote?'local':remote.failed?'failed':ready?'ready':'loading';
+  }
   apply.onclick=async()=>{
     stop();
     if(mode.value==='manual'){dialog.close();api.toast('已切换到标准驾驶');return}
@@ -100,16 +155,18 @@ function programs(api){
       const activate=await prepare(bytes,label);
       if(!dialog.open||!api.isActive()||!activate()){stop();return}
       dialog.close();api.toast('已启用 '+label);
-    }catch(e){if(dialog.open)fail(e.message||'无法读取模块。')}
+    }catch(e){if(dialog.open&&!remote)fail(e.message||'无法读取模块。')}
   };
   function control(raw,force){
+    if(remote&&!ready)return halt;
     if(!ready||force)return raw;
     // The turret fields are not part of the drive program, so they pass through.
     const turret={frame:raw.frame,yaw:raw.yaw||0,pitch:raw.pitch||0,
       yaw_step:raw.yaw_step,pitch_step:raw.pitch_step,posture:raw.posture??null};
     const car=api.getState()?.cars[api.getSeat()];if(!car)return {...halt,...turret};
     const profile=api.getState()?.vehicles?.[api.getSeat()];
-    const limits=[profile?.max_linear_mps??.9,profile?.max_angular_radps??1.2];
+    const limits=(remote&&api.getState().flash?.[api.getSeat()]?.limits)||
+      [profile?.max_linear_mps??.9,profile?.max_angular_radps??1.2];
     const now=performance.now(),dt=last?Math.max(.001,Math.min(.12,(now-last)/1000)):inputIntervalMs/1000;
     const idle=!(raw.f||raw.l||raw.r),sig=[Math.sign(raw.f),Math.sign(raw.l),Math.sign(raw.r),raw.brake].join('/');
     if(sig!==signature){signature=sig;output=null}
@@ -122,7 +179,7 @@ function programs(api){
     if(raw.brake)return {...halt,...shot};
     return {...(idle?blank:output||blank),...shot};
   }
-  return {stop,control,prepare,controller:()=>controllerName};
+  return {stop,disconnect,release,syncFlash,flashState,control,prepare,controller:()=>controllerName};
 }
 async function depthFrame(r){
   const packet=JSON.parse(r.headers.get('X-RM-Depth'));
@@ -361,7 +418,7 @@ export function mountLab(api){
     return loc.href;
   };
 
-  const driving=programs(api);
-  const vehicles=mountVehicles(api,driving,panel);
+  const driving=programs(api,url);
+  const vehicles=mountVehicles(api,driving,panel,url);
   return {...sensors(api,url),...driving,vehicleTick:vehicles.tick,error:vehicles.error};
 }

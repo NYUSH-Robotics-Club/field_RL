@@ -1,0 +1,178 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build Controller Firmware (WASM / Bundle)",
+      "detail": "编译控制器或验证已有程序包，默认写入 results/",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-Linux/bin/python",
+      "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
+      "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
+      "args": ["tools/rmsim_cli.py", "build", "${input:source}"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": {
+        "owner": "rmsim",
+        "source": "WASM",
+        "fileLocation": "absolute",
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+):\\s*(?:fatal )?(error|warning):\\s*(.*)$",
+          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+        }
+      }
+    },
+    {
+      "label": "Build Active Controller with Chassis JSON",
+      "detail": "当前编辑器中的 C / C++ 或 WASM 配指定底盘",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-Linux/bin/python",
+      "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
+      "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
+      "args": ["tools/rmsim_cli.py", "build", "${file}", "--vehicle", "${input:vehicle}"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": {
+        "owner": "rmsim",
+        "source": "WASM",
+        "fileLocation": "absolute",
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+):\\s*(?:fatal )?(error|warning):\\s*(.*)$",
+          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+        }
+      }
+    },
+    {
+      "label": "Run Offline Controller Check (128 cases)",
+      "detail": "对指定程序包运行全部按键组合与制动检查",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-Linux/bin/python",
+      "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
+      "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
+      "args": ["tools/rmsim_cli.py", "check", "${input:bundle}"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Flash to Local Simulation (127.0.0.1:8765)",
+      "detail": "仅向本机 8765 房间提交，服务端先做 128 组检查",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-Linux/bin/python",
+      "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
+      "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
+      "args": ["tools/rmsim_cli.py", "flash", "${input:bundle}", "--url", "http://127.0.0.1:8765", "--seat", "${input:seat}", "--run-check"],
+      "options": { "cwd": "${workspaceFolder}", "env": { "RMSIM_KEY": "${input:key}" } },
+      "problemMatcher": []
+    },
+    {
+      "label": "Flash to Remote Server",
+      "detail": "按输入的 URL 刷写，适用于远程或临时端口",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-Linux/bin/python",
+      "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
+      "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
+      "args": ["tools/rmsim_cli.py", "flash", "${input:bundle}", "--url", "${input:remote}", "--seat", "${input:seat}", "--run-check"],
+      "options": { "cwd": "${workspaceFolder}", "env": { "RMSIM_KEY": "${input:key}" } },
+      "problemMatcher": []
+    },
+    {
+      "label": "Simulation Flash Status",
+      "detail": "只读查询每席车型、程序、参数和回滚深度",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-Linux/bin/python",
+      "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
+      "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
+      "args": ["tools/rmsim_cli.py", "status", "--url", "${input:room}"],
+      "options": { "cwd": "${workspaceFolder}", "env": { "RMSIM_KEY": "${input:key}" } },
+      "problemMatcher": []
+    },
+    {
+      "label": "Watch & Auto-Flash on Save",
+      "detail": "启动立即构建、自检、刷写，随后监听保存。停止任务即可结束",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-Linux/bin/python",
+      "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
+      "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
+      "args": ["-u", "tools/rmsim_cli.py", "watch", "${input:source}", "--url", "${input:room}", "--seat", "${input:seat}"],
+      "options": { "cwd": "${workspaceFolder}", "env": { "RMSIM_KEY": "${input:key}" } },
+      "runOptions": { "instanceLimit": 1 },
+      "presentation": { "panel": "dedicated", "reveal": "always" },
+      "problemMatcher": {
+        "owner": "rmsim",
+        "source": "WASM",
+        "fileLocation": "absolute",
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+):\\s*(?:fatal )?(error|warning):\\s*(.*)$",
+          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+        }
+      }
+    },
+    {
+      "label": "Live Mechanical Tune",
+      "detail": "覆盖本席的质量、单角弹簧和阻尼。先查询当前参数",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-Linux/bin/python",
+      "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
+      "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
+      "args": ["tools/rmsim_cli.py", "tune", "--url", "${input:room}", "--seat", "${input:seat}", "--mass", "${input:mass}", "--spring", "${input:spring}", "--damping", "${input:damping}"],
+      "options": { "cwd": "${workspaceFolder}", "env": { "RMSIM_KEY": "${input:key}" } },
+      "problemMatcher": []
+    },
+    {
+      "label": "Rollback Last Flash",
+      "detail": "恢复指定席位的上一份配置，跨车型回滚会重开本局",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-Linux/bin/python",
+      "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
+      "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
+      "args": ["tools/rmsim_cli.py", "rollback", "--url", "${input:room}", "--seat", "${input:seat}"],
+      "options": { "cwd": "${workspaceFolder}", "env": { "RMSIM_KEY": "${input:key}" } },
+      "problemMatcher": []
+    },
+    {
+      "label": "Import Annotated CAD + Controller into Simulator",
+      "detail": "生成本地自定义车型。所有默认输入均来自随库哨兵示例",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-Linux/bin/python",
+      "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
+      "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
+      "args": ["tools/rmsim_cli.py", "import-cad", "${input:cad}", "--manifest", "${input:manifest}", "--controller", "${input:controller}", "--id", "${input:robotId}"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": {
+        "owner": "rmsim",
+        "source": "WASM",
+        "fileLocation": "absolute",
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+):\\s*(?:fatal )?(error|warning):\\s*(.*)$",
+          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+        }
+      }
+    },
+    {
+      "label": "Upload & Flash Imported CAD",
+      "detail": "上传已导入的整个车型包，切换车型会重开本局并保留席位",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-Linux/bin/python",
+      "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
+      "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
+      "args": ["tools/rmsim_cli.py", "flash", "local-models/custom/${input:robotId}", "--url", "${input:room}", "--seat", "${input:seat}", "--run-check"],
+      "options": { "cwd": "${workspaceFolder}", "env": { "RMSIM_KEY": "${input:key}" } },
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    { "id": "source", "type": "promptString", "description": "控制源码、WASM、组合包或底盘 JSON 路径", "default": "profiles/control/comfort.cpp" },
+    { "id": "vehicle", "type": "promptString", "description": "底盘参数 JSON 路径", "default": "profiles/import-example.json" },
+    { "id": "bundle", "type": "promptString", "description": "待自检或刷写的组合包或底盘 JSON", "default": "results/comfort.rmcar.json" },
+    { "id": "remote", "type": "promptString", "description": "确认目标房间 URL，请在密钥框单独输入密钥", "default": "http://10.209.84.51:8765" },
+    { "id": "room", "type": "promptString", "description": "确认房间 URL，默认使用独立调试端口", "default": "http://127.0.0.1:18765" },
+    { "id": "seat", "type": "promptString", "description": "驾驶席索引，从 0 开始", "default": "0" },
+    { "id": "key", "type": "promptString", "description": "房间密钥，无密钥房间留空回车", "password": true },
+    { "id": "mass", "type": "promptString", "description": "车身质量 kg，默认值仅供标准样车参考", "default": "14" },
+    { "id": "spring", "type": "promptString", "description": "单角刚度 N/m", "default": "3400" },
+    { "id": "damping", "type": "promptString", "description": "单角阻尼 N·s/m", "default": "116" },
+    { "id": "cad", "type": "promptString", "description": "GLB、glTF、STEP 或 STP 路径", "default": "local-models/sentry.glb" },
+    { "id": "manifest", "type": "promptString", "description": "标注清单 JSON 路径", "default": "profiles/cad-import-example.json" },
+    { "id": "controller", "type": "promptString", "description": "绑定的程序包、WASM 或控制源码", "default": "profiles/demo.rmcar.json" },
+    { "id": "robotId", "type": "promptString", "description": "车型 ID，变更几何或绑定程序请使用新 ID", "default": "sentry-demo" }
+  ]
+}

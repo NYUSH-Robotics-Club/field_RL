@@ -54,7 +54,7 @@
     <div id="sentryDrive" hidden>
       <section id="sentryPanel" hidden>
         <div><strong>轮端遥测</strong><small id="sentryMass"></small></div>
-        <table id="sentryWheels" aria-label="哨兵轮速、转向与悬挂行程">
+        <table id="sentryWheels" aria-label="轮速、转向与悬挂行程">
           <thead><tr><th>轮位</th><th>轮速 <small>rpm</small></th><th>转向 <small>°</small></th><th>行程 <small>mm</small></th></tr></thead>
           <tbody></tbody>
         </table>
@@ -66,6 +66,7 @@
       </button>
     </div>
     <div class="tele-head"><span id="carTag">观战</span><span id="carMode">待命</span></div>
+    <div id="flashBadge" hidden></div>
     <div id="roundStatus" hidden></div>
     <div class="reading"><div><b id="speed">0.00</b><small>m/s</small></div><div class="yaw"><span>角速度</span><div><strong id="yaw">0.00</strong> rad/s</div></div></div>
     <div class="output"><svg><use href="#bolt"/></svg><span>驱动输出</span><div class="meter"><div id="power"></div></div><span id="pct">0%</span></div>
@@ -160,6 +161,7 @@
   <button id="sourceMesh" hidden>UC 原始显示网格 <small id="sourceLabel">关闭</small></button>
   <h2 class="rule">本席车辆</h2>
   <button id="controlsEntry">导入运动定义 <small id="vehicleName">标准样车</small></button>
+  <button id="robotEntry">刷写与回滚 <small>CAD 车辆 / 程序</small></button>
   <h2 class="rule">全场车型</h2>
   <button data-profile="mixed" hidden>混编战队 <small>默认阵容</small></button>
   <button data-profile="cross" hidden>过洞步兵 <small>四轮独立驱动</small></button>

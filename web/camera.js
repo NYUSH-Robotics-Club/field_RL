@@ -158,11 +158,18 @@ export class CameraLab {
     u.noise.value = 3 * clamp(noise,0,10);
     u.seed.value = (u.seed.value + 1) % 4096;
 
-    // Keep the sample mount independent of the spectator's camera controls.
-    eye.position.set(.16,0,.21).applyQuaternion(vehicle.quaternion).add(vehicle.position);
-    eye.up.set(0,0,1).applyQuaternion(vehicle.quaternion);
-    const dir = new T.Vector3(1,0,0).applyAxisAngle(new T.Vector3(0,1,0),8/deg);
-    eye.lookAt(dir.applyQuaternion(vehicle.quaternion).add(eye.position));
+    // The camera mount is independent of spectator orbit controls.
+    const dir = new T.Vector3(1,0,0);
+    let orientation = vehicle.quaternion;
+    if (vehicle.cameraMount) {
+      vehicle.cameraMount.getWorldPosition(eye.position);
+      orientation = vehicle.cameraMount.getWorldQuaternion(new T.Quaternion());
+    } else {
+      eye.position.set(.16,0,.21).applyQuaternion(orientation).add(vehicle.position);
+      dir.applyAxisAngle(new T.Vector3(0,1,0),8/deg);
+    }
+    eye.up.set(0,0,1).applyQuaternion(orientation);
+    eye.lookAt(dir.applyQuaternion(orientation).add(eye.position));
     if (profile.mount) {
       const [roll,pitch,yaw] = profile.mount.rpy_deg;
       eye.position.add(new T.Vector3(...profile.mount.translation_m).applyQuaternion(eye.quaternion));

@@ -144,6 +144,18 @@ def _profile(key, vehicle):
         from .sentry import definition
         mount = definition()['odin1']
         p.update(mount_m=mount['mount_m'], rpy_deg=mount['rpy_deg'])
+    if key == 'odin1' and vehicle.startswith('custom:'):
+        from .cad_package import load
+        mount = load(vehicle[7:])['sensors'].get('LIDAR_ODIN1')
+        if mount:
+            # Match mju_euler2Quat(..., 'XYZ') for display and manual scans.
+            r = _rotation(np.array(mount['quat_wxyz'], dtype=float))
+            horizontal = math.hypot(r[0, 0], r[1, 0])
+            roll = math.atan2(r[2, 1], r[2, 2]) if horizontal > 1e-9 else 0.
+            yaw = (math.atan2(r[1, 0], r[0, 0]) if horizontal > 1e-9
+                   else math.atan2(-r[0, 1], r[1, 1]))
+            p.update(mount_m=mount['pos_m'], rpy_deg=list(map(math.degrees,
+                     (roll, math.atan2(-r[2, 0], horizontal), yaw))))
     _validate(p)
     return dict(p, id=key, rays=p['width']*p['height'])
 

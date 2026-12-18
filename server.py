@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 from collections import deque
+from concurrent.futures import Future
 import contextlib
 import ipaddress
 import json
@@ -21,7 +22,8 @@ import webbrowser
 
 from aiohttp import web, WSMsgType
 from arena.session import Room, VERSION
-from arena.world import FIELDS, PROFILES
+from arena.world import FIELDS, INSTALLED, PROFILES, profiles
+from arena import cad_package, flash
 from arena.feeds import Feeds
 
 ROOT = Path(__file__).resolve().parent
@@ -201,6 +203,80 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
                                       clients=len(clients), cars=len(p["cars"]), chassis=p.get("chassis"), hz=p["hz"],
                                       free=p["free"],duration=p["duration"],t=p["t"], mode=p["mode"], error=p["error"]),status=200 if ok else 503)
 
+    async def flash_status(request):
+        status = room.flash.snapshot[0]
+        if not status:
+            return denied('room_loading', 503)
+        packet = json.loads(room.packet)
+        return web.json_response(dict(status, ok=True, loading=packet['loading'],
+                                      paused=packet['paused'], error=packet['error']))
+
+    # Limit concurrent decodes, Wasm probes and outstanding physics jobs.
+    flash_gate = asyncio.Semaphore(2)
+    rollback_gate = asyncio.Semaphore(1)
+
+    async def flash_command(request):
+        if request.content_type != 'application/json' or request.headers.get('Content-Encoding'):
+            return denied('expected_uncompressed_json', 415)
+        rollback = request.path == '/api/flash/rollback'
+        gate = rollback_gate if rollback else flash_gate
+        if gate.locked() or not engine.is_alive():
+            return denied('room_busy', 503)
+        packet = json.loads(room.packet)
+        if not packet['ready'] or packet['loading']:
+            return denied('room_loading', 503)
+        limit = 128 if rollback else flash.MAX_REQUEST
+        if request.content_length is not None and request.content_length > limit:
+            return denied('payload_too_large', 413)
+        async with gate:
+            try:
+                async with asyncio.timeout(3 if rollback else 30):
+                    blob = await request.clone(client_max_size=limit).read()
+                job = await asyncio.to_thread(flash.decode_request, blob, rollback)
+                job['round'] = packet['roundId']
+                job['expected'] = packet['vehicleRev'].get(str(job['seat']))
+                result = Future()
+                room.queue.put_nowait((None, dict(type='_flash', request=job, result=result), time.monotonic()))
+                # Cancel only while queued. Once a topology swap begins, wait
+                # for the authoritative response instead of reporting failure.
+                pending = asyncio.wrap_future(result)
+                if not (await asyncio.wait([pending], timeout=10))[0] and result.cancel():
+                    return denied('room_busy', 503)
+                return web.json_response(await pending)
+            except web.HTTPRequestEntityTooLarge:
+                return denied('payload_too_large', 413)
+            except (queue.Full, TimeoutError):
+                return denied('room_busy', 503)
+            except (ValueError, OverflowError, RecursionError, TypeError) as exc:
+                return denied(str(exc)[:240] if isinstance(exc, ValueError) else 'invalid_request', 400)
+            except Exception:
+                LOG.exception('Flash failed')
+                return denied('flash_failed', 500)
+
+    async def controller(request):
+        seat = int(request.match_info['seat'])
+        active = room.flash.snapshot[2].get(seat)
+        if not active or request.query.get('revision') != str(active[0]):
+            return denied('revision_unavailable', 404)
+        return web.Response(body=active[1], content_type='application/wasm')
+
+    async def robots(request):
+        def catalog():
+            names = dict(sample='标准样车', heavy='重载样车', cross='过洞步兵', sentry='哨兵')
+            rows = [dict(profile=p, name=names[p]) for p in INSTALLED]
+            for spec in cad_package.catalog():
+                rows.append(dict(profile='custom:'+spec['id'], name=spec['name'], drive=spec['drive'],
+                                 cad=spec['sha256']['model.glb']))
+            return rows
+        return web.json_response(dict(robots=await asyncio.to_thread(catalog)))
+
+    async def custom_model(request):
+        try:
+            _, data, _ = await asyncio.to_thread(cad_package.read_package, request.match_info['id'])
+        except (ValueError, OSError):
+            raise web.HTTPNotFound() from None
+        return web.Response(body=data, content_type='model/gltf-binary')
+
     async def replay(request):
         rec = room.archive
         if not rec:
@@ -313,6 +389,12 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
     app.router.add_get('/ws', ws_connect)
     app.router.add_get('/api/auth', auth)
     app.router.add_get('/api/status', status)
+    app.router.add_get('/api/flash/status', flash_status)
+    app.router.add_get('/api/flash/controller/{seat:[0-9]}', controller)
+    app.router.add_post('/api/flash', flash_command)
+    app.router.add_post('/api/flash/rollback', flash_command)
+    app.router.add_get('/api/robots', robots)
+    app.router.add_get('/local-models/custom/{id:[a-z0-9_-]+}/model.glb', custom_model)
     app.router.add_get('/api/replay', replay)
     app.router.add_get('/{name:.*}', file)
     return app
@@ -346,10 +428,11 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--port', type=int, default=8765)
     initial = next(key for key in ('sentry', 'cross', 'sample') if key in PROFILES)
-    cli.add_argument('--profile', choices=PROFILES, default=initial)
+    cli.add_argument('--profile', choices=profiles(), default=initial)
     cli.add_argument('--field', choices=FIELDS, default="ul3")
     group = cli.add_mutually_exclusive_group()
     group.add_argument('--peer', type=ipaddress.IPv4Address, help='Allow just one additional private LAN address')
+    group.add_argument('--key', help='Serve on LAN with an explicit room key (prefer --lan-key-file)')
     group.add_argument('--lan', action='store_true', help="Enable room on local network with a temporary join key")
     group.add_argument('--lan-key-file', type=Path, help="Serve on LAN using a private URL-safe key file")
     cli.add_argument('--public-origin', type=https_origin, help='Exact keyed HTTPS proxy origin')
@@ -360,7 +443,9 @@ def main():
     cli.add_argument('--recordings',type=Path,default=ROOT/'recordings')
     args = cli.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
-    key = secrets.token_urlsafe(20) if args.lan else ''
+    key = secrets.token_urlsafe(20) if args.lan else args.key or ''
+    if args.key is not None and not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', args.key):
+        cli.error('Invalid room key')
     if args.lan_key_file:
         try:
             key = read_key(args.lan_key_file)
@@ -373,7 +458,7 @@ def main():
         cli.error('Expected a private peer address')
     host = '0.0.0.0' if (key or args.peer) and not args.loopback_only else "127.0.0.1"
     url = f'http://127.0.0.1:{args.port}'+suffix
-    print('RM SIM', VERSION, url.split('#')[0] if args.lan_key_file else url, flush=True)
+    print('RM SIM', VERSION, url.split('#')[0] if args.lan_key_file or args.key else url, flush=True)
     if args.lan and args.public_origin:
         print('HTTPS', args.public_origin + suffix, flush=True)
     if args.lan and not args.loopback_only:

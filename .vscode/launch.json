@@ -1,0 +1,38 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "RM Sim · 离线控制器自检",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/tools/rmsim_cli.py",
+      "args": ["check", "${input:bundle}"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "RM Sim · 构建当前文件",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/tools/rmsim_cli.py",
+      "args": ["build", "${file}"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "RM Sim · 隔离调试房间",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/server.py",
+      "args": ["--port", "${input:port}", "--field", "ul1", "--profile", "sample", "--recordings", "${workspaceFolder}/results/vscode-recordings"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    }
+  ],
+  "inputs": [
+    { "id": "bundle", "type": "promptString", "description": "组合包或底盘 JSON 路径", "default": "results/comfort.rmcar.json" },
+    { "id": "port", "type": "promptString", "description": "独立调试房间空闲端口，避开在线服务", "default": "18765" }
+  ]
+}
