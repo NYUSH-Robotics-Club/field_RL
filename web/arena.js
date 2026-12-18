@@ -773,7 +773,51 @@ function prepareArticulated(asset,chassis,software){
   asset.shadowMap=contactShadow(chassis.hubs);
 }
 
+function armOverlay(base,arm){
+  const root=add(base,new T.Group());
+  root.name='HeavyWorkspace';
+  const line=new T.LineBasicMaterial({color:cyan,transparent:true,opacity:.32,depthWrite:false});
+  function wire(cells){
+    const points=[];
+    const edge=(p,q)=>points.push(new V(...p),new V(...q));
+    for(const cell of cells){
+      if(cell.kind==='cone'){
+        const [x,y,z]=cell.apex,r=cell.height*cell.slope;
+        const rim=i=>[x+r*Math.cos(i*PI/8),y+r*Math.sin(i*PI/8),z+cell.height];
+        for(let i=0;i<16;i++){
+          edge(rim(i),rim(i+1));
+          if(i%4===0)edge(cell.apex,rim(i));
+        }
+        continue;
+      }
+      const [a,b,c]=cell.low,[x,y,z]=cell.high;
+      const face=u=>[[u,b,c],[u,y,cell.lip_z??c],[u,y,z],[u,b,z]];
+      const l=face(a),h=face(x);
+      for(let i=0;i<4;i++){
+        edge(l[i],l[(i+1)%4]);edge(h[i],h[(i+1)%4]);edge(l[i],h[i]);
+      }
+    }
+    return add(root,new T.LineSegments(new T.BufferGeometry().setFromPoints(points),line));
+  }
+  const layers=Object.entries(arm.workspace.cells).map(([key,cells])=>[key,wire(cells)]);
+  const marker=make(root,new T.SphereGeometry(.010,12,8),basic(cyan));
+  const ring=make(root,new T.TorusGeometry(.032,.002,6,32),basic(0xffbd63),...arm.workspace.cells.dock[2].apex);
+  return state=>{
+    root.visible=!!state;
+    if(!state)return;
+    for(const [key,mesh] of layers)mesh.visible=state.workspace_mode===key;
+    marker.position.fromArray(state.target_m);
+    marker.material.color.set(state.workspace_clamped?0xff9f43:cyan);
+    ring.material.color.set(state.dock_aligned?0x52ff94:0xffbd63);
+  };
+}
+
 function mountArm(base,parents,arm){
+  let overlay;
+  base.showArm=state=>{
+    if(state?.target_m&&arm.workspace)overlay??=armOverlay(base,arm);
+    overlay?.(state);
+  };
   let pivot=base;
   const joints=arm.joints.map(j=>{
     pivot=add(pivot,new T.Group(),...j.pivot_m);
@@ -1296,6 +1340,7 @@ export class Arena{
         this.cars[i]=add(this.world,model);
       }
       const obj=this.cars[i];
+      obj.showArm?.(i===this.armSeat?car.drive?.arm:null);
       if(!sameFrame||!obj.poses||obj.missingPose)snapshot(obj,car,this.snap||obj.missingPose,profile==='sentry'||profile==='heavy'||customProfile(profile),state.t);
       obj.missingPose=false;
       if(!armed)return;

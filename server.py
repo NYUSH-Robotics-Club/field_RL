@@ -33,7 +33,7 @@ SLOT = web.RequestKey('room_slot', RoomSlot) if hasattr(web, 'RequestKey') else 
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger("rm-sim")
-ALLOWED = {"heavy_head", "lineup", "vision", "armorVision", "armorAssist", "profile", "input", "seat", "field",
+ALLOWED = {"vr_arm", "heavy_head", "lineup", "vision", "armorVision", "armorAssist", "profile", "input", "seat", "field",
            "pause", "reset", "record", "replay", "seek", "timing", "practiceBall", "navigation",
            "vehicle", "relief", "targetMode", "revive", "heatMode", "exchange", "performance",
            "buyAmmo", "buyRevive", "ping"}
@@ -180,7 +180,7 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
         clients, room = slot.clients, slot.room
         if len(clients) >= 32:
             return denied('room_full', 503)
-        ws = web.WebSocketResponse(max_msg_size=2048, heartbeat=10, compress=True)
+        ws = web.WebSocketResponse(max_msg_size=8192, heartbeat=10, compress=True)
         await ws.prepare(request)
         if slot.closing or len(clients) >= 32:
             await ws.close(code=1001)
@@ -211,7 +211,9 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
                         raise ValueError()
                     # A burst of buffered controls must not swallow seat changes
                     # or reset. Keep queue headroom for commands and joins/quits.
-                    if payload['type'] in ('input', 'ping'):
+                    if payload['type'] != 'vr_arm' and len(msg.data.encode()) > 2048:
+                        raise ValueError()
+                    if payload['type'] in ('input', 'ping', 'vr_arm'):
                         inputs += 1
                         if inputs > 160 or room.queue.qsize() >= 3900:
                             continue
@@ -258,6 +260,33 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
                                       powerRune=p.get("powerRune"), paused=p["paused"] or (slot.id != 'default' and slot.empty),
                                       clients=len(clients), cars=len(p["cars"]), chassis=p.get("chassis"), hz=p["hz"],
                                       free=p["free"],duration=p["duration"],t=p["t"], mode=p["mode"], error=p["error"]),status=200 if ok else 503)
+
+    async def vr_arm(request):
+        """The HTTP adapter can only act for a live, authenticated WS driver."""
+        slot = request[SLOT]
+        if not request.headers.get('X-Debugger-Token', '').startswith('ws.'):
+            return denied('driver_token_required')
+        if request.content_type != 'application/json':
+            return denied('expected_json', 415)
+        try:
+            actor = debugger(request, {})
+            raw = json.loads(await request.clone(client_max_size=8192).read())
+            if not isinstance(raw, dict) or raw.get('type', 'vr_arm') != 'vr_arm':
+                return denied('invalid_request', 400)
+            if slot.room.queue.qsize() >= 3900 or slot.closing:
+                return denied('room_busy', 503)
+            raw['type'] = 'vr_arm'
+            result = Future()
+            command = dict(type='_vr_http', request=raw, result=result)
+            slot.room.queue.put_nowait((actor.name, command, time.monotonic()))
+            async with asyncio.timeout(.15):
+                return web.json_response(await asyncio.wrap_future(result))
+        except Conflict as exc:
+            return denied(str(exc), 409)
+        except (queue.Full, TimeoutError):
+            return denied('room_busy', 503)
+        except (TypeError, ValueError, OverflowError, RecursionError):
+            return denied('invalid_driver_or_packet', 400)
 
     async def flash_status(request):
         slot = request[SLOT]
@@ -522,6 +551,7 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
     app.router.add_get('/render', feed('render'))
     app.router.add_get('/ws', ws_connect)
     app.router.add_get('/api/auth', auth)
+    app.router.add_post('/api/vr-arm', vr_arm)
     app.router.add_get('/api/status', status)
     app.router.add_get('/api/flash/status', flash_status)
     app.router.add_get('/api/flash/controller/{seat:[0-9]}', controller)

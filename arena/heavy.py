@@ -11,6 +11,7 @@ import numpy as np
 from .cart import Cart, CAMERA_FOV, parse_vehicle
 from .fiducials import MARKER_ASSET, led_geom_ids, marker, set_fiducial_lit
 from .heavy_arm import transfer
+from .heavy_vr import Teleop
 from .sentry import _inertial, _motor, _preloads, _vec, SentryCart
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -284,6 +285,7 @@ class HeavyCart:
         self.wheel_rates.fill(0.)
         self.gyro_z = 0.
         self.phase = self.direction = 0
+        self.vr = Teleop(self.arm, self.dt)
         self._pose()
         self.joint_rates = np.zeros_like(self.pose)
 
@@ -308,11 +310,14 @@ class HeavyCart:
             set_fiducial_lit(self.model, self.led_geom_ids, False, self.team)
             self.model.dof_damping[self.wheel_dofs] = self.running_damping if limp else .3
             self.controller = HeavyEthercatController(self.config)
+            self.vr.exit()
             self.disabled, self.limping = True, limp
         data.ctrl[self.motors] = 0.
 
     @property
     def head_mounted(self):
+        if self.vr.motion and not self.vr.coast:
+            return self.vr.mode == "dock"
         return self.phase >= 2750
 
     @property
@@ -320,19 +325,29 @@ class HeavyCart:
         if self.direction < 0:
             return 'DETACHING'
         if not self.direction:
+            if self.vr.motion and self.vr.mode == 'carry':
+                return 'CARRYING'
             return 'MOUNTED' if self.head_mounted else 'STOWED'
         return 'PICKING' if self.phase < 1150 else 'LIFTING' if self.phase < 2250 else 'DOCKING'
 
     def heavy_head(self, action='toggle'):
         if action not in ('mount', 'detach', 'toggle'):
             raise ValueError('无效装头指令')
-        if self.disabled or self.direction or action == ('mount' if self.head_mounted else 'detach'):
+        if self.disabled or self.direction:
+            return False
+        if self.vr.motion:
+            self.vr.resume(self, action)
+            return True
+        if action == ('mount' if self.head_mounted else 'detach'):
             return False
         self.direction = -1 if self.head_mounted else 1
         return True
 
     def _pose(self):
-        q, self.head, self.clamp = transfer(self.arm, self.phase*.002)
+        self.set_pose(*transfer(self.arm, self.phase*.002))
+
+    def set_pose(self, q, head, clamp):
+        self.head, self.clamp = head, clamp
         gap = self.arm['finger_travel_m']*self.clamp
         delta = [x-y for x, y in zip(self.head, self.arm['stow_m'])]
         self.pose = np.array([*q, gap, gap, *delta])
@@ -341,7 +356,9 @@ class HeavyCart:
         # Prescribe joint positions before the contact solve. Supply the
         # derivative so moving masses contribute velocity-dependent forces.
         old = self.pose
-        if self.direction and not self.disabled:
+        if self.vr.motion and not self.disabled:
+            self.vr.step(self)
+        elif self.direction and not self.disabled:
             self.phase += self.direction
             if self.phase in (0, DURATION):
                 self.direction = 0
@@ -387,7 +404,7 @@ class HeavyCart:
             progress = 1.-progress
         arm = dict(state=self.state, head_mounted=self.head_mounted, progress=progress,
                    joints={j['name']: float(a) for j, a in zip(self.arm['joints'], self.pose)},
-                   clamp=self.clamp, head_pose_local=list(self.head))
+                   clamp=self.clamp, head_pose_local=list(self.head), **self.vr.telemetry(self))
         return dict(angle=self.angles.round(6).tolist(), travel=data.qpos[self.slides].round(6).tolist(),
                     rpm=(self.wheel_rates*(30/pi)).round(3).tolist(), arm=arm,
                     ethercat=dict(status=self.controller.clock.status, ticks=self.controller.clock.ticks))

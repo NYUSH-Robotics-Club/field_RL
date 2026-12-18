@@ -102,6 +102,27 @@ asyncio.run(main())
   await page.keyboard.up('w');
   await page.keyboard.up('Shift');
   assert.ok(commands.some(v=>v>1.5)&&commands.every(v=>v<=1.60001),JSON.stringify(commands));
+  // Keyboard fallback runs through the same WS input and VR telemetry.
+  await page.keyboard.press('m');
+  const panel=page.locator('#sentryCombat');
+  await panel.filter({hasText:'未连接'}).waitFor();
+  // Compile the overlay before starting a time-sensitive 150 ms input stream.
+  await page.keyboard.press('i');
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>
+    requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))));
+  await page.keyboard.press('l');
+  await panel.filter({hasText:'离合器激活'}).waitFor();
+  const initial=arm.ee_m[0];
+  await page.keyboard.down('ArrowUp');
+  const jogDeadline=Date.now()+4000;
+  while(arm.ee_m[0]<=initial+.002&&Date.now()<jogDeadline)await page.waitForTimeout(25);
+  await page.keyboard.up('ArrowUp');
+  assert.ok(arm.ee_m[0]>initial+.002,JSON.stringify({arm,errors}));
+  await page.keyboard.press('Enter');
+  await panel.filter({hasText:'夹爪闭合'}).waitFor();
+  await page.keyboard.press('i');
+  await page.keyboard.press('l');
+  await panel.filter({hasText:'未连接'}).waitFor();
   assert.deepEqual(errors,[]);
 });
 

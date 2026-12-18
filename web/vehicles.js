@@ -90,8 +90,21 @@ function sentryTelemetry(api){
     const r=car?.referee,l=car?.drive?.launcher,j=car?.drive?.gimbal?.joints;
     if(heavy&&car?.drive?.arm){
       const arm=car.drive.arm;
-      const deg=Object.values(arm.joints).slice(0,4).map(v=>Math.round(v*180/Math.PI)+'°');
-      combatLine.textContent=$('headState').textContent+' · '+Math.round(arm.progress*100)+'%\n基座 / 肩 / 肘 / 腕  '+deg.join(' / ');
+      const deg=Object.values(arm.joints).map(v=>Math.round(v*180/Math.PI)+'°');
+      const vr=arm.vr;
+      const link=vr?.tracking_lost?'追踪丢失保护':vr?.clutch?'离合器激活':vr?.connected?'已连接':'未连接';
+      const pos=arm.ee_m?.map(v=>v.toFixed(3)).join('  ')??'—';
+      const lines=[
+        'VR · '+link+(arm.workspace_clamped?' · 越界限幅':''),
+        '末端 XYZ  '+pos+' m',
+        '基座 / 肩 / 肘 / 腕 / 工具  '+deg.join(' / '),
+        (arm.holding_head?'夹持中':arm.gripper_closed?'夹爪闭合':'夹爪张开')+' · '+
+          (arm.head_mounted?'已锁紧装头':'未锁紧')+(arm.dock_aligned?' · 已对准':''),
+        'I 工作区 · L 点动开关 · 方向键 XY · PgUp/Dn Z',
+        '1 取放架 · 2 顶座 · Enter 夹爪 · H 自动'
+      ];
+      const text=lines.join('\n');
+      if(combatLine.textContent!==text)combatLine.textContent=text;
       combatLine.hidden=false;
     }else if(r&&l){
       const deg=v=>Number.isFinite(v)?(v*180/Math.PI).toFixed(1).replace(/^-0\.0$/,'0.0')+'°':'—';
