@@ -4,14 +4,17 @@
 
 ## 直接刷写 8765 比赛房
 
-在已配置的工作区打开 **Tasks → Run Task**，选 **RM-Sim: Live Match · CrossTunnel · Seat 1 (Watch)** 或 **RM-Sim: Live Match · Sentry · Seat 0 (Watch)**。两个任务都连接本机现有的默认比赛房。macOS 直接读取本机密钥文件，其他系统可通过环境变量 `RMSIM_KEY` 提供密钥。先确认 UL3 混编阵容，红方 02 是过洞步兵（索引 1），红方 01 是哨兵（索引 0）。蓝方对应索引 4 和 3。手动换过阵容时以 `status` 为准。
+在已配置的工作区打开 **Tasks → Run Task**，选 **RM-Sim: Live Match · CrossTunnel · Seat 1 (Watch)**、**RM-Sim: Live Match · Sentry · Seat 0 (Watch)** 或 **RM-Sim: Live Match · Heavy · Seat 2 (Watch)**。三个任务都连接本机现有的默认比赛房。macOS 直接读取本机密钥文件，其他系统可通过环境变量 `RMSIM_KEY` 提供密钥。先确认 UL3 混编阵容，红方 02 是过洞步兵（索引 1），红方 01 是哨兵（索引 0），红方 03 是 CAD「重装」（索引 2）。蓝方对应索引 4、3、5。手动换过阵容时以 `status` 为准。
 
-在 Mac 仓库根目录可直接运行以下任一行。第一行监听过洞步兵，第二行监听哨兵。去掉 `--watch` 即为单次刷写。`--vehicle` 可以传底盘 JSON 或组合包，传组合包时只取其中的 `vehicle`，程序由本次指定的源码编译。
+在 Mac 仓库根目录可直接运行以下任一行。三行依次监听过洞步兵、哨兵和重装。去掉 `--watch` 即为单次刷写。`--vehicle` 可以传底盘 JSON 或组合包，传组合包时只取其中的 `vehicle`，程序由本次指定的源码编译。
 
 ```sh
 .venv-Darwin/bin/python tools/rmsim_cli.py quickstart profiles/control/ethercat.cpp --vehicle profiles/import-example.json --url http://127.0.0.1:8765 --key-file "$HOME/Library/Application Support/NYUSH-RM-Sim/lan.key" --seat 1 --watch
 .venv-Darwin/bin/python tools/rmsim_cli.py quickstart profiles/control/ethercat.cpp --vehicle profiles/ethercat.rmcar.json --url http://127.0.0.1:8765 --key-file "$HOME/Library/Application Support/NYUSH-RM-Sim/lan.key" --seat 0 --watch
+.venv-Darwin/bin/python tools/rmsim_cli.py quickstart profiles/control/heavy_ethercat.cpp --vehicle profiles/heavy-ethercat.json --url http://127.0.0.1:8765 --key-file "$HOME/Library/Application Support/NYUSH-RM-Sim/lan.key" --seat 2 --watch
 ```
+
+驾驶[重装](../../docs/HEAVY_REPORT.md)时按 **H** 装头，机械臂归位后再按 **H** 拆头。按 **K** 可刷写 `profiles/heavy-ethercat.rmcar.json`、调参或回滚。席位 2 和 5 共用跨房间独占锁 `profile:heavy`，各自保留 12 版历史。
 
 要连接 Lenovo，将地址换成 `http://10.209.84.51:8765`，使用该房间的密钥。直接在 Ubuntu 上运行时用 `.venv-Linux/bin/python` 和 `--key-file "$HOME/.config/rm-sim/lan.key"`。不要把密钥写进任务或提交到 Git。
 
@@ -146,7 +149,7 @@ python tools/rmsim_cli.py flash results/comfort.rmcar.json --url http://127.0.0.
 
 从 [comfort.cpp](../../profiles/control/comfort.cpp) 或 [team.cpp](../../profiles/control/team.cpp) 开始，保持 [drive.h](../../profiles/control/drive.h) 的 ABI。C++17 实现 `Motion update(const Input &in)`，C11 实现 `Motion update(const Input *in)`。程序只接收 dt、标量车速、偏航角速度、归一化输入、加速与制动。输出按前、左、逆时针排列，单位为 m/s、m/s、rad/s。模块上限 256 KiB，不能导入宿主函数或声明启动函数。上传校验要求与 drive.h 完全相同的参数和返回类型，初始线性内存至多 256 页，初始函数表至多 4096 项。
 
-- **Build Active Controller with Chassis JSON** 将当前编辑器中已保存的源码或 WASM 与指定底盘组合。普通构建省略 `--vehicle` 时，源码和 WASM 使用标准样车参数。已有 `.rmcar.json` 和纯底盘 JSON 自带参数，不再传 `--vehicle`。
+- **Build Active Controller with Chassis JSON** 将当前编辑器中已保存的源码或 WASM 与指定底盘组合。省略 `--vehicle` 时，随库 `profiles/control/heavy_ethercat.cpp` 自动配对 `profiles/heavy-ethercat.json`，其他源码和 WASM 使用标准样车参数。已有 `.rmcar.json` 和纯底盘 JSON 自带参数，不再传 `--vehicle`。
 - **Watch & Auto-Flash on Save** 启动时立即构建、自检并刷写。后续保存触发下一轮，编译或自检失败时保留已生效的版本。使用「终止任务」或 Ctrl+C 停止监听。回滚或单独调参前先停监听，防止下一次保存重新刷写。监听直接发送构建结果，需要归档时另执行 `build`。
 - 多文件工程可重复传 `--unit` 与 `-I`，将需要监听的额外源文件与头文件目录显式列出。只编译可信的本地纯运动代码，板级 HAL、RTOS、串口等依赖应从此入口分离。
 
@@ -172,7 +175,8 @@ python tools/rmsim_cli.py tune --url http://127.0.0.1:18765 --seat 0 --max-linea
 python tools/rmsim_cli.py rollback --url http://127.0.0.1:18765 --seat 0
 ```
 
-- 样车、重载样车与通用 CAD 车采用组合包的底盘字段。质量指簧上部分，惯量在固定形状和质心下按质量比例缩放。通用 CAD 车还需符合预载和行程约束。发布新控制器时确认包内机械参数，防止覆盖刚调好的值。
+- 标准样车与通用 CAD 车采用组合包的底盘字段。质量指簧上部分，惯量在固定形状和质心下按质量比例缩放。通用 CAD 车还需符合预载和行程约束。发布新控制器时确认包内机械参数，防止覆盖刚调好的值。
+- 重装的质量指含四轮、机械臂和可拆头部的整车质量。调参按比例更新质量、惯量和悬挂预载，保留机械臂当前进度。
 - 内置哨兵和过洞步兵直接应用组合包的运动程序和八项参数。质量仅指车架根刚体，哨兵按各轮载荷重新计算弹簧预载。单独使用 `tune` 同样会影响键盘驾驶。云台、发射机构、传感器和裁判功率限制继续工作。调参后记录静沉、回弹、直线速度、角速度和制动距离。
 - **Rollback Last Flash** 每次取出该席上一份配置，发布一个新版本号。上例第一次回滚只撤销限速，重复一次才撤销质量和悬挂修改。历史按席位保留最近 12 份，保存在内存。服务重启、重新加载房间或本席通过旧入口重新应用底盘后，请先复查回滚深度。回滚不倒放时间，也不删除已注册车型。
 - 同车型刷写保持现场位置。房间因物理异常暂停时也可以回滚，恢复过程会重建世界并保持暂停，检查后由任一成员继续。切换车型或跨车型回滚会为全场开启新局并保留座位。若显示「加载中」或「制动」，先松开输入，核查版本和报错后重新刷写或回滚。本地手动覆盖时看「本机覆盖」状态，重新选座或下一次刷写会重新同步。

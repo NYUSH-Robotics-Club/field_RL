@@ -36,6 +36,23 @@
       "problemMatcher": []
     },
     {
+      "label": "RM-Sim: Live Match · Heavy · Seat 2 (Watch)",
+      "detail": "直接刷写本机 8765 默认比赛房的内置车型，保存 heavy_ethercat.cpp 后自动自检并更新。macOS 读取本机 lan.key。",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-Linux/bin/python",
+      "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python",
+        "args": ["-u", "tools/rmsim_cli.py", "quickstart", "profiles/control/heavy_ethercat.cpp",
+          "--vehicle", "profiles/heavy-ethercat.json", "--url", "http://127.0.0.1:8765",
+          "--key-file", "${env:HOME}/Library/Application Support/NYUSH-RM-Sim/lan.key", "--seat", "2", "--watch"] },
+      "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
+      "args": ["-u", "tools/rmsim_cli.py", "quickstart", "profiles/control/heavy_ethercat.cpp",
+        "--vehicle", "profiles/heavy-ethercat.json", "--url", "http://127.0.0.1:8765", "--seat", "2", "--watch"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "runOptions": { "instanceLimit": 1 },
+      "presentation": { "panel": "dedicated", "reveal": "always" },
+      "problemMatcher": []
+    },
+    {
       "label": "RM-Sim: One-Click Real→Sim & Live Tune (Watch)",
       "detail": "哨兵 CAD 与 C++ 示例。自检、按需启动本机调试房间、加锁、刷写、打开浏览器并监听保存",
       "type": "process",

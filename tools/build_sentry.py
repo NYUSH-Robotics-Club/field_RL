@@ -46,13 +46,14 @@ class Occurrence:
         return self.path[-1]
 
 
-def split_step(raw):
+def split_step(raw, *, digest=HASH, root=37, entities=2121174, topology=(239, 198, 1126),
+               catalog=None):
     """Index this exact export. Like cad_extract5, resolve instances separately
     from part B-reps. Follow only forward references when splitting solids.
     """
-    if sha256(raw).hexdigest() != HASH:
-        raise ValueError("Unrecognized sentry.STEP revision")
-    offsets = np.zeros(2121174, dtype=np.uint32)
+    if sha256(raw).hexdigest() != digest:
+        raise ValueError("Unrecognized STEP revision")
+    offsets = np.zeros(entities, dtype=np.uint32)
     for m in re.finditer(rb"^#(\d+) =", raw, re.MULTILINE):
         offsets[int(m[1])] = m.start()
 
@@ -122,9 +123,11 @@ def split_step(raw):
             a, b = placement[k]
             visit(path + (child,), usage + (k,), m @ (matrix(a) @ np.linalg.inv(matrix(b))))
 
-    visit((37,), (), np.eye(4))
-    if (len(ids), len(parts), len(occurrences)) != (239, 198, 1126):
+    visit((root,), (), np.eye(4))
+    if (len(ids), len(parts), len(occurrences)) != topology:
         raise ValueError("Unexpected assembly topology")
+    if catalog is not None:
+        catalog.update(names)
     prefix = raw[: raw.index(b"DATA;") + 5] + b"\n"
     Path("parts").mkdir()
     for pid, refs in parts.items():
@@ -154,11 +157,13 @@ class Part:
     bounds: np.ndarray
 
 
-def read_part(pid, name):
+def read_part(pid, name, *, analytic=None):
     shape = cad.load(f"p{pid}")
     # Only these parts require optimal analytic bounds. For other parts avoid
     # expensive surface extrema (unbounded on one imported fastener).
-    if pid in {111, 149, 79, 45}:
+    if analytic is None:
+        analytic = pid in {111, 149, 79, 45}
+    if analytic:
         info = cad.volume(shape)
         vol, center, tensor, bounds = map(
             np.asarray, (info["volume_m3"], info["center_m"], info["inertia_m5"], info["bounds_m"])
@@ -727,7 +732,7 @@ def collision(regions, wheels, floor):
     return boxes, envelope, clearance
 
 
-def glb(scene, wheels):
+def glb(scene, wheels, *, poses=None, generator="Sentry CAD", limit=90000):
     """One indexed primitive per rigid group. Store linear vertex colors so
     six copies cost 54 batches with a single shared double-sided material.
     """
@@ -773,7 +778,9 @@ def glb(scene, wheels):
         }
         primitive = {"attributes": attributes, "indices": buffer(ix, "SCALAR", 5123), "material": 0}
         node = {"name": name, "mesh": len(meshes)}
-        if name != "Frame":
+        if poses and name in poses:
+            node.update(poses[name])
+        elif name != "Frame":
             w = wheels[int(name[-1])]
             node.update(translation=clean(w["hub_m"]))
             if name.startswith("Wheel"):
@@ -781,7 +788,7 @@ def glb(scene, wheels):
         nodes.append(node)
         meshes.append({"name": name, "primitives": [primitive]})
         cost[name] = len(ix) // 3
-    if len(nodes) != 9 or sum(cost.values()) > 90000:
+    if len(nodes) != 9 + len(poses or {}) or sum(cost.values()) > limit:
         raise ValueError("Unexpected GLB topology or triangle budget")
     material = {
         "name": "Paint",
@@ -789,7 +796,7 @@ def glb(scene, wheels):
         "pbrMetallicRoughness": {"metallicFactor": 0.12, "roughnessFactor": 0.72},
     }
     doc = {
-        "asset": {"version": "2.0", "generator": "Sentry CAD / metres, +X forward +Y left +Z up"},
+        "asset": {"version": "2.0", "generator": generator + " / metres, +X forward +Y left +Z up"},
         "scene": 0,
         "scenes": [{"nodes": list(range(len(nodes)))}],
         "nodes": nodes,

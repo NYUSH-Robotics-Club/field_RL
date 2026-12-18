@@ -220,7 +220,7 @@ test('second Chrome client debugs, creates and joins a room, sees global conflic
   await guest.click('#field');
   await guest.selectOption('#slots select[data-seat="0"]','heavy');
   await guest.click('#applyLineup');
-  await label(guest,'carTag','重载样车');
+  await label(guest,'carTag','重装');
   await guest.click('#field');await guest.click('[data-profile=sample]');await guest.click('#apply');
   await label(guest,'carTag','标准样车');
 
@@ -433,16 +433,21 @@ test('live UL3 mixed built-ins run both EtherCAT tiers in Chrome without replaci
   const root=join(folder,'..','..'),cpp=join(root,'ethercat.cpp'),key=join(root,'lan.key');
   writeFileSync(key,url.searchParams.get('key')+'\n');
   const source=readFileSync(new URL('../profiles/control/ethercat.cpp',import.meta.url),'utf8');
-  async function flash(seat,tier){
-    writeFileSync(cpp,source.replace('1.f : .5f','1.f : '+tier+'f'));
-    const proc=spawn(process.env.OPERATOR_PYTHON,['tools/rmsim_cli.py','quickstart',cpp,
-      '--url',url.origin,'--key-file',key,'--seat',String(seat),'--vehicle','profiles/ethercat.rmcar.json',
+  async function cli(seat,...args){
+    const proc=spawn(process.env.OPERATOR_PYTHON,['tools/rmsim_cli.py',...args,
+      '--url',url.origin,'--key-file',key,'--seat',String(seat),
       '--debugger','match-test'],{cwd:new URL('../',import.meta.url),stdio:['ignore','pipe','inherit'],
       env:{...process.env,RMSIM_DEBUG_DIR:join(root,'debug')}});
     let output='';
     proc.stdout.on('data',chunk=>output+=chunk);
     assert.equal((await once(proc,'close'))[0],0);
-    const {flash}=JSON.parse(output);
+    return JSON.parse(output);
+  }
+  async function flash(seat,tier){
+    const heavy=seat===2;
+    if(!heavy)writeFileSync(cpp,source.replace('1.f : .5f','1.f : '+tier+'f'));
+    const {flash}=await cli(seat,'quickstart',heavy?'profiles/control/heavy_ethercat.cpp':cpp,
+      '--vehicle',heavy?'profiles/heavy-ethercat.json':'profiles/ethercat.rmcar.json');
     assert.equal(flash.check.failed,0);
     await q('#flashBadge[data-state="ready"]').filter({hasText:'已启用 · r'+flash.revision+' · '+flash.name}).waitFor();
     assert.equal(state.flash[seat].controller,flash.controller);
@@ -521,6 +526,36 @@ test('live UL3 mixed built-ins run both EtherCAT tiers in Chrome without replaci
       await q('#flashBadge[data-state="'+status+'"]').waitFor();
     }
   }
+  await q('#seatBtn').click();
+  await q('#cars .row:nth-child(3) button:first-child').click();
+  await q('#seatLabel').filter({hasText:/^红方 03$/}).waitFor();
+  const hash=await flash(2);
+  const arm=()=>state.cars[2].drive.arm;
+  await page.keyboard.press('h');
+  await until(()=>arm().state==='PICKING');
+  const tuned=await cli(2,'tune','--max-linear','0.55','--mass','22');
+  await q('#flashBadge[data-state="ready"]').filter({hasText:'r'+tuned.revision+' ·'}).waitFor();
+  assert.equal(tuned.controller,hash);
+  assert.equal(tuned.model_key,'profile:heavy');
+  inputs.length=0;
+  await page.keyboard.down('w');
+  await until(()=>inputs.some(m=>m.velocity&&Math.abs(m.f-.55)<1e-5)&&state.cars[2].v>.35);
+  await page.keyboard.up('w');
+  await page.keyboard.press('m');
+  await q('#sentryMass').filter({hasText:'22.00 kg'}).waitFor();
+  await page.keyboard.press('m');
+  await until(()=>arm().state==='MOUNTED');
+  assert.ok(arm().head_mounted);
+  await page.keyboard.press('h');
+  await until(()=>arm().state==='DETACHING');
+  const restored=await cli(2,'rollback');
+  await q('#flashBadge[data-state="ready"]').filter({hasText:'r'+restored.revision+' ·'}).waitFor();
+  assert.equal(restored.controller,hash);
+  assert.equal(restored.tuning.max_linear_mps,1.6);
+  await until(()=>arm().state==='STOWED');
+  assert.equal(state.cars[5].drive.arm.state,'STOWED');
+  assert.equal(state.roundId,round);
+  assert.ok([0,1,2].every(i=>state.flash[i].controller));
   assert.equal(connections,1);
   assert.deepEqual(errors,[]);
 });

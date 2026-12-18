@@ -25,6 +25,9 @@ from tools.pack_vehicle import pack
 from tools.quickstart import Client, RoomError, WatchLeases
 
 SOURCES = ('.c', '.cpp', '.cc', '.cxx')
+# Match the supplied Heavy program to its whole-robot mass and speed limits.
+HEAVY_SOURCE = ROOT/'profiles/control/heavy_ethercat.cpp'
+HEAVY_VEHICLE = ROOT/'profiles/heavy-ethercat.json'
 TUNING = {'mass': 'chassis_mass_kg', 'spring': 'spring_n_per_m', 'damping': 'damping_ns_per_m',
           'max_linear': 'max_linear_mps', 'max_angular': 'max_angular_radps',
           'linear_accel': 'linear_accel_mps2', 'angular_accel': 'angular_accel_radps2',
@@ -60,6 +63,8 @@ def build(path, vehicle=None, *, units=(), includes=()):
         module = path.read_bytes()
     else:
         raise ValueError('需要 C/C++、WASM、.rmcar.json 或底盘 JSON 文件')
+    if vehicle is None and path.resolve() == HEAVY_SOURCE:
+        vehicle = json.loads(HEAVY_VEHICLE.read_bytes())
     if vehicle is None:
         vehicle = load_profile().as_dict()
         # Use the filename for the firmware badge if it is a valid display name.
@@ -182,6 +187,8 @@ def signature(args):
             paths.append(path)
     if args.vehicle:
         paths.append(args.vehicle)
+    elif source and Path(source).resolve() == HEAVY_SOURCE:
+        paths.append(HEAVY_VEHICLE)
     suffixes = ('.h', '.hpp', '.hh')
     units = [p for p in paths if p.suffix in SOURCES]
     if units:
