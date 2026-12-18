@@ -4,12 +4,10 @@ from math import atan2, degrees, hypot, radians, remainder, sin, pi
 import mujoco as mj
 import numpy as np
 
-
-# p44's yaw drive has to be indexed relative to the exported p287 pattern.
-# The STEP has no model of a detachable latch. Assume a pre-indexed driver.
-INDEX_RAD = radians(16.6408029423)
-PCD_M = .080
-RIM_M = .055
+# p25 is keyed by the opposed p280/p333 guide faces, 100 mm apart.
+INDEX_RAD = 0.
+SPAN_M = .100
+RIM_M = .085
 ARM_SERVO = 'solref=".004 1" solimp=".9999 .9999 .001"'
 
 
@@ -35,6 +33,7 @@ class Dock:
         self.v = int(m.jnt_dofadr[car.payload])
         self.q = int(m.jnt_qposadr[car.payload])
         self.grip = np.array(car.arm['grip_offset_m'])
+        self.pitch = np.array([-.025, 0., .23813981443])
         self.origin = np.array(car.arm['dock_m'])
         start = m.equality(name+'_hold0').id
         self.servos = slice(start, start+(9 if gimbal else 7))
@@ -52,6 +51,23 @@ class Dock:
         self.engaged = False
         self.recoil = self.applied = None
 
+    def pose(self, car, data):
+        """p25 lower datum in the rotating pitch frame and its relative twist."""
+        yaw, pitch = data.qpos[car.brake_angles] if car.gimbal else (0., 0.)
+        dy, dp = data.qvel[car.gimbal_dofs] if car.gimbal else (0., 0.)
+        q = np.empty(4)
+        mj.mju_mulQuat(q, np.array([np.cos(yaw/2), 0., 0., sin(yaw/2)]),
+                       np.array([np.cos(pitch/2), 0., -sin(pitch/2), 0.]))
+        R = np.empty(9)
+        mj.mju_quat2Mat(R, q)
+        R = R.reshape(3, 3)
+        lever = R @ (self.origin-self.pitch)
+        x = self.pitch[0]
+        pivot = np.array([x*np.cos(yaw), x*sin(yaw), self.pitch[2]])
+        omega = np.array([dp*sin(yaw), -dp*np.cos(yaw), dy])
+        vel = np.cross(omega, lever) + dy*np.array([-pivot[1], pivot[0], 0.])
+        return (pivot+lever, q, R), (vel, omega)
+
     def alignment(self, car, data):
         """Check the actual free joints before changing load path, in dock FLU."""
         q = data.qpos[car.qpos_adr:car.qpos_adr+7]
@@ -60,27 +76,28 @@ class Dock:
         mj.mju_quat2Mat(r, q[3:])
         r = r.reshape(3, 3)
         relative = r.T @ (head[:3]-q[:3])
-        error = relative-self.origin
+        (pos, _, matrix), (linear, angular) = self.pose(car, data)
+        error = matrix.T @ (relative-pos)
         h = np.empty(9)
         mj.mju_quat2Mat(h, head[3:])
-        rotation = r.T @ h.reshape(3, 3)
+        rotation = matrix.T @ r.T @ h.reshape(3, 3)
         self.tilt = atan2(hypot(*rotation[:2, 2]), rotation[2, 2])
         yaw = atan2(rotation[1, 0], rotation[0, 0])
-        clock = remainder(yaw+INDEX_RAD-self.index, pi/4)
-        # Conservative hole mismatch includes clocking, even when perfectly coaxial.
-        self.misalignment = 1000*(hypot(*error[:2])+PCD_M*abs(sin(clock/2)))
+        clock = remainder(yaw-self.index, 2*pi)
+        self.misalignment = 1000*(hypot(*error[:2])+SPAN_M*abs(sin(clock/2)))
         self.gap = 1000*error[2]
         v = data.qvel[car.qvel_adr:car.qvel_adr+6]
         vel = data.qvel[self.v:self.v+6]
         relative_v = r.T @ (vel[:3]-v[:3])-np.cross(v[3:], relative)
-        omega = rotation @ vel[3:]-v[3:]
+        relative_v -= linear
+        omega = matrix @ rotation @ vel[3:]-v[3:]-angular
         return (self.misalignment <= .20 and abs(error[2])+RIM_M*sin(self.tilt) <= .0001
                 and self.tilt <= radians(.1) and abs(yaw) <= radians(.20)
                 and np.linalg.norm(relative_v) <= .010
                 and np.linalg.norm(omega) <= .05)
 
     def drive(self, car, data):
-        if car.carrying:
+        if not car.head_mounted:
             # Step1 builds the rows. Set the driven joint accelerations at
             # the same reference as the arm trajectory, before the force solve.
             ids = data.efc_id[:data.ne]
@@ -153,6 +170,10 @@ class Dock:
         weight = self.model.body_subtreemass[car.head_id]*np.linalg.norm(self.model.opt.gravity)
         high = (abs(axial) > 2*weight or shear > weight or
                 bending > 2*weight*.064 or abs(torsion) > weight*.040)
+        # Conservative screening estimate on total pad friction to resist the load
+        # and its pitching moment at the two ends of a 48.8 mm contact.
+        fx, fy, fz, _, my, _ = self.wrist
+        demand = hypot(fx, fz)+abs(my)/.0244
         state = ('MISALIGNED' if self.blocked else 'CARRYING' if car.carrying else
                  'UNMOUNTED' if not car.head_mounted else 'HIGH_LOAD' if high else 'OK')
         return dict(status=state, axial_n=axial, shear_n=shear, bending_nm=bending, torsion_nm=torsion,
@@ -161,4 +182,5 @@ class Dock:
                     misalignment_mm=self.misalignment, gap_mm=self.gap, tilt_deg=degrees(self.tilt),
                     wrench=self.wrench.tolist(), grip_wrench=self.wrist.tolist(),
                     grip_n=np.linalg.norm(self.wrist[:3]), grip_nm=np.linalg.norm(self.wrist[3:]),
+                    grip_friction_demand_n=demand,
                     peak_grip_n=self.wrist_peak[0], peak_grip_nm=self.wrist_peak[1])

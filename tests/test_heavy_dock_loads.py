@@ -114,10 +114,10 @@ class HeavyDockLoads(unittest.TestCase):
                   'first seating tick', a[0], 'max TCP m/s', max(speed))
         self.assertLess(max(speed), .18)
         self.assertLess(abs(a[:, 4:]).max(), .001)
-        self.assertAlmostEqual(g[450:550, 0].mean(), 4.98664883362*9.81, delta=.35)
-        self.assertTrue(55 < g[:, 0].max() < 75 and 9 < g[:, 1].max() < 14)
-        self.assertTrue(45 < a[0, 0] < 65)
-        self.assertTrue(np.all(abs(a[:, :4]).max(0) < [65., 3., 5., .5]))
+        self.assertAlmostEqual(g[450:550, 0].mean(), c.spec['groups']['DetachHead']['mass_kg']*9.81, delta=.35)
+        self.assertTrue(16 < g[:, 0].max() < 25 and .4 < g[:, 1].max() < 1.2)
+        self.assertTrue(15 < a[0, 0] < 18)
+        self.assertTrue(np.all(abs(a[:, :4]).max(0) < [20., 9., 1.5, 1.]))
         np.testing.assert_allclose(c.dock.peak, abs(a[:, :4]).max(0))
         np.testing.assert_allclose(c.dock.wrist_peak, g.max(0))
         self.assertFalse(any(v.number for v in d.warning))
@@ -146,7 +146,7 @@ class HeavyDockLoads(unittest.TestCase):
             elif error == 'gap':
                 q[2] += .001
             else:
-                c.dock.index = 0.
+                c.dock.index = .26
             self.assertFalse(c.dock.alignment(c, d))
             w.step([STOP]*6)
             self.assertTrue(c.carrying and not c.head_mounted)
@@ -168,9 +168,9 @@ class HeavyDockLoads(unittest.TestCase):
         spin = self.trace(w, c, 'spin', (0., 0., 1., True, False), 550)
         self.assertGreater(abs(spin[:, 11]).max(), 2.1)
         stop = self.trace(w, c, 'spin-stop', STOP, 500)
-        self.assertTrue(25 < brake[:, 1].max() < 65)
-        self.assertGreater(abs(stop[:, 3]).max(), 4)
-        self.assertLess(np.vstack((drive, brake, spin, stop))[:, 2].max(), 25.)
+        self.assertTrue(8 < brake[:, 1].max() < 20)
+        self.assertGreater(abs(stop[:, 3]).max(), .2)
+        self.assertLess(np.vstack((drive, brake, spin, stop))[:, 2].max(), 3.)
 
     def test_physical_wall_impact_and_recovery(self):
         w, c = fixture()
@@ -179,8 +179,8 @@ class HeavyDockLoads(unittest.TestCase):
         self.assertGreater(abs(impact[contact[0]-1, 6]), 1.55)
         self.assertIn(np.argmax(impact[:, 1]), contact)
         peak = np.max(abs(impact[:, :4]), axis=0)
-        self.assertTrue(np.all(peak > [100, 300, 100, 30]))
-        self.assertTrue(np.all(peak < [300, 1100, 500, 350]))
+        self.assertTrue(np.all(peak > [45, 100, 4, .25]))
+        self.assertTrue(np.all(peak < [210, 400, 40, 30]))
         recovered = self.trace(w, c, 'recovery', STOP, 850)
         self.assertLess(recovered[-1, 1], .5)
         self.assertLess(np.ptp(recovered[-100:, 0]), .05)
@@ -188,13 +188,13 @@ class HeavyDockLoads(unittest.TestCase):
 
     def test_turret_reversal(self):
         w, c = fixture()
-        a = self.trace(w, c, 'slew', (*STOP, False, False, 1., 1.), 450)
-        b = self.trace(w, c, 'reverse', (*STOP, False, False, -1., -1.), 500)
+        a = self.trace(w, c, 'slew', (*STOP, False, False, -1., 1.), 450)
+        b = self.trace(w, c, 'reverse', (*STOP, False, False, 1., -1.), 500)
         for trace in (a, b):
             self.assertGreater(abs(trace[:, 12]).max(), 2.5)
             self.assertGreater(abs(trace[:, 13]).max(), 1.5)
-            self.assertTrue(4 < trace[:, 2].max() < 10)
-            self.assertTrue(.5 < abs(trace[:, 3]).max() < 3)
+            self.assertTrue(.7 < trace[:, 2].max() < 4)
+            self.assertTrue(.1 < abs(trace[:, 3]).max() < 1)
 
     def test_shot_and_cadence(self):
         for burst in (False, True):
@@ -206,7 +206,7 @@ class HeavyDockLoads(unittest.TestCase):
             self.assertIsNone(c.dock.recoil)
             for tick in shots:
                 self.assertTrue(20 < a[tick:tick+20, 1].max() < 40)
-                self.assertTrue(6 < a[tick:tick+20, 2].max() < 10)
+                self.assertTrue(.75 < a[tick:tick+20, 2].max() < 2)
             tail = self.trace(w, c, 'release', STOP, 500)
             self.assertLess(tail[-1, 1], .3)
 

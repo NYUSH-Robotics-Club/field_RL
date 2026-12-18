@@ -715,10 +715,7 @@ function prepareArticulated(asset,chassis,software){
       parts.push({part,full,mid:keep?full:compactGeometry(points,rgb,indices,.013,rim),
         lite:keep?full:compactGeometry(points,rgb,indices,heavy ? .041 : .029,rim)});
     }
-    if(heavy&&name==='DetachHead'&&chassis.arm.pitch_index){
-      batch(name,index.slice(0,chassis.arm.pitch_index));
-      batch('HeadPitch',index.slice(chassis.arm.pitch_index));
-    }else if(heavy&&name==='Frame'){
+    if(heavy&&name==='Frame'){
       const frame=[],paint=[];
       for(let j=0;j<index.length;j+=3){
         const i=index[j];
@@ -839,17 +836,17 @@ function mountArm(base,parents,arm){
   });
   const head=parents.DetachHead=add(base,new T.Group(),...arm.stow_m);
   const inv=new T.Quaternion(),orientation=new T.Quaternion();
-  const a=parents.JawA=add(pivot,new T.Group());
-  const b=parents.JawB=add(pivot,new T.Group());
+  const a=parents.JawA=add(pivot,new T.Group(),...arm.jaw_pivots_m.JawA);
+  const b=parents.JawB=add(pivot,new T.Group(),...arm.jaw_pivots_m.JawB);
   const lerp=T.MathUtils.lerp;
   return (to,t,from=to)=>{
     for(const [i,{pivot,axis,key}] of joints.entries()){
       const end=to?.joints[key]??arm.standby_rad[i];
-      pivot.quaternion.setFromAxisAngle(axis,lerp(from?.joints[key]??end,end,t));
+      pivot.quaternion.setFromAxisAngle(axis,lerp(from?.joints[key]??end,end,t)+(pivot===parents.Gripper?arm.tool_index_rad:0));
     }
     const p=to?.head_pose_local??arm.stow_m,q=from?.head_pose_local??p;
     head.position.set(lerp(q[0],p[0],t),lerp(q[1],p[1],t),lerp(q[2],p[2],t));
-    head.quaternion.identity();
+    head.quaternion.setFromAxisAngle(Z,arm.service_yaw_rad);
     if(to?.stage_world&&!to.head_mounted&&!to.holding_head){
       // Invert the interpolated base, so even sub-frame turns leave the
       // module resting on the field, with its original world orientation.
@@ -858,8 +855,8 @@ function mountArm(base,parents,arm){
       const [w,x,y,z]=to.stage_quat;
       head.quaternion.copy(inv).multiply(orientation.set(x,y,z,w));
     }
-    b.position.x=arm.finger_travel_m*lerp(from?.clamp??0,to?.clamp??0,t);
-    a.position.x=-b.position.x;
+    a.rotation.x=arm.finger_angle_rad*lerp(from?.clamp??0,to?.clamp??0,t);
+    b.rotation.x=-a.rotation.x;
   };
 }
 
@@ -880,13 +877,9 @@ function articulatedRobot(asset,car,number,chassis){
   headGroup.name='TurretHead';
   if(gimbal)base.turret={yawGroup,headGroup,yawAxis,pitchAxis};
 
-  let payloadPitch;
-  const [cadYaw,cadPitch]=gimbal?.cad_bore_rad??[0,0];
-  const pitchInCAD=new V().copy(pitchAxis).applyAxisAngle(Z,cadYaw);
   if(syncArm){
-    const offset=new V(...pitchPivot).sub(new V(...chassis.arm.dock_m)).applyAxisAngle(Z,cadYaw);
-    payloadPitch=add(parents.DetachHead,new T.Group(),...offset.toArray());
-    parents.HeadPitch=add(payloadPitch,new T.Group(),...offset.negate().toArray());
+    parents.YawCradle=yawGroup;
+    parents.PitchCradle=headGroup;
   }
   let flash=null;
   if(chassis?.launcher){
@@ -948,7 +941,7 @@ function articulatedRobot(asset,car,number,chassis){
   };
   const shade=shadow(base,chassis.ground_z_m+.004,asset.shadowMap);
   if(syncArm){
-    const chassisParts=[badges,shade,...meshes.filter(m=>!['DetachHead','HeadPitch'].includes(m.name))];
+    const chassisParts=[badges,shade,...meshes.filter(m=>m.name!=='DetachHead')];
     base.showChassis=visible=>{for(const part of chassisParts)part.visible=visible};
   }
   base.syncDrive=(hubs,drive,blend=1,prev=drive)=>{
@@ -974,16 +967,12 @@ function articulatedRobot(asset,car,number,chassis){
       .slerp(target.setFromAxisAngle(yawAxis,joints?.yaw??0),t);
     headGroup.quaternion.setFromAxisAngle(pitchAxis,from?.pitch??0)
       .slerp(target.setFromAxisAngle(pitchAxis,joints?.pitch??0),t);
-    if(syncArm&&parents.DetachHead){
-      if(drive?.arm?.head_mounted){
-        // The p162 bore is pitched and yawed in STEP. Zero the two CAD
-        // rotations as the jaws release, then apply the measured encoders.
-        const open=1-T.MathUtils.lerp(prev.arm?.clamp??0,drive.arm.clamp,t);
-        parents.DetachHead.quaternion.copy(yawGroup.quaternion)
-          .multiply(target.setFromAxisAngle(Z,-cadYaw*open));
-        payloadPitch.quaternion.setFromAxisAngle(pitchInCAD,
-          T.MathUtils.lerp(from?.pitch??0,joints?.pitch??0,t)-cadPitch*open);
-      }else payloadPitch.quaternion.identity();
+    if(syncArm&&drive?.arm?.head_mounted){
+      // Keep the p25 datum fixed in the p19 frame even between snapshots.
+      const head=parents.DetachHead;
+      head.quaternion.copy(yawGroup.quaternion).multiply(headGroup.quaternion);
+      head.position.fromArray(chassis.arm.dock_m).sub(new V(...pitchPivot))
+        .applyQuaternion(headGroup.quaternion).add(new V(...pitchPivot)).applyQuaternion(yawGroup.quaternion);
     }
     if(!flash)return;
     const l=drive?.launcher;

@@ -173,6 +173,7 @@ tools/build_sentry.py
 tools/cad_sources.py
 tools/check_live_ui.py
 tools/heavy_dock_cad.py
+tools/heavy_path_audit.py
 tools/import_cad_robot.py
 tools/perf_browser.mjs
 tools/perf_network.py
