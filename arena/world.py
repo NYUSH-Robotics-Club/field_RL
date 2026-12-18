@@ -1,9 +1,9 @@
 """Physics for a shared driving practice session. No device connections."""
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import math
 import mujoco as mj
 import numpy as np
-from . import cross, sentry, cad_package, custom_robot, cross_motion
+from . import cross, heavy, sentry, cad_package, custom_robot, cross_motion
 from .cross_referee import Referee
 from .league import League, duration
 from .rune import PowerRune
@@ -15,6 +15,8 @@ INSTALLED = cross.ROOM_PROFILES + (('sentry',) if sentry.INSTALLED else ())
 PROFILES = INSTALLED + (('mixed',) if len(INSTALLED) >= 2 else ())
 PRESET = tuple(p for p in ('sentry', 'cross', 'heavy', 'sample') if p in INSTALLED)[:3]
 CAD = {'cross': (cross, cross.CrossCart), 'sentry': (sentry, sentry.SentryCart)}
+if heavy.INSTALLED:
+    CAD['heavy'] = (heavy, heavy.HeavyCart)
 FIELDS = ('ul3', 'ul1', 'uc')
 PERIOD = .002
 STOP = (0., 0., 0., False, True)
@@ -150,16 +152,20 @@ class World:
                 car = cls(self.model, i, cfg, shooter, gimbal, team=self.teams[i])
                 if p not in self.chassis_by_profile:
                     self.chassis_by_profile[p] = car.info(cfg)
-                m = self.model
-                joints = [m.joint(f'cart_{i}_slide{j}').id for j in range(4)]
-                self.cad_defaults[i] = dict(
-                    chassis_mass_kg=float(m.body_mass[car.body_id]),
-                    spring_n_per_m=float(m.jnt_stiffness[joints[0]]),
-                    damping_ns_per_m=float(m.dof_damping[m.jnt_dofadr[joints[0]]]),
-                    **asdict(car.drive_limits))
-                self.cad_baseline[i] = (joints, m.body_inertia[car.body_id].copy(),
-                                        m.qpos_spring[car.slides].copy(), m.actuator_ctrlrange[car.motors].copy())
-                self.chassis_by_profile[p]['frame_mass_kg'] = self.cad_defaults[i]['chassis_mass_kg']
+                if isinstance(car, heavy.HeavyCart):
+                    self.cad_defaults[i] = car.config.as_dict()
+                    del self.cad_defaults[i]['name']
+                else:
+                    m = self.model
+                    joints = [m.joint(f'cart_{i}_slide{j}').id for j in range(4)]
+                    self.cad_defaults[i] = dict(
+                        chassis_mass_kg=float(m.body_mass[car.body_id]),
+                        spring_n_per_m=float(m.jnt_stiffness[joints[0]]),
+                        damping_ns_per_m=float(m.dof_damping[m.jnt_dofadr[joints[0]]]),
+                        **asdict(car.drive_limits))
+                    self.cad_baseline[i] = (joints, m.body_inertia[car.body_id].copy(),
+                                            m.qpos_spring[car.slides].copy(), m.actuator_ctrlrange[car.motors].copy())
+                    self.chassis_by_profile[p]['frame_mass_kg'] = self.cad_defaults[i]['chassis_mass_kg']
             elif p in self.packages:
                 car = custom_robot.CustomCart(self.model, i, cfg, team=self.teams[i])
                 self.chassis_by_profile[p] = car.info()
@@ -168,17 +174,21 @@ class World:
                 car = Cart(self.model, i, cfg, team=self.teams[i])
             car.profile = p
             self.carts.append(car)
+        self.heavies = [c for c in self.carts if isinstance(c, heavy.HeavyCart)]
         self.chassis = self.chassis_by_profile.get(self.profile)
         self.referee = None
         self.rune = None
         rules = next((spec for _, spec, _ in self.configs.values() if spec), None)
+        heavy_rules = heavy.rules(self.configs['heavy'][0]) if self.heavies else None
+        rules = rules or heavy_rules
         if rules:
             self.referee = Referee(rules, free=free, relief=self.relief,
                                    on_buy_revive=lambda i: self.carts[i].enable())
             self.referee.bind_field(self.model)
-            self.specs = [self.configs[p][1] or passive_spec(p) for p in self.seat_profiles]
+            self.specs = [heavy_rules if p == 'heavy' and heavy_rules else self.configs[p][1] or passive_spec(p)
+                          for p in self.seat_profiles]
             self.limits = [float(s['robot']['chassis_power_limit_w']) for s in self.specs]
-            if self.field == 'uc':
+            if self.field == 'uc' and any(v[1] for v in self.configs.values()):
                 self.rune = PowerRune()
             for cart in self.carts:
                 cart.referee = self.referee
@@ -248,12 +258,25 @@ class World:
     def apply_tuning(self, seat, values):
         if seat not in self.cad_defaults:
             return self.set_vehicle(seat, None if values is None else parse_vehicle(values))
-        # A built-in frame excludes the upper assembly and wheel bodies.
-        # Cross's stock frame is lighter than the sample profile minimum.
+        car = self.carts[seat]
         base = self.cad_defaults[seat]
         cfg = base if values is None else values
         if cfg.keys() - {'name'} != base.keys():
             raise ValueError('内置 CAD 调参字段无效')
+        if isinstance(car, heavy.HeavyCart):
+            # Heavy's mass includes the wheels, arm and removable head.
+            car.set_vehicle(parse_vehicle(dict(cfg, name='重装')))
+            mj.mj_forward(self.model, self.data)
+        else:
+            self._tune_frame(seat, car, cfg, base)
+        if values is None:
+            self.vehicles.pop(str(seat), None)
+        else:
+            self.vehicles[str(seat)] = {k: cfg[k] for k in base}
+
+    def _tune_frame(self, seat, car, cfg, base):
+        # A built-in frame excludes the upper assembly and wheel bodies.
+        # Cross's stock frame is lighter than the sample profile minimum.
         for key, low, high in PARAMETER_BOUNDS:
             if key == 'chassis_mass_kg':
                 low = 3.
@@ -262,7 +285,7 @@ class World:
         mass, spring = cfg['chassis_mass_kg'], cfg['spring_n_per_m']
         if mass * 9.81 / (4 * spring) > .03:
             raise ValueError('车重与弹簧刚度不匹配')
-        m, car = self.model, self.carts[seat]
+        m = self.model
         joints, inertia, refs, ranges = self.cad_baseline[seat]
         current = self.tuning(seat)
         if any(cfg[k] != current[k] for k in ('chassis_mass_kg', 'spring_n_per_m', 'damping_ns_per_m')):
@@ -279,10 +302,6 @@ class World:
         car.drive_limits = cross_motion.DriveLimits(**{k: cfg[k] for k in asdict(car.drive_limits)})
         torque = car.drive_limits.wheel_torque_nm
         m.actuator_ctrlrange[car.motors] = ranges if torque == base['wheel_torque_nm'] else (-torque, torque)
-        if values is None:
-            self.vehicles.pop(str(seat), None)
-        else:
-            self.vehicles[str(seat)] = {k: cfg[k] for k in base}
 
     @property
     def duration(self):
@@ -335,9 +354,14 @@ class World:
             self.power_buffer_j = self.match.buffer if self.match else self.buffers.copy()
             self.power_w = [3.] * len(self.carts)
             self.power_limited = [False] * len(self.carts)
-            self.output = [3. / self.power_limit(i) for i in range(len(self.carts))]
             for i, cart in enumerate(self.carts):
+                if self.match and isinstance(cart, heavy.HeavyCart):
+                    seat = self.match.seats[i]
+                    seat.stats = replace(seat.stats, role='heavy', number=1, hp=400, watts=100,
+                                         allowance=0, heat=0, cooling=0, speed=0)
+                    seat.total_allowance = 0
                 self.referee.register(i, cart.projectile_type, self.specs[i])
+            self.output = [3. / self.power_limit(i) for i in range(len(self.carts))]
             if self.field == 'ul3':
                 self._update_supply(0)
         if self.rune is not None:
@@ -438,7 +462,11 @@ class World:
 
     @staticmethod
     def _fields(car, control):
-        """Only the articulated drive API accepts turret fields and SI mode."""
+        """Heavy accepts SI motion but has no turret or launcher."""
+        if isinstance(car, heavy.HeavyCart):
+            if len(control) == 8:  # Legacy pre-ramped Heavy input.
+                return control
+            return (*control[:7], False, True) if len(control) > 14 and control[14] else control[:7]
         return control if isinstance(car, (cross.CrossCart, sentry.SentryCart)) else control[:7]
 
     def _limp_drive(self, car, control):
@@ -504,7 +532,11 @@ class World:
                 # Release changed free-joint positions and velocities after feedback.
                 # Rebuild derived state once for all launches, without integrating.
                 mj.mj_step1(self.model, data)
+            for car in self.heavies:
+                data.qfrc_applied[car.arm_v] = data.qfrc_bias[car.arm_v]
             mj.mj_step2(self.model, data)
+            for car in self.heavies:
+                car.constrain(data)
             for car in limping:
                 self._cap_limp_speed(car)
             if self.referee is not None:

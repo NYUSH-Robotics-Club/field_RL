@@ -11,7 +11,7 @@ from pathlib import Path
 import sys
 import threading
 import time
-from .world import World, PERIOD, FIELDS, STOP, lineup
+from .world import CAD, World, PERIOD, FIELDS, STOP, lineup
 from .flash import Flash, Revision
 from .debug_lock import Debugger, DebugLocks, model_key
 from .league import AMMO_LOT, duration
@@ -455,6 +455,14 @@ class Room:
             return
         if op in ('armorVision', 'armorAssist'):
             return self._armor_command(uid, msg)
+        if op == 'heavy_head':
+            seat = self.members[uid]
+            if (seat < 0 or self.cursor is not None or self.pending or self.paused
+                    or self.world.ended or not self.world.alive(seat)
+                    or not hasattr(self.world.carts[seat], 'heavy_head')):
+                raise ValueError('请在驾驶重装时操作机械臂')
+            self.world.carts[seat].heavy_head(msg.get('action', 'toggle'))
+            return
         if op == 'vision':
             seat = self.members[uid]
             if seat < 0:
@@ -550,10 +558,15 @@ class Room:
                 seq = msg.get('inSeq')
                 if seq is not None and (type(seq) is not int or not 0 <= seq < 2**53):
                     raise ValueError('输入序号无效')
-                velocity = (msg.get('velocity') is True or msg.get('velocity_mode') is True) and (
-                    self.world.seat_profiles[self.members[uid]] in ('cross', 'sentry'))
-                bounds = (5., 5., 12.) if velocity else (1., 1., 1.)
+                profile = self.world.seat_profiles[self.members[uid]]
+                velocity = profile in CAD and (msg.get('velocity') is True or msg.get('velocity_mode') is True)
+                legacy = profile == 'heavy' and profile in CAD and msg.get('velocity_cmd') is True and not velocity
+                bounds = (5., 5., 12.) if velocity or legacy else (1., 1., 1.)
                 axes = tuple(scalar(msg.get(k, 0), -cap, cap) for k, cap in zip('flr', bounds))
+                if legacy:
+                    self.controls[uid] = (when, (*axes, True, msg.get('brake') is True, False, False, True),
+                                          'chassis', seq, False)
+                    return
                 posture = msg.get('posture')
                 if posture not in (None, 'extend', 'retract'):
                     raise ValueError('姿态指令无效')

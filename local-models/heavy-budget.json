@@ -1,0 +1,6324 @@
+{
+  "hash": "f113d804a85603ed840d5b8810a852b2f3777479722aaac246d575d9d414951b",
+  "glb": {
+    "bytes": 2131716,
+    "sha256": "ec90035fd46f9557d361f36b5caa7a7384fcae60c7db6a5e2a42cc5e1a939922",
+    "triangles": 157448,
+    "by_group": {
+      "ArmBase": 5286,
+      "ArmLower": 5720,
+      "ArmUpper": 10784,
+      "ArmWrist": 1528,
+      "Carrier0": 5183,
+      "Carrier1": 4521,
+      "Carrier2": 5183,
+      "Carrier3": 4521,
+      "DetachHead": 38710,
+      "Frame": 55282,
+      "Gripper": 3102,
+      "HeadDock": 1592,
+      "JawA": 570,
+      "JawB": 570,
+      "Wheel0": 3584,
+      "Wheel1": 3584,
+      "Wheel2": 4144,
+      "Wheel3": 3584
+    },
+    "triangles_six_copies": 944688,
+    "primitives_per_copy": 18
+  },
+  "total": {
+    "mass_kg": 23.89041680557,
+    "com_m": [
+      -0.05428473801,
+      0.00172815972,
+      0.13765553553
+    ],
+    "inertia_kg_m2": [
+      1.65400344583,
+      1.34478466227,
+      1.4521406485,
+      -0.05849117044,
+      0.137118111,
+      -0.08021873508
+    ]
+  },
+  "source": {
+    "mass_kg": 22.68784810481,
+    "com_m": [
+      -0.03005122147,
+      -0.01034762112,
+      0.07226071284
+    ],
+    "inertia_kg_m2": [
+      0.88710062793,
+      0.92108598847,
+      1.11656599191,
+      -0.0122179371,
+      0.06264713835,
+      0.00800023281
+    ]
+  },
+  "source_bounds_m": [
+    [
+      -0.33801450353,
+      -0.29839510437,
+      -0.16058713212
+    ],
+    [
+      0.32488089041,
+      0.311,
+      0.6263964901
+    ]
+  ],
+  "catalog": {
+    "0": {
+      "name": "DM4310",
+      "count": 3,
+      "assembly": false,
+      "volume_m3": 0.00011430676,
+      "triangles": 3028
+    },
+    "1": {
+      "name": "4310_202409130001.stp.STEP",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 4.89412e-06,
+      "triangles": 10676
+    },
+    "2": {
+      "name": "C0402_D_2.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 5.4e-10,
+      "triangles": 44
+    },
+    "3": {
+      "name": "深沟球轴承10-16-5",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 6.1261e-07,
+      "triangles": 256
+    },
+    "4": {
+      "name": "上图传支架",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 6.8591e-06,
+      "triangles": 1152
+    },
+    "5": {
+      "name": "RoboMaster裁判系统相机图传模块",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.0,
+      "triangles": 130000
+    },
+    "6": {
+      "name": "六面螺母3-8840",
+      "count": 12,
+      "assembly": false,
+      "volume_m3": 2.33381e-06,
+      "triangles": 540
+    },
+    "7": {
+      "name": "claw plate",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 3.27995e-06,
+      "triangles": 1924
+    },
+    "8": {
+      "name": "GH_3-1P25-7X4P05-4P35_H_2.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 7.486e-08,
+      "triangles": 288
+    },
+    "9": {
+      "name": "轮组大梁",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 4.483007e-05,
+      "triangles": 11352
+    },
+    "10": {
+      "name": "J0填充",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00016356271,
+      "triangles": 4152
+    },
+    "11": {
+      "name": "J3-J4连接底座",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.454506e-05,
+      "triangles": 1000
+    },
+    "12": {
+      "name": "R1206-0P65_1.stp",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 3.22e-09,
+      "triangles": 140
+    },
+    "13": {
+      "name": "____________.STEP",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 2.66268e-06,
+      "triangles": 2963
+    },
+    "14": {
+      "name": "单轮组组合体对侧",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        64,
+        70,
+        145,
+        150,
+        169,
+        179,
+        193,
+        208,
+        243,
+        261,
+        276
+      ]
+    },
+    "15": {
+      "name": "侧轮组底版",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 5.442958e-05,
+      "triangles": 2172
+    },
+    "16": {
+      "name": "侧支撑铝梁",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.282422e-05,
+      "triangles": 5872
+    },
+    "17": {
+      "name": "避震-轮组连接",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 5.00175e-06,
+      "triangles": 2408
+    },
+    "18": {
+      "name": "NAUO1__X2_51F853F0_X0_-_X2_62C9.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.07531e-06,
+      "triangles": 5956
+    },
+    "19": {
+      "name": "pitch左轴柱",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.334846e-05,
+      "triangles": 928
+    },
+    "20": {
+      "name": "J7H",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 5.34385e-06,
+      "triangles": 1444
+    },
+    "21": {
+      "name": "单轮组组合体对侧",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        64,
+        70,
+        80,
+        145,
+        150,
+        169,
+        179,
+        193,
+        208,
+        243,
+        261,
+        276
+      ]
+    },
+    "22": {
+      "name": "云台中心-发射器连接下cnc",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.382336e-05,
+      "triangles": 3646
+    },
+    "23": {
+      "name": "J6E",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.76741e-06,
+      "triangles": 1444
+    },
+    "24": {
+      "name": "云台前壳",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00012628466,
+      "triangles": 2964
+    },
+    "25": {
+      "name": "云台中心链接管原件",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00069159309,
+      "triangles": 13984
+    },
+    "26": {
+      "name": "DUOPAN-SG.stp",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 6.4441e-07,
+      "triangles": 1040
+    },
+    "27": {
+      "name": "claw rubber",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 2.663321e-05,
+      "triangles": 576
+    },
+    "28": {
+      "name": "FL6700ZZ",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 4.2239e-07,
+      "triangles": 384
+    },
+    "29": {
+      "name": "C0603_C_2.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.55e-09,
+      "triangles": 44
+    },
+    "30": {
+      "name": "2_ASM",
+      "count": 4,
+      "assembly": true,
+      "children": [
+        41,
+        90,
+        112,
+        140,
+        142,
+        188,
+        271
+      ]
+    },
+    "31": {
+      "name": "4010PV300.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 5.25906e-06,
+      "triangles": 8162
+    },
+    "32": {
+      "name": "assembled servo",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        89,
+        135,
+        263
+      ]
+    },
+    "33": {
+      "name": "J2电机-下板垫片",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.060288e-05,
+      "triangles": 1848
+    },
+    "34": {
+      "name": "C0402_B_2.stp",
+      "count": 6,
+      "assembly": false,
+      "volume_m3": 4.3e-10,
+      "triangles": 44
+    },
+    "35": {
+      "name": "4040PV300.stp.STEP",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 5.25887e-06,
+      "triangles": 8168
+    },
+    "36": {
+      "name": "3508保护壳",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 6.16256e-06,
+      "triangles": 648
+    },
+    "37": {
+      "name": "R0201_2.stp",
+      "count": 33,
+      "assembly": false,
+      "volume_m3": 8e-11,
+      "triangles": 44
+    },
+    "38": {
+      "name": "图传舵机",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        101,
+        267
+      ]
+    },
+    "39": {
+      "name": "DM-J4340P-2EC-V1.1_3d_20260228_1.STEP",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        1,
+        35,
+        52,
+        66,
+        115,
+        132,
+        214,
+        273,
+        320
+      ]
+    },
+    "40": {
+      "name": "J3C",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.541393e-05,
+      "triangles": 1592
+    },
+    "41": {
+      "name": "17",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 5.16855e-06,
+      "triangles": 1378
+    },
+    "42": {
+      "name": "握把",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.770775e-05,
+      "triangles": 688
+    },
+    "43": {
+      "name": "轴承383",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.2959e-07,
+      "triangles": 256
+    },
+    "44": {
+      "name": "传动轮上沿",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.287677e-05,
+      "triangles": 1408
+    },
+    "45": {
+      "name": "PC-F-01-V2-20240821_5.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.6591e-07,
+      "triangles": 664
+    },
+    "46": {
+      "name": "DG_130.stp",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 2.72498e-06,
+      "triangles": 5952
+    },
+    "47": {
+      "name": "25.英雄.底盘.v2.3.1RoboMaster 灯条.v2.3",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.0,
+      "triangles": 163815
+    },
+    "48": {
+      "name": "轮组整体",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        3,
+        9,
+        17,
+        21,
+        109,
+        124,
+        157,
+        249,
+        285,
+        304,
+        310,
+        313,
+        331
+      ]
+    },
+    "49": {
+      "name": "SG_178.stp",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 8.69714e-06,
+      "triangles": 5506
+    },
+    "50": {
+      "name": "J6G",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.79814e-06,
+      "triangles": 548
+    },
+    "51": {
+      "name": "下底版碳纤角板-机械臂",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00011755429,
+      "triangles": 5548
+    },
+    "52": {
+      "name": "DM_4340_3D.stp.STEP",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 9.670605e-05,
+      "triangles": 7808
+    },
+    "53": {
+      "name": "pitch左轴柱卡片",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.08033e-06,
+      "triangles": 652
+    },
+    "54": {
+      "name": "J3齿侧垫片",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 9.896e-07,
+      "triangles": 652
+    },
+    "55": {
+      "name": "后侧钣金外侧板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.309962e-05,
+      "triangles": 3892
+    },
+    "56": {
+      "name": "yaw轴从动轮",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 5.996083e-05,
+      "triangles": 14516
+    },
+    "57": {
+      "name": "__-__10_2_",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 4.15e-09,
+      "triangles": 124
+    },
+    "58": {
+      "name": "夹爪-J",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        7,
+        27,
+        32,
+        82,
+        85,
+        129,
+        231,
+        281
+      ]
+    },
+    "59": {
+      "name": "SOT-23_3-1P9-2P9X1P6-1P25_2.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 4.57e-09,
+      "triangles": 404
+    },
+    "60": {
+      "name": "G43_V1_1_220606A.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.0,
+      "triangles": 111536
+    },
+    "61": {
+      "name": "ZHUTI.stp.STEP",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.0,
+      "triangles": 107263
+    },
+    "62": {
+      "name": "J4B",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 7.06469e-06,
+      "triangles": 540
+    },
+    "63": {
+      "name": "电机夹片",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 6.534e-07,
+      "triangles": 408
+    },
+    "64": {
+      "name": "6061铝合金 3508内嵌加工件",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 1.251069e-05,
+      "triangles": 2384
+    },
+    "65": {
+      "name": "英雄发射器",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        86
+      ]
+    },
+    "66": {
+      "name": "_M2_50001.stp.STEP",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 4.988e-08,
+      "triangles": 10042
+    },
+    "67": {
+      "name": "打印微动开关固定座",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.25301e-06,
+      "triangles": 1144
+    },
+    "68": {
+      "name": "58齿",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.903567e-05,
+      "triangles": 11568
+    },
+    "69": {
+      "name": "侧钣金前侧板",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 5.82837e-06,
+      "triangles": 2796
+    },
+    "70": {
+      "name": "麦轮内板",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 4.474266e-05,
+      "triangles": 1948
+    },
+    "71": {
+      "name": "24.英雄.底盘.车架v1.0.1交互模块固定板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 9.18881e-06,
+      "triangles": 2396
+    },
+    "72": {
+      "name": "云台整体",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        22,
+        25,
+        126,
+        147,
+        155,
+        174,
+        177,
+        221,
+        251
+      ]
+    },
+    "73": {
+      "name": "yaw轴承内下板块",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.778663e-05,
+      "triangles": 3076
+    },
+    "74": {
+      "name": "yaw轴主动轴系",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        206,
+        300,
+        323
+      ]
+    },
+    "75": {
+      "name": "推理滚针轴承40-60-5",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 7.85398e-06,
+      "triangles": 280
+    },
+    "76": {
+      "name": "J5C",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.447758e-05,
+      "triangles": 1592
+    },
+    "77": {
+      "name": "j3轴承外圈盖齿内侧",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.2128e-06,
+      "triangles": 1056
+    },
+    "78": {
+      "name": "J3轴承盖齿侧垫片",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 3.2217e-06,
+      "triangles": 1176
+    },
+    "79": {
+      "name": "左后下底版碳纤角板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00011691335,
+      "triangles": 8036
+    },
+    "80": {
+      "name": "履带动力轮",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00021740379,
+      "triangles": 8032
+    },
+    "81": {
+      "name": "锁止板",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.502731e-05,
+      "triangles": 1686
+    },
+    "82": {
+      "name": "Servo plate",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 4.60327e-06,
+      "triangles": 1508
+    },
+    "83": {
+      "name": "3",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 1.5348e-07,
+      "triangles": 1208
+    },
+    "84": {
+      "name": "成品件摩擦轮胶圈",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.447615e-05,
+      "triangles": 288
+    },
+    "85": {
+      "name": "spacer",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 8.677e-08,
+      "triangles": 256
+    },
+    "86": {
+      "name": "英雄格调",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        67,
+        84,
+        91,
+        134,
+        162,
+        189,
+        209,
+        217,
+        240,
+        244
+      ]
+    },
+    "87": {
+      "name": "新J0被动轴承内上盖",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.330464e-05,
+      "triangles": 1064
+    },
+    "88": {
+      "name": "C形下环壁",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 7.488045e-05,
+      "triangles": 3784
+    },
+    "89": {
+      "name": "main-horn-25T-8holes-3D",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 9.3752e-07,
+      "triangles": 2734
+    },
+    "90": {
+      "name": "24",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 5.013e-08,
+      "triangles": 256
+    },
+    "91": {
+      "name": "成品件摩擦轮轮毂",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.10804e-05,
+      "triangles": 920
+    },
+    "92": {
+      "name": "29齿传动轮",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.217786e-05,
+      "triangles": 5960
+    },
+    "93": {
+      "name": "环形引弹壁",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00041140322,
+      "triangles": 14251
+    },
+    "94": {
+      "name": "J2-J1轴承连接",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 9.93136e-06,
+      "triangles": 1232
+    },
+    "95": {
+      "name": "_M2_5-100001.stp",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 4.988e-08,
+      "triangles": 10042
+    },
+    "96": {
+      "name": "28",
+      "count": 16,
+      "assembly": false,
+      "volume_m3": 3.42e-08,
+      "triangles": 256
+    },
+    "97": {
+      "name": "上底版碳纤角板-机械臂",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 5.727559e-05,
+      "triangles": 4776
+    },
+    "98": {
+      "name": "云台中心-弹舱连接cnc",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 7.783648e-05,
+      "triangles": 7768
+    },
+    "99": {
+      "name": "rds3115-机器人舵机3d图.stp",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        26,
+        46,
+        49,
+        128,
+        203
+      ]
+    },
+    "100": {
+      "name": "J5D",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 8.74702e-06,
+      "triangles": 2044
+    },
+    "101": {
+      "name": "舵机1",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.340755e-05,
+      "triangles": 140
+    },
+    "102": {
+      "name": "小电脑示意图",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00025474219,
+      "triangles": 300
+    },
+    "103": {
+      "name": "侧内垫打印件",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00026483612,
+      "triangles": 1224
+    },
+    "104": {
+      "name": "20-32-10深沟球轴承",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 4.90088e-06,
+      "triangles": 256
+    },
+    "105": {
+      "name": "__-__20",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 2.2551e-07,
+      "triangles": 3164
+    },
+    "106": {
+      "name": "M2_5-L4.stp",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 3.748e-08,
+      "triangles": 500
+    },
+    "107": {
+      "name": "舵机固定打印件",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.095728e-05,
+      "triangles": 3334
+    },
+    "108": {
+      "name": "X322508_2.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 6.24e-09,
+      "triangles": 732
+    },
+    "109": {
+      "name": "管夹",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 5.10382e-06,
+      "triangles": 998
+    },
+    "110": {
+      "name": "J4A",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 3.136775e-05,
+      "triangles": 2476
+    },
+    "111": {
+      "name": "SOD-882_2-1P02X0P62-0P5_2.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.2e-10,
+      "triangles": 44
+    },
+    "112": {
+      "name": "16",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 9.68927e-06,
+      "triangles": 2592
+    },
+    "113": {
+      "name": "C形环壁",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.27472e-05,
+      "triangles": 1972
+    },
+    "114": {
+      "name": "__-__10_1_",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 4.15e-09,
+      "triangles": 124
+    },
+    "115": {
+      "name": "4340_RAU_35050001.stp.STEP",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.05493e-06,
+      "triangles": 3698
+    },
+    "116": {
+      "name": "____-____.STEP",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.81116e-06,
+      "triangles": 1840
+    },
+    "117": {
+      "name": "02_EA230_BATT_CON-M_GPIN_2_1_1.stp",
+      "count": 5,
+      "assembly": false,
+      "volume_m3": 1.329e-08,
+      "triangles": 792
+    },
+    "118": {
+      "name": "后侧钣金内侧板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.170487e-05,
+      "triangles": 4692
+    },
+    "119": {
+      "name": "ASM0001_2.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.26526e-06,
+      "triangles": 1340
+    },
+    "120": {
+      "name": "6-6-40连接件",
+      "count": 8,
+      "assembly": false,
+      "volume_m3": 1.28689e-06,
+      "triangles": 540
+    },
+    "121": {
+      "name": "RM2019裁判系统支撑架AH02",
+      "count": 7,
+      "assembly": false,
+      "volume_m3": 2.508183e-05,
+      "triangles": 5354
+    },
+    "122": {
+      "name": "QRCODE_4X4_1.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.6e-09,
+      "triangles": 12
+    },
+    "123": {
+      "name": "________.STEP",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.83903e-06,
+      "triangles": 140
+    },
+    "124": {
+      "name": "单轮组组合体",
+      "count": 2,
+      "assembly": true,
+      "children": [
+        64,
+        70,
+        145,
+        179,
+        193,
+        208,
+        243,
+        261,
+        276
+      ]
+    },
+    "125": {
+      "name": "XT60-WIRE_3.stp",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.88936e-06,
+      "triangles": 396
+    },
+    "126": {
+      "name": "云台中心-发射器连接上cnc",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.396249e-05,
+      "triangles": 2148
+    },
+    "127": {
+      "name": "PCBJY-B-01-V2-20240821_ASM_11_ASM.stp",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        328,
+        337
+      ]
+    },
+    "128": {
+      "name": "DUOPAN-DG.stp",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 5.6991e-07,
+      "triangles": 912
+    },
+    "129": {
+      "name": "assembled servo",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        89,
+        135,
+        263
+      ]
+    },
+    "130": {
+      "name": "SOD-323_1P7X1P3-1P05_2.stp",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 2.49e-09,
+      "triangles": 304
+    },
+    "131": {
+      "name": "J3",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        40,
+        120,
+        218,
+        247
+      ]
+    },
+    "132": {
+      "name": "M2_5-L6.stp.STEP",
+      "count": 7,
+      "assembly": false,
+      "volume_m3": 4.73e-08,
+      "triangles": 500
+    },
+    "133": {
+      "name": "SOT-23_5-0P95-2P926X1P626-1P25_.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 6.27e-09,
+      "triangles": 820
+    },
+    "134": {
+      "name": "官方-3508无减速箱",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.817671e-05,
+      "triangles": 5068
+    },
+    "135": {
+      "name": "ra8-rp8-rx8-series-3D.STEP",
+      "count": 2,
+      "assembly": true,
+      "children": [
+        13,
+        116,
+        123,
+        175,
+        198,
+        275
+      ]
+    },
+    "136": {
+      "name": "L0603_C_2.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.56e-09,
+      "triangles": 44
+    },
+    "137": {
+      "name": "底盘横管",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 2.984513e-05,
+      "triangles": 256
+    },
+    "138": {
+      "name": "J5B",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.579657e-05,
+      "triangles": 2388
+    },
+    "139": {
+      "name": "j3中轴齿",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.6121e-06,
+      "triangles": 780
+    },
+    "140": {
+      "name": "23",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 2.829337e-05,
+      "triangles": 3708
+    },
+    "141": {
+      "name": "PCB-V02-2024082300_ASM_12_ASM.stp",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        127,
+        172,
+        200,
+        239,
+        250,
+        260,
+        289
+      ]
+    },
+    "142": {
+      "name": "26_ASM",
+      "count": 8,
+      "assembly": true,
+      "children": [
+        96,
+        299
+      ]
+    },
+    "143": {
+      "name": "左前下底版碳纤角板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00011461154,
+      "triangles": 5900
+    },
+    "144": {
+      "name": "侧钣金内侧板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 5.8271e-06,
+      "triangles": 2336
+    },
+    "145": {
+      "name": "麦轮外板固定圈",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 3.93397e-06,
+      "triangles": 808
+    },
+    "146": {
+      "name": "02_EA230_BATT_CON-M_GPIN_1_1.stp",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 1.422e-08,
+      "triangles": 792
+    },
+    "147": {
+      "name": "弹舱底壳",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00010571348,
+      "triangles": 7328
+    },
+    "148": {
+      "name": "J7E",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.16783e-06,
+      "triangles": 680
+    },
+    "149": {
+      "name": "云台后壳",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 9.781869e-05,
+      "triangles": 2004
+    },
+    "150": {
+      "name": "内嵌轴承6809zz",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 6.9247e-06,
+      "triangles": 840
+    },
+    "151": {
+      "name": "J1-J2侧板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.150044e-05,
+      "triangles": 2520
+    },
+    "152": {
+      "name": "侧钣金",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 7.82679e-06,
+      "triangles": 3836
+    },
+    "153": {
+      "name": "yaw轴被动轴系",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        44,
+        56,
+        73,
+        171,
+        199,
+        205,
+        223,
+        224,
+        252
+      ]
+    },
+    "154": {
+      "name": "TP_C1P2_1.stp",
+      "count": 10,
+      "assembly": false,
+      "volume_m3": 1e-11,
+      "triangles": 124
+    },
+    "155": {
+      "name": "弹舱",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        36,
+        43,
+        63,
+        88,
+        93,
+        98,
+        113,
+        164,
+        166,
+        182,
+        222,
+        237,
+        262,
+        265,
+        324
+      ]
+    },
+    "156": {
+      "name": "FL6803ZZ",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.61305e-06,
+      "triangles": 384
+    },
+    "157": {
+      "name": "悬挂垫块",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 4.2462e-05,
+      "triangles": 1892
+    },
+    "158": {
+      "name": "J2-J1轴承连接底座",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.228189e-05,
+      "triangles": 1232
+    },
+    "159": {
+      "name": "_V06-202409130001_ASM_12_ASM.stp",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        141,
+        184
+      ]
+    },
+    "160": {
+      "name": "8009-RAU_5005_外形尺寸-20240809",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        187
+      ]
+    },
+    "161": {
+      "name": "LED_4-1P6X1P6-0P7_3.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.02e-09,
+      "triangles": 364
+    },
+    "162": {
+      "name": "cnc云台摩擦管",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 4.984893e-05,
+      "triangles": 9760
+    },
+    "163": {
+      "name": "J6A",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 8.72846e-06,
+      "triangles": 1692
+    },
+    "164": {
+      "name": "六角铝柱库（1：51）_30",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 6.0185e-07,
+      "triangles": 534
+    },
+    "165": {
+      "name": "J1交叉滚子轴承5008",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.166159e-05,
+      "triangles": 296
+    },
+    "166": {
+      "name": "拨齿",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.064133e-05,
+      "triangles": 4920
+    },
+    "167": {
+      "name": "R0402_2.stp",
+      "count": 3,
+      "assembly": false,
+      "volume_m3": 4.3e-10,
+      "triangles": 44
+    },
+    "168": {
+      "name": "__-__10_3_",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 4.15e-09,
+      "triangles": 124
+    },
+    "169": {
+      "name": "6061铝合金 固定轴承加工件",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 6.24816e-06,
+      "triangles": 1556
+    },
+    "170": {
+      "name": "小装甲带支撑架装配",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        121,
+        335
+      ]
+    },
+    "171": {
+      "name": "yaw轴承外上板块",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.547266e-05,
+      "triangles": 1656
+    },
+    "172": {
+      "name": "XT60-POWER_ASM_11_ASM.stp",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        125,
+        230
+      ]
+    },
+    "173": {
+      "name": "pitch右轴柱",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.156094e-05,
+      "triangles": 1960
+    },
+    "174": {
+      "name": "云台中心后打印垫块",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00033521383,
+      "triangles": 11200
+    },
+    "175": {
+      "name": "3pin____.step.STEP",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 1.408e-07,
+      "triangles": 416
+    },
+    "176": {
+      "name": "NAUO2__X2_52079664_X0_-_X2_62C9.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.2274e-07,
+      "triangles": 1179
+    },
+    "177": {
+      "name": "弹舱后钣金",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.526726e-05,
+      "triangles": 8460
+    },
+    "178": {
+      "name": "侧上盖板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.586284e-05,
+      "triangles": 3924
+    },
+    "179": {
+      "name": "内嵌胀紧套ZZ21—10x20x13",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 3.03334e-06,
+      "triangles": 1872
+    },
+    "180": {
+      "name": "J6D",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.934851e-05,
+      "triangles": 532
+    },
+    "181": {
+      "name": "1_1",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 3.817658e-05,
+      "triangles": 4572
+    },
+    "182": {
+      "name": "C形上环壁",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00014537826,
+      "triangles": 6530
+    },
+    "183": {
+      "name": "PCB_1.stp.STEP",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.0,
+      "triangles": 43810
+    },
+    "184": {
+      "name": "DCJ-V13-20241024_13.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.0,
+      "triangles": 15916
+    },
+    "185": {
+      "name": "图传固定板青春版",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.70436e-05,
+      "triangles": 2184
+    },
+    "186": {
+      "name": "3508转子",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.0,
+      "triangles": 19631
+    },
+    "187": {
+      "name": "8009-RAU_5005_外形尺寸-20240809.stp",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        192,
+        297
+      ]
+    },
+    "188": {
+      "name": "18",
+      "count": 16,
+      "assembly": false,
+      "volume_m3": 2.8914e-07,
+      "triangles": 14844
+    },
+    "189": {
+      "name": "官方-42mm测速模块",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.0,
+      "triangles": 73276
+    },
+    "190": {
+      "name": "3508输出轴",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 5.16876e-06,
+      "triangles": 1326
+    },
+    "191": {
+      "name": "L0402_C_1.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 4.7e-10,
+      "triangles": 44
+    },
+    "192": {
+      "name": "DM_8116_0001.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.053695e-05,
+      "triangles": 6932
+    },
+    "193": {
+      "name": "法兰轴承35-47-7",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 5.75265e-06,
+      "triangles": 400
+    },
+    "194": {
+      "name": "图传舵机",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        99,
+        101
+      ]
+    },
+    "195": {
+      "name": "J5",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        0,
+        76,
+        100,
+        120,
+        138,
+        241,
+        302
+      ]
+    },
+    "196": {
+      "name": "左前上底版碳纤角板",
+      "count": 3,
+      "assembly": false,
+      "volume_m3": 1.877159e-05,
+      "triangles": 1596
+    },
+    "197": {
+      "name": "J7C",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.149483e-05,
+      "triangles": 1996
+    },
+    "198": {
+      "name": "______.step.STEP",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 3.41e-07,
+      "triangles": 1742
+    },
+    "199": {
+      "name": "轴承内壁打印件",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 4.806166e-05,
+      "triangles": 288
+    },
+    "200": {
+      "name": "01_EA230_BATT_CON-M_ASM_1_ASM_1_ASM.stp",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        117,
+        146,
+        220
+      ]
+    },
+    "201": {
+      "name": "云带锁止舵机部",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        81,
+        107,
+        194
+      ]
+    },
+    "202": {
+      "name": "25.英雄.底盘.v2.3.1RoboMaster 场地交互模块 FI02 2020 .step.v2.3",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 7.408669e-05,
+      "triangles": 12098
+    },
+    "203": {
+      "name": "GE_57.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.392e-07,
+      "triangles": 9178
+    },
+    "204": {
+      "name": "ESD0201_1.stp",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 6e-11,
+      "triangles": 76
+    },
+    "205": {
+      "name": "yaw轴承内上板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.883542e-05,
+      "triangles": 1408
+    },
+    "206": {
+      "name": "DM-J4310P-2EC-V1.1_3d_20260228_1.stp",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        31,
+        60,
+        95,
+        106,
+        301,
+        314,
+        318
+      ]
+    },
+    "207": {
+      "name": "右支架-电机3-50螺柱",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 6.2832e-07,
+      "triangles": 256
+    },
+    "208": {
+      "name": "6061铝合金 麦轮外侧机加工",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 2.091837e-05,
+      "triangles": 3008
+    },
+    "209": {
+      "name": "碳云台发射轮垫板",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 4.42512e-06,
+      "triangles": 784
+    },
+    "210": {
+      "name": "battery_asm.stp",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        159
+      ]
+    },
+    "211": {
+      "name": "图传上部青春版",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        4,
+        5,
+        6,
+        185,
+        213,
+        286,
+        292
+      ]
+    },
+    "212": {
+      "name": "3508内垫环",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 7.316e-07,
+      "triangles": 384
+    },
+    "213": {
+      "name": "图传舵机固定",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.694763e-05,
+      "triangles": 3506
+    },
+    "214": {
+      "name": "M2_5-L4.stp.STEP",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 3.748e-08,
+      "triangles": 500
+    },
+    "215": {
+      "name": "J2-J3电机内侧板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.821712e-05,
+      "triangles": 3772
+    },
+    "216": {
+      "name": "4_ASM",
+      "count": 4,
+      "assembly": true,
+      "children": [
+        57,
+        105,
+        114,
+        168
+      ]
+    },
+    "217": {
+      "name": "成品件-微动开关3-10mm",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.22794e-06,
+      "triangles": 1180
+    },
+    "218": {
+      "name": "J3B",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.145139e-05,
+      "triangles": 2644
+    },
+    "219": {
+      "name": "后侧钣金后侧板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 7.40036e-06,
+      "triangles": 3636
+    },
+    "220": {
+      "name": "02_EA230_BATT_CON-M_HOUSING_1_1.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 6.1728e-07,
+      "triangles": 2264
+    },
+    "221": {
+      "name": "弹舱前钣金",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.472213e-05,
+      "triangles": 9168
+    },
+    "222": {
+      "name": "3508电机",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        186,
+        190,
+        212,
+        277,
+        321
+      ]
+    },
+    "223": {
+      "name": "yaw轴承外下板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 6.07584e-06,
+      "triangles": 1456
+    },
+    "224": {
+      "name": "24线小滑环",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.381054e-05,
+      "triangles": 904
+    },
+    "225": {
+      "name": "前部底版",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 6.638408e-05,
+      "triangles": 4652
+    },
+    "226": {
+      "name": "J1-J2下连接",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 4.348105e-05,
+      "triangles": 3072
+    },
+    "227": {
+      "name": "J2 细交叉滚子轴承6008",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.367221e-05,
+      "triangles": 320
+    },
+    "228": {
+      "name": "J6F",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.87547e-06,
+      "triangles": 1664
+    },
+    "229": {
+      "name": "侧钣金外侧板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.160903e-05,
+      "triangles": 3612
+    },
+    "230": {
+      "name": "XT60H-F_V02_3D_ASM_1_ASM.stp",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        18,
+        176,
+        279,
+        332
+      ]
+    },
+    "231": {
+      "name": "HexStandoffM3x40.step",
+      "count": 3,
+      "assembly": false,
+      "volume_m3": 7.2181e-07,
+      "triangles": 711
+    },
+    "232": {
+      "name": "J4D",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 4.00133e-06,
+      "triangles": 1048
+    },
+    "233": {
+      "name": "C0805_D_2.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 4.45e-09,
+      "triangles": 44
+    },
+    "234": {
+      "name": "battery_asm",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        210
+      ]
+    },
+    "235": {
+      "name": "底盘大梁",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 4.996995e-05,
+      "triangles": 15408
+    },
+    "236": {
+      "name": "云带锁止舵机部",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        38,
+        81,
+        107
+      ]
+    },
+    "237": {
+      "name": "电机法兰",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 8.30748e-06,
+      "triangles": 2294
+    },
+    "238": {
+      "name": "J0从动轮垫块",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.769911e-05,
+      "triangles": 1048
+    },
+    "239": {
+      "name": "YC_ST_LL000099_03_1.stp",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 3.053e-08,
+      "triangles": 2568
+    },
+    "240": {
+      "name": "碳云台摩擦轮固定板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.170423e-05,
+      "triangles": 3880
+    },
+    "241": {
+      "name": "80mm圆柱",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 3.93975e-06,
+      "triangles": 380
+    },
+    "242": {
+      "name": "DO-214AC_2-4P65X2P8-2P42_2.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.825e-08,
+      "triangles": 360
+    },
+    "243": {
+      "name": "【官方物资】M3508电机",
+      "count": 4,
+      "assembly": true,
+      "children": [
+        30,
+        83,
+        181,
+        216
+      ]
+    },
+    "244": {
+      "name": "碳云台摩擦轮电机上固定板.step",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.376053e-05,
+      "triangles": 2766
+    },
+    "245": {
+      "name": "下底版碳纤角板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00011530984,
+      "triangles": 5384
+    },
+    "246": {
+      "name": "J0主动轮垫块",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 4.87732e-06,
+      "triangles": 916
+    },
+    "247": {
+      "name": "DM4340P",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00013987054,
+      "triangles": 2748
+    },
+    "248": {
+      "name": "侧支撑铝梁上垫块",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.91467e-05,
+      "triangles": 1876
+    },
+    "249": {
+      "name": "轮组-装甲板垫片",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 2.803653e-05,
+      "triangles": 2684
+    },
+    "250": {
+      "name": "PCBJY-F-01-V2-20240821_ASM_13_ASM.stp",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        45,
+        325
+      ]
+    },
+    "251": {
+      "name": "弹舱侧钣金",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.494776e-05,
+      "triangles": 7236
+    },
+    "252": {
+      "name": "9008轴承",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.970407e-05,
+      "triangles": 384
+    },
+    "253": {
+      "name": "J7",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        0,
+        20,
+        28,
+        148,
+        197,
+        306
+      ]
+    },
+    "254": {
+      "name": "右前侧钣金外侧板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.086152e-05,
+      "triangles": 2772
+    },
+    "255": {
+      "name": "六角铝柱库（1：51）_35",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 7.0002e-07,
+      "triangles": 534
+    },
+    "256": {
+      "name": "滚针推力轴承30474",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 4.64642e-06,
+      "triangles": 272
+    },
+    "257": {
+      "name": "DM4340",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00013258671,
+      "triangles": 2748
+    },
+    "258": {
+      "name": "40-62-12法兰轴承",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.736487e-05,
+      "triangles": 440
+    },
+    "259": {
+      "name": "29齿机械臂",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.417144e-05,
+      "triangles": 6356
+    },
+    "260": {
+      "name": "PCB-02-20241008_ASM_2_ASM.stp",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        2,
+        8,
+        12,
+        29,
+        34,
+        37,
+        59,
+        108,
+        111,
+        119,
+        122,
+        130,
+        133,
+        136,
+        154,
+        161,
+        167,
+        191,
+        204,
+        233,
+        242,
+        270,
+        294,
+        298,
+        305,
+        308,
+        312,
+        317,
+        319
+      ]
+    },
+    "261": {
+      "name": "hexroll麦轮",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 0.00037891541,
+      "triangles": 69178
+    },
+    "262": {
+      "name": "光电开关",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.20898e-06,
+      "triangles": 300
+    },
+    "263": {
+      "name": "assistant-horn-25T-8holes-3D",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 8.8731e-07,
+      "triangles": 1504
+    },
+    "264": {
+      "name": "J1-J2侧板-2",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 2.908545e-05,
+      "triangles": 1728
+    },
+    "265": {
+      "name": "六角铝柱库（1：51）_17",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.4659e-07,
+      "triangles": 536
+    },
+    "266": {
+      "name": "J3轴承盖齿侧内垫板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.64934e-06,
+      "triangles": 652
+    },
+    "267": {
+      "name": "rds3115-机器人舵机3d图.stp",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        26,
+        46,
+        49,
+        128
+      ]
+    },
+    "268": {
+      "name": "云台左支架",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 9.157955e-05,
+      "triangles": 5016
+    },
+    "269": {
+      "name": "J3轴承盖齿侧",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 2.97509e-06,
+      "triangles": 1048
+    },
+    "270": {
+      "name": "R0805_2.stp",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 2.99e-09,
+      "triangles": 44
+    },
+    "271": {
+      "name": "25",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 9.251e-08,
+      "triangles": 572
+    },
+    "272": {
+      "name": "云台改",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        6,
+        19,
+        53,
+        65,
+        72,
+        75,
+        173,
+        201,
+        207,
+        211,
+        236,
+        256,
+        258,
+        268,
+        274,
+        280,
+        284,
+        287,
+        329,
+        333
+      ]
+    },
+    "273": {
+      "name": "_M2_5-60001.stp.STEP",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 1.965e-08,
+      "triangles": 5284
+    },
+    "274": {
+      "name": "云台右支架",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00010245849,
+      "triangles": 8936
+    },
+    "275": {
+      "name": "____________-0.STEP",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.63853e-06,
+      "triangles": 3396
+    },
+    "276": {
+      "name": "麦轮外板",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 4.668942e-05,
+      "triangles": 1752
+    },
+    "277": {
+      "name": "3508端盖",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.304135e-05,
+      "triangles": 13344
+    },
+    "278": {
+      "name": "小装甲带支撑架装配",
+      "count": 3,
+      "assembly": true,
+      "children": [
+        121,
+        335
+      ]
+    },
+    "279": {
+      "name": "NAUO3__X2_52079664_X0_-_X2_62C9.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.2274e-07,
+      "triangles": 1181
+    },
+    "280": {
+      "name": "云台左侧板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 5.770178e-05,
+      "triangles": 5052
+    },
+    "281": {
+      "name": "Back Plate",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.543748e-05,
+      "triangles": 2360
+    },
+    "282": {
+      "name": "J6",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        0,
+        23,
+        120,
+        163,
+        180,
+        228,
+        309
+      ]
+    },
+    "283": {
+      "name": "轮组整体",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        3,
+        9,
+        14,
+        17,
+        109,
+        124,
+        157,
+        249,
+        285,
+        304,
+        310,
+        313,
+        331
+      ]
+    },
+    "284": {
+      "name": "pitch电机底架",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.300663e-05,
+      "triangles": 1484
+    },
+    "285": {
+      "name": "推力球轴承10-26-11",
+      "count": 8,
+      "assembly": false,
+      "volume_m3": 4.97628e-06,
+      "triangles": 256
+    },
+    "286": {
+      "name": "图传上固定板青春版",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.110569e-05,
+      "triangles": 2064
+    },
+    "287": {
+      "name": "云台底板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 9.894992e-05,
+      "triangles": 3720
+    },
+    "288": {
+      "name": "J2电机轴承连接底座",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 5.98074e-05,
+      "triangles": 3148
+    },
+    "289": {
+      "name": "RUBRING-V01-20240614_4.stp",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 6.169e-08,
+      "triangles": 768
+    },
+    "290": {
+      "name": "底盘放大版",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        6,
+        10,
+        11,
+        15,
+        16,
+        24,
+        33,
+        39,
+        42,
+        47,
+        48,
+        50,
+        51,
+        54,
+        55,
+        58,
+        68,
+        69,
+        71,
+        74,
+        77,
+        78,
+        79,
+        87,
+        92,
+        94,
+        97,
+        102,
+        103,
+        104,
+        109,
+        118,
+        131,
+        137,
+        139,
+        143,
+        144,
+        149,
+        151,
+        152,
+        153,
+        158,
+        160,
+        165,
+        170,
+        178,
+        195,
+        196,
+        202,
+        215,
+        219,
+        225,
+        226,
+        227,
+        229,
+        234,
+        235,
+        238,
+        245,
+        246,
+        248,
+        253,
+        254,
+        255,
+        259,
+        264,
+        266,
+        269,
+        272,
+        278,
+        282,
+        283,
+        288,
+        293,
+        295,
+        296,
+        303,
+        307,
+        315,
+        316,
+        326,
+        327,
+        336
+      ]
+    },
+    "291": {
+      "name": "dm-j10010l-0730_1.STEP",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        311
+      ]
+    },
+    "292": {
+      "name": "图传下架",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.775344e-05,
+      "triangles": 964
+    },
+    "293": {
+      "name": "J3被动轮主轴",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.012692e-05,
+      "triangles": 652
+    },
+    "294": {
+      "name": "F1206_2.stp",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 7.68e-09,
+      "triangles": 192
+    },
+    "295": {
+      "name": "后部底版",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.00011241635,
+      "triangles": 5224
+    },
+    "296": {
+      "name": "侧铝梁下填充",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.64541e-05,
+      "triangles": 540
+    },
+    "297": {
+      "name": "8009-RAU_5005_000.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 0.0,
+      "triangles": 11741
+    },
+    "298": {
+      "name": "SOT-23_3-1P9-3X1P4-1P15_2.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 4.6e-09,
+      "triangles": 404
+    },
+    "299": {
+      "name": "27",
+      "count": 8,
+      "assembly": false,
+      "volume_m3": 1.6075e-06,
+      "triangles": 3674
+    },
+    "300": {
+      "name": "yaw主动轮垫片",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 4.8702e-06,
+      "triangles": 916
+    },
+    "301": {
+      "name": "M2_5-L6.stp",
+      "count": 7,
+      "assembly": false,
+      "volume_m3": 4.73e-08,
+      "triangles": 500
+    },
+    "302": {
+      "name": "J5A",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.564926e-05,
+      "triangles": 804
+    },
+    "303": {
+      "name": "主梁垫片",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.776438e-05,
+      "triangles": 1068
+    },
+    "304": {
+      "name": "轮组铝管垫片",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 2.710109e-05,
+      "triangles": 1048
+    },
+    "305": {
+      "name": "HOLE_PC6DC3P5_2.stp",
+      "count": 2,
+      "assembly": false,
+      "volume_m3": 1.9e-10,
+      "triangles": 256
+    },
+    "306": {
+      "name": "J7G",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 5.00613e-06,
+      "triangles": 1328
+    },
+    "307": {
+      "name": "J2-J3电机侧板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.668089e-05,
+      "triangles": 3772
+    },
+    "308": {
+      "name": "TP_C1_2.stp",
+      "count": 9,
+      "assembly": false,
+      "volume_m3": 1e-11,
+      "triangles": 124
+    },
+    "309": {
+      "name": "J6B",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.894944e-05,
+      "triangles": 1216
+    },
+    "310": {
+      "name": "轴承支撑夹板",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 1.71295e-06,
+      "triangles": 988
+    },
+    "311": {
+      "name": "dm-j10010l-0730_1.stp.STEP",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        61,
+        183,
+        322
+      ]
+    },
+    "312": {
+      "name": "C0201_A_2.stp",
+      "count": 7,
+      "assembly": false,
+      "volume_m3": 7e-11,
+      "triangles": 44
+    },
+    "313": {
+      "name": "铝管装甲板部垫片",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 2.707115e-05,
+      "triangles": 292
+    },
+    "314": {
+      "name": "4310_-RAU_3505_3D0001.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 9.160723e-05,
+      "triangles": 7923
+    },
+    "315": {
+      "name": "J4",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        62,
+        110,
+        120,
+        156,
+        232,
+        257,
+        330,
+        334
+      ]
+    },
+    "316": {
+      "name": "dm-j10010l-0730_1",
+      "count": 1,
+      "assembly": true,
+      "children": [
+        291
+      ]
+    },
+    "317": {
+      "name": "QFN_29-0P4-4X4-0P9-H2P8X2P8_2.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.418e-08,
+      "triangles": 1488
+    },
+    "318": {
+      "name": "4310_202409130001.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 4.89412e-06,
+      "triangles": 10682
+    },
+    "319": {
+      "name": "SOD-523_2-1P2X0P8-0P77_2.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 9.1e-10,
+      "triangles": 84
+    },
+    "320": {
+      "name": "4340__3D_20240814_1_2_3.stp.STEP",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.68846e-06,
+      "triangles": 20046
+    },
+    "321": {
+      "name": "3508箱体",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.829338e-05,
+      "triangles": 4384
+    },
+    "322": {
+      "name": "HOUGAI.stp.STEP",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.423685e-05,
+      "triangles": 27983
+    },
+    "323": {
+      "name": "yaw轴主动轮",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 6.333407e-05,
+      "triangles": 11936
+    },
+    "324": {
+      "name": "拨盘电机座",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.128681e-05,
+      "triangles": 1836
+    },
+    "325": {
+      "name": "EVA-F-01-V2-20240821_9.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 2.63101e-06,
+      "triangles": 880
+    },
+    "326": {
+      "name": "后右侧钣金内侧板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 9.08683e-06,
+      "triangles": 2972
+    },
+    "327": {
+      "name": "中心yaw垫板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 7.53777e-05,
+      "triangles": 3376
+    },
+    "328": {
+      "name": "EVA-B-01-V2-20240821_4.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 9.3091e-07,
+      "triangles": 732
+    },
+    "329": {
+      "name": "法兰轴承垫圈",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.06305e-06,
+      "triangles": 312
+    },
+    "330": {
+      "name": "J4C",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.82492e-05,
+      "triangles": 2748
+    },
+    "331": {
+      "name": "成品件-避震器3-85mm加粗中轴",
+      "count": 8,
+      "assembly": false,
+      "volume_m3": 1.528039e-05,
+      "triangles": 29832
+    },
+    "332": {
+      "name": "XT60H-_X2_540E76D6_X0_-1_X2_51F.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.9879e-07,
+      "triangles": 4228
+    },
+    "333": {
+      "name": "云台右侧板",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 5.982002e-05,
+      "triangles": 4388
+    },
+    "334": {
+      "name": "65mm圆柱",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 3.18577e-06,
+      "triangles": 380
+    },
+    "335": {
+      "name": "RM2019裁判系统装甲模块AM02",
+      "count": 4,
+      "assembly": false,
+      "volume_m3": 0.00010595841,
+      "triangles": 32024
+    },
+    "336": {
+      "name": "J2电机轴承连接盖",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.987921e-05,
+      "triangles": 1576
+    },
+    "337": {
+      "name": "PC-B-01-V2-20240821_8.stp",
+      "count": 1,
+      "assembly": false,
+      "volume_m3": 1.5523e-07,
+      "triangles": 208
+    }
+  },
+  "instances": [
+    {
+      "part": 235,
+      "usage": [
+        2739795
+      ],
+      "group": "Frame",
+      "kg": 0.13491885785,
+      "kind": "aluminum"
+    },
+    {
+      "part": 235,
+      "usage": [
+        2739796
+      ],
+      "group": "Frame",
+      "kg": 0.13491885785,
+      "kind": "aluminum"
+    },
+    {
+      "part": 137,
+      "usage": [
+        2739797
+      ],
+      "group": "Frame",
+      "kg": 0.08058185156,
+      "kind": "aluminum"
+    },
+    {
+      "part": 137,
+      "usage": [
+        2739798
+      ],
+      "group": "Frame",
+      "kg": 0.08058185156,
+      "kind": "aluminum"
+    },
+    {
+      "part": 109,
+      "usage": [
+        2739799
+      ],
+      "group": "Frame",
+      "kg": 0.01378032306,
+      "kind": "aluminum"
+    },
+    {
+      "part": 109,
+      "usage": [
+        2739800
+      ],
+      "group": "Frame",
+      "kg": 0.01378032306,
+      "kind": "aluminum"
+    },
+    {
+      "part": 9,
+      "usage": [
+        2739801,
+        2740308
+      ],
+      "group": "Frame",
+      "kg": 0.12104118244,
+      "kind": "aluminum"
+    },
+    {
+      "part": 3,
+      "usage": [
+        2739801,
+        2740309
+      ],
+      "group": "Frame",
+      "kg": 0.00480899295,
+      "kind": "steel"
+    },
+    {
+      "part": 285,
+      "usage": [
+        2739801,
+        2740310
+      ],
+      "group": "Frame",
+      "kg": 0.03906381969,
+      "kind": "steel"
+    },
+    {
+      "part": 3,
+      "usage": [
+        2739801,
+        2740311
+      ],
+      "group": "Frame",
+      "kg": 0.00480899295,
+      "kind": "steel"
+    },
+    {
+      "part": 285,
+      "usage": [
+        2739801,
+        2740312
+      ],
+      "group": "Frame",
+      "kg": 0.03906381969,
+      "kind": "steel"
+    },
+    {
+      "part": 261,
+      "usage": [
+        2739801,
+        2740313,
+        2740343
+      ],
+      "group": "Wheel3",
+      "kg": 0.39,
+      "kind": "unit"
+    },
+    {
+      "part": 64,
+      "usage": [
+        2739801,
+        2740313,
+        2740344
+      ],
+      "group": "Wheel3",
+      "kg": 0.03377885896,
+      "kind": "aluminum"
+    },
+    {
+      "part": 208,
+      "usage": [
+        2739801,
+        2740313,
+        2740345
+      ],
+      "group": "Wheel3",
+      "kg": 0.0564796077,
+      "kind": "aluminum"
+    },
+    {
+      "part": 243,
+      "usage": [
+        2739801,
+        2740313,
+        2740346
+      ],
+      "group": "Carrier3",
+      "kg": 0.365,
+      "kind": "unit"
+    },
+    {
+      "part": 193,
+      "usage": [
+        2739801,
+        2740313,
+        2740347
+      ],
+      "group": "Carrier3",
+      "kg": 0.04515829346,
+      "kind": "steel"
+    },
+    {
+      "part": 276,
+      "usage": [
+        2739801,
+        2740313,
+        2740348
+      ],
+      "group": "Carrier3",
+      "kg": 0.07236859943,
+      "kind": "carbon"
+    },
+    {
+      "part": 145,
+      "usage": [
+        2739801,
+        2740313,
+        2740349
+      ],
+      "group": "Carrier3",
+      "kg": 0.01062170591,
+      "kind": "aluminum"
+    },
+    {
+      "part": 179,
+      "usage": [
+        2739801,
+        2740313,
+        2740350
+      ],
+      "group": "Wheel3",
+      "kg": 0.02381173871,
+      "kind": "steel"
+    },
+    {
+      "part": 70,
+      "usage": [
+        2739801,
+        2740313,
+        2740351
+      ],
+      "group": "Carrier3",
+      "kg": 0.0693511243,
+      "kind": "carbon"
+    },
+    {
+      "part": 304,
+      "usage": [
+        2739801,
+        2740314
+      ],
+      "group": "Frame",
+      "kg": 0.07317295467,
+      "kind": "aluminum"
+    },
+    {
+      "part": 249,
+      "usage": [
+        2739801,
+        2740315
+      ],
+      "group": "Frame",
+      "kg": 0.07569864335,
+      "kind": "aluminum"
+    },
+    {
+      "part": 313,
+      "usage": [
+        2739801,
+        2740316
+      ],
+      "group": "Frame",
+      "kg": 0.07309210636,
+      "kind": "aluminum"
+    },
+    {
+      "part": 331,
+      "usage": [
+        2739801,
+        2740317
+      ],
+      "group": "Frame",
+      "kg": 0.038,
+      "kind": "unit"
+    },
+    {
+      "part": 109,
+      "usage": [
+        2739801,
+        2740318
+      ],
+      "group": "Frame",
+      "kg": 0.01378032306,
+      "kind": "aluminum"
+    },
+    {
+      "part": 17,
+      "usage": [
+        2739801,
+        2740319
+      ],
+      "group": "Frame",
+      "kg": 0.0135047364,
+      "kind": "aluminum"
+    },
+    {
+      "part": 331,
+      "usage": [
+        2739801,
+        2740320
+      ],
+      "group": "Frame",
+      "kg": 0.038,
+      "kind": "unit"
+    },
+    {
+      "part": 261,
+      "usage": [
+        2739801,
+        2740321,
+        2740332
+      ],
+      "group": "Wheel0",
+      "kg": 0.39,
+      "kind": "unit"
+    },
+    {
+      "part": 64,
+      "usage": [
+        2739801,
+        2740321,
+        2740333
+      ],
+      "group": "Wheel0",
+      "kg": 0.03377885896,
+      "kind": "aluminum"
+    },
+    {
+      "part": 169,
+      "usage": [
+        2739801,
+        2740321,
+        2740334
+      ],
+      "group": "Carrier0",
+      "kg": 0.01687002268,
+      "kind": "aluminum"
+    },
+    {
+      "part": 208,
+      "usage": [
+        2739801,
+        2740321,
+        2740335
+      ],
+      "group": "Wheel0",
+      "kg": 0.0564796077,
+      "kind": "aluminum"
+    },
+    {
+      "part": 150,
+      "usage": [
+        2739801,
+        2740321,
+        2740336
+      ],
+      "group": "Carrier0",
+      "kg": 0.05435888344,
+      "kind": "steel"
+    },
+    {
+      "part": 243,
+      "usage": [
+        2739801,
+        2740321,
+        2740337
+      ],
+      "group": "Carrier0",
+      "kg": 0.365,
+      "kind": "unit"
+    },
+    {
+      "part": 193,
+      "usage": [
+        2739801,
+        2740321,
+        2740338
+      ],
+      "group": "Carrier0",
+      "kg": 0.04515829346,
+      "kind": "steel"
+    },
+    {
+      "part": 276,
+      "usage": [
+        2739801,
+        2740321,
+        2740339
+      ],
+      "group": "Carrier0",
+      "kg": 0.07236859943,
+      "kind": "carbon"
+    },
+    {
+      "part": 145,
+      "usage": [
+        2739801,
+        2740321,
+        2740340
+      ],
+      "group": "Carrier0",
+      "kg": 0.01062170591,
+      "kind": "aluminum"
+    },
+    {
+      "part": 179,
+      "usage": [
+        2739801,
+        2740321,
+        2740341
+      ],
+      "group": "Wheel0",
+      "kg": 0.02381173871,
+      "kind": "steel"
+    },
+    {
+      "part": 70,
+      "usage": [
+        2739801,
+        2740321,
+        2740342
+      ],
+      "group": "Carrier0",
+      "kg": 0.0693511243,
+      "kind": "carbon"
+    },
+    {
+      "part": 313,
+      "usage": [
+        2739801,
+        2740322
+      ],
+      "group": "Frame",
+      "kg": 0.07309210636,
+      "kind": "aluminum"
+    },
+    {
+      "part": 285,
+      "usage": [
+        2739801,
+        2740323
+      ],
+      "group": "Frame",
+      "kg": 0.03906381969,
+      "kind": "steel"
+    },
+    {
+      "part": 285,
+      "usage": [
+        2739801,
+        2740324
+      ],
+      "group": "Frame",
+      "kg": 0.03906381969,
+      "kind": "steel"
+    },
+    {
+      "part": 304,
+      "usage": [
+        2739801,
+        2740325
+      ],
+      "group": "Frame",
+      "kg": 0.07317295467,
+      "kind": "aluminum"
+    },
+    {
+      "part": 17,
+      "usage": [
+        2739801,
+        2740326
+      ],
+      "group": "Frame",
+      "kg": 0.0135047364,
+      "kind": "aluminum"
+    },
+    {
+      "part": 331,
+      "usage": [
+        2739801,
+        2740327
+      ],
+      "group": "Frame",
+      "kg": 0.038,
+      "kind": "unit"
+    },
+    {
+      "part": 331,
+      "usage": [
+        2739801,
+        2740328
+      ],
+      "group": "Frame",
+      "kg": 0.038,
+      "kind": "unit"
+    },
+    {
+      "part": 157,
+      "usage": [
+        2739801,
+        2740329
+      ],
+      "group": "Frame",
+      "kg": 0.11464740688,
+      "kind": "aluminum"
+    },
+    {
+      "part": 310,
+      "usage": [
+        2739801,
+        2740330
+      ],
+      "group": "Frame",
+      "kg": 0.00462497112,
+      "kind": "aluminum"
+    },
+    {
+      "part": 310,
+      "usage": [
+        2739801,
+        2740331
+      ],
+      "group": "Frame",
+      "kg": 0.00462497112,
+      "kind": "aluminum"
+    },
+    {
+      "part": 9,
+      "usage": [
+        2739802,
+        2740272
+      ],
+      "group": "Frame",
+      "kg": 0.12104118244,
+      "kind": "aluminum"
+    },
+    {
+      "part": 3,
+      "usage": [
+        2739802,
+        2740273
+      ],
+      "group": "Frame",
+      "kg": 0.00480899295,
+      "kind": "steel"
+    },
+    {
+      "part": 285,
+      "usage": [
+        2739802,
+        2740274
+      ],
+      "group": "Frame",
+      "kg": 0.03906381969,
+      "kind": "steel"
+    },
+    {
+      "part": 3,
+      "usage": [
+        2739802,
+        2740275
+      ],
+      "group": "Frame",
+      "kg": 0.00480899295,
+      "kind": "steel"
+    },
+    {
+      "part": 285,
+      "usage": [
+        2739802,
+        2740276
+      ],
+      "group": "Frame",
+      "kg": 0.03906381969,
+      "kind": "steel"
+    },
+    {
+      "part": 261,
+      "usage": [
+        2739802,
+        2740277,
+        2740343
+      ],
+      "group": "Wheel1",
+      "kg": 0.39,
+      "kind": "unit"
+    },
+    {
+      "part": 64,
+      "usage": [
+        2739802,
+        2740277,
+        2740344
+      ],
+      "group": "Wheel1",
+      "kg": 0.03377885896,
+      "kind": "aluminum"
+    },
+    {
+      "part": 208,
+      "usage": [
+        2739802,
+        2740277,
+        2740345
+      ],
+      "group": "Wheel1",
+      "kg": 0.0564796077,
+      "kind": "aluminum"
+    },
+    {
+      "part": 243,
+      "usage": [
+        2739802,
+        2740277,
+        2740346
+      ],
+      "group": "Carrier1",
+      "kg": 0.365,
+      "kind": "unit"
+    },
+    {
+      "part": 193,
+      "usage": [
+        2739802,
+        2740277,
+        2740347
+      ],
+      "group": "Carrier1",
+      "kg": 0.04515829346,
+      "kind": "steel"
+    },
+    {
+      "part": 276,
+      "usage": [
+        2739802,
+        2740277,
+        2740348
+      ],
+      "group": "Carrier1",
+      "kg": 0.07236859943,
+      "kind": "carbon"
+    },
+    {
+      "part": 145,
+      "usage": [
+        2739802,
+        2740277,
+        2740349
+      ],
+      "group": "Carrier1",
+      "kg": 0.01062170591,
+      "kind": "aluminum"
+    },
+    {
+      "part": 179,
+      "usage": [
+        2739802,
+        2740277,
+        2740350
+      ],
+      "group": "Wheel1",
+      "kg": 0.02381173871,
+      "kind": "steel"
+    },
+    {
+      "part": 70,
+      "usage": [
+        2739802,
+        2740277,
+        2740351
+      ],
+      "group": "Carrier1",
+      "kg": 0.0693511243,
+      "kind": "carbon"
+    },
+    {
+      "part": 304,
+      "usage": [
+        2739802,
+        2740278
+      ],
+      "group": "Frame",
+      "kg": 0.07317295467,
+      "kind": "aluminum"
+    },
+    {
+      "part": 249,
+      "usage": [
+        2739802,
+        2740279
+      ],
+      "group": "Frame",
+      "kg": 0.07569864335,
+      "kind": "aluminum"
+    },
+    {
+      "part": 313,
+      "usage": [
+        2739802,
+        2740280
+      ],
+      "group": "Frame",
+      "kg": 0.07309210636,
+      "kind": "aluminum"
+    },
+    {
+      "part": 331,
+      "usage": [
+        2739802,
+        2740281
+      ],
+      "group": "Frame",
+      "kg": 0.038,
+      "kind": "unit"
+    },
+    {
+      "part": 109,
+      "usage": [
+        2739802,
+        2740282
+      ],
+      "group": "Frame",
+      "kg": 0.01378032306,
+      "kind": "aluminum"
+    },
+    {
+      "part": 17,
+      "usage": [
+        2739802,
+        2740283
+      ],
+      "group": "Frame",
+      "kg": 0.0135047364,
+      "kind": "aluminum"
+    },
+    {
+      "part": 331,
+      "usage": [
+        2739802,
+        2740284
+      ],
+      "group": "Frame",
+      "kg": 0.038,
+      "kind": "unit"
+    },
+    {
+      "part": 261,
+      "usage": [
+        2739802,
+        2740285,
+        2740296
+      ],
+      "group": "Wheel2",
+      "kg": 0.39,
+      "kind": "unit"
+    },
+    {
+      "part": 64,
+      "usage": [
+        2739802,
+        2740285,
+        2740297
+      ],
+      "group": "Wheel2",
+      "kg": 0.03377885896,
+      "kind": "aluminum"
+    },
+    {
+      "part": 169,
+      "usage": [
+        2739802,
+        2740285,
+        2740298
+      ],
+      "group": "Carrier2",
+      "kg": 0.01687002268,
+      "kind": "aluminum"
+    },
+    {
+      "part": 208,
+      "usage": [
+        2739802,
+        2740285,
+        2740299
+      ],
+      "group": "Wheel2",
+      "kg": 0.0564796077,
+      "kind": "aluminum"
+    },
+    {
+      "part": 150,
+      "usage": [
+        2739802,
+        2740285,
+        2740300
+      ],
+      "group": "Carrier2",
+      "kg": 0.05435888344,
+      "kind": "steel"
+    },
+    {
+      "part": 243,
+      "usage": [
+        2739802,
+        2740285,
+        2740301
+      ],
+      "group": "Carrier2",
+      "kg": 0.365,
+      "kind": "unit"
+    },
+    {
+      "part": 193,
+      "usage": [
+        2739802,
+        2740285,
+        2740302
+      ],
+      "group": "Carrier2",
+      "kg": 0.04515829346,
+      "kind": "steel"
+    },
+    {
+      "part": 276,
+      "usage": [
+        2739802,
+        2740285,
+        2740303
+      ],
+      "group": "Carrier2",
+      "kg": 0.07236859943,
+      "kind": "carbon"
+    },
+    {
+      "part": 145,
+      "usage": [
+        2739802,
+        2740285,
+        2740304
+      ],
+      "group": "Carrier2",
+      "kg": 0.01062170591,
+      "kind": "aluminum"
+    },
+    {
+      "part": 179,
+      "usage": [
+        2739802,
+        2740285,
+        2740305
+      ],
+      "group": "Wheel2",
+      "kg": 0.02381173871,
+      "kind": "steel"
+    },
+    {
+      "part": 80,
+      "usage": [
+        2739802,
+        2740285,
+        2740306
+      ],
+      "group": "Wheel2",
+      "kg": 0.19,
+      "kind": "unit"
+    },
+    {
+      "part": 70,
+      "usage": [
+        2739802,
+        2740285,
+        2740307
+      ],
+      "group": "Carrier2",
+      "kg": 0.0693511243,
+      "kind": "carbon"
+    },
+    {
+      "part": 313,
+      "usage": [
+        2739802,
+        2740286
+      ],
+      "group": "Frame",
+      "kg": 0.07309210636,
+      "kind": "aluminum"
+    },
+    {
+      "part": 285,
+      "usage": [
+        2739802,
+        2740287
+      ],
+      "group": "Frame",
+      "kg": 0.03906381969,
+      "kind": "steel"
+    },
+    {
+      "part": 285,
+      "usage": [
+        2739802,
+        2740288
+      ],
+      "group": "Frame",
+      "kg": 0.03906381969,
+      "kind": "steel"
+    },
+    {
+      "part": 304,
+      "usage": [
+        2739802,
+        2740289
+      ],
+      "group": "Frame",
+      "kg": 0.07317295467,
+      "kind": "aluminum"
+    },
+    {
+      "part": 17,
+      "usage": [
+        2739802,
+        2740290
+      ],
+      "group": "Frame",
+      "kg": 0.0135047364,
+      "kind": "aluminum"
+    },
+    {
+      "part": 331,
+      "usage": [
+        2739802,
+        2740291
+      ],
+      "group": "Frame",
+      "kg": 0.038,
+      "kind": "unit"
+    },
+    {
+      "part": 331,
+      "usage": [
+        2739802,
+        2740292
+      ],
+      "group": "Frame",
+      "kg": 0.038,
+      "kind": "unit"
+    },
+    {
+      "part": 157,
+      "usage": [
+        2739802,
+        2740293
+      ],
+      "group": "Frame",
+      "kg": 0.11464740688,
+      "kind": "aluminum"
+    },
+    {
+      "part": 310,
+      "usage": [
+        2739802,
+        2740294
+      ],
+      "group": "Frame",
+      "kg": 0.00462497112,
+      "kind": "aluminum"
+    },
+    {
+      "part": 310,
+      "usage": [
+        2739802,
+        2740295
+      ],
+      "group": "Frame",
+      "kg": 0.00462497112,
+      "kind": "aluminum"
+    },
+    {
+      "part": 199,
+      "usage": [
+        2739803,
+        2740263
+      ],
+      "group": "Frame",
+      "kg": 0.05382905384,
+      "kind": "polymer"
+    },
+    {
+      "part": 224,
+      "usage": [
+        2739803,
+        2740264
+      ],
+      "group": "Frame",
+      "kg": 0.06428844929,
+      "kind": "aluminum"
+    },
+    {
+      "part": 56,
+      "usage": [
+        2739803,
+        2740265
+      ],
+      "group": "Frame",
+      "kg": 0.16189423424,
+      "kind": "aluminum"
+    },
+    {
+      "part": 44,
+      "usage": [
+        2739803,
+        2740266
+      ],
+      "group": "Frame",
+      "kg": 0.08876727122,
+      "kind": "aluminum"
+    },
+    {
+      "part": 252,
+      "usage": [
+        2739803,
+        2740267
+      ],
+      "group": "Frame",
+      "kg": 0.15467694262,
+      "kind": "steel"
+    },
+    {
+      "part": 205,
+      "usage": [
+        2739803,
+        2740268
+      ],
+      "group": "Frame",
+      "kg": 0.05085563064,
+      "kind": "aluminum"
+    },
+    {
+      "part": 73,
+      "usage": [
+        2739803,
+        2740269
+      ],
+      "group": "Frame",
+      "kg": 0.04802388842,
+      "kind": "aluminum"
+    },
+    {
+      "part": 171,
+      "usage": [
+        2739803,
+        2740270
+      ],
+      "group": "Frame",
+      "kg": 0.0687761862,
+      "kind": "aluminum"
+    },
+    {
+      "part": 223,
+      "usage": [
+        2739803,
+        2740271
+      ],
+      "group": "Frame",
+      "kg": 0.01640476852,
+      "kind": "aluminum"
+    },
+    {
+      "part": 327,
+      "usage": [
+        2739804
+      ],
+      "group": "Frame",
+      "kg": 0.20351979509,
+      "kind": "aluminum"
+    },
+    {
+      "part": 51,
+      "usage": [
+        2739805
+      ],
+      "group": "Frame",
+      "kg": 0.18220915051,
+      "kind": "carbon"
+    },
+    {
+      "part": 226,
+      "usage": [
+        2739806
+      ],
+      "group": "ArmBase",
+      "kg": 0.11739883069,
+      "kind": "aluminum"
+    },
+    {
+      "part": 87,
+      "usage": [
+        2739807
+      ],
+      "group": "ArmBase",
+      "kg": 0.0359225412,
+      "kind": "aluminum"
+    },
+    {
+      "part": 264,
+      "usage": [
+        2739808
+      ],
+      "group": "ArmBase",
+      "kg": 0.07853072583,
+      "kind": "aluminum"
+    },
+    {
+      "part": 33,
+      "usage": [
+        2739809
+      ],
+      "group": "ArmBase",
+      "kg": 0.02862776306,
+      "kind": "aluminum"
+    },
+    {
+      "part": 316,
+      "usage": [
+        2739810
+      ],
+      "group": "ArmBase",
+      "kg": 0.82,
+      "kind": "unit"
+    },
+    {
+      "part": 151,
+      "usage": [
+        2739811
+      ],
+      "group": "ArmBase",
+      "kg": 0.085051176,
+      "kind": "aluminum"
+    },
+    {
+      "part": 288,
+      "usage": [
+        2739812
+      ],
+      "group": "ArmBase",
+      "kg": 0.16147999212,
+      "kind": "aluminum"
+    },
+    {
+      "part": 227,
+      "usage": [
+        2739813
+      ],
+      "group": "ArmBase",
+      "kg": 0.10732685814,
+      "kind": "steel"
+    },
+    {
+      "part": 307,
+      "usage": [
+        2739814
+      ],
+      "group": "ArmLower",
+      "kg": 0.05685537238,
+      "kind": "carbon"
+    },
+    {
+      "part": 158,
+      "usage": [
+        2739815
+      ],
+      "group": "ArmBase",
+      "kg": 0.03316110717,
+      "kind": "aluminum"
+    },
+    {
+      "part": 94,
+      "usage": [
+        2739816
+      ],
+      "group": "ArmBase",
+      "kg": 0.0268146714,
+      "kind": "aluminum"
+    },
+    {
+      "part": 336,
+      "usage": [
+        2739817
+      ],
+      "group": "ArmBase",
+      "kg": 0.05367387487,
+      "kind": "aluminum"
+    },
+    {
+      "part": 264,
+      "usage": [
+        2739818
+      ],
+      "group": "ArmBase",
+      "kg": 0.07853072583,
+      "kind": "aluminum"
+    },
+    {
+      "part": 238,
+      "usage": [
+        2739819
+      ],
+      "group": "Frame",
+      "kg": 0.10178760198,
+      "kind": "aluminum"
+    },
+    {
+      "part": 160,
+      "usage": [
+        2739820
+      ],
+      "group": "ArmLower",
+      "kg": 0.44,
+      "kind": "unit"
+    },
+    {
+      "part": 246,
+      "usage": [
+        2739821
+      ],
+      "group": "Frame",
+      "kg": 0.01316877101,
+      "kind": "aluminum"
+    },
+    {
+      "part": 215,
+      "usage": [
+        2739822
+      ],
+      "group": "ArmLower",
+      "kg": 0.05923654253,
+      "kind": "carbon"
+    },
+    {
+      "part": 269,
+      "usage": [
+        2739823
+      ],
+      "group": "ArmLower",
+      "kg": 0.00803273826,
+      "kind": "aluminum"
+    },
+    {
+      "part": 77,
+      "usage": [
+        2739824
+      ],
+      "group": "ArmLower",
+      "kg": 0.00327456017,
+      "kind": "aluminum"
+    },
+    {
+      "part": 266,
+      "usage": [
+        2739825
+      ],
+      "group": "ArmLower",
+      "kg": 0.00445320759,
+      "kind": "aluminum"
+    },
+    {
+      "part": 11,
+      "usage": [
+        2739826
+      ],
+      "group": "ArmUpper",
+      "kg": 0.03927166173,
+      "kind": "aluminum"
+    },
+    {
+      "part": 293,
+      "usage": [
+        2739827
+      ],
+      "group": "ArmLower",
+      "kg": 0.02734269458,
+      "kind": "aluminum"
+    },
+    {
+      "part": 269,
+      "usage": [
+        2739828
+      ],
+      "group": "ArmLower",
+      "kg": 0.00803273826,
+      "kind": "aluminum"
+    },
+    {
+      "part": 139,
+      "usage": [
+        2739829
+      ],
+      "group": "ArmLower",
+      "kg": 0.00975267305,
+      "kind": "aluminum"
+    },
+    {
+      "part": 11,
+      "usage": [
+        2739830
+      ],
+      "group": "ArmUpper",
+      "kg": 0.03927166173,
+      "kind": "aluminum"
+    },
+    {
+      "part": 39,
+      "usage": [
+        2739831
+      ],
+      "group": "Frame",
+      "kg": 0.28,
+      "kind": "unit"
+    },
+    {
+      "part": 92,
+      "usage": [
+        2739832
+      ],
+      "group": "Frame",
+      "kg": 0.03288022226,
+      "kind": "aluminum"
+    },
+    {
+      "part": 165,
+      "usage": [
+        2739833
+      ],
+      "group": "Frame",
+      "kg": 0.09154349665,
+      "kind": "steel"
+    },
+    {
+      "part": 10,
+      "usage": [
+        2739834
+      ],
+      "group": "Frame",
+      "kg": 0.18319023326,
+      "kind": "polymer"
+    },
+    {
+      "part": 259,
+      "usage": [
+        2739835
+      ],
+      "group": "ArmLower",
+      "kg": 0.03826288849,
+      "kind": "aluminum"
+    },
+    {
+      "part": 104,
+      "usage": [
+        2739836
+      ],
+      "group": "ArmLower",
+      "kg": 0.03847194364,
+      "kind": "steel"
+    },
+    {
+      "part": 78,
+      "usage": [
+        2739837
+      ],
+      "group": "ArmLower",
+      "kg": 0.00869859882,
+      "kind": "aluminum"
+    },
+    {
+      "part": 54,
+      "usage": [
+        2739838
+      ],
+      "group": "ArmLower",
+      "kg": 0.00267192455,
+      "kind": "aluminum"
+    },
+    {
+      "part": 104,
+      "usage": [
+        2739839
+      ],
+      "group": "ArmLower",
+      "kg": 0.03847194364,
+      "kind": "steel"
+    },
+    {
+      "part": 77,
+      "usage": [
+        2739840
+      ],
+      "group": "ArmLower",
+      "kg": 0.00327456017,
+      "kind": "aluminum"
+    },
+    {
+      "part": 78,
+      "usage": [
+        2739841
+      ],
+      "group": "ArmLower",
+      "kg": 0.00869859882,
+      "kind": "aluminum"
+    },
+    {
+      "part": 50,
+      "usage": [
+        2739842
+      ],
+      "group": "ArmUpper",
+      "kg": 0.0048549847,
+      "kind": "aluminum"
+    },
+    {
+      "part": 0,
+      "usage": [
+        2739843,
+        2740224
+      ],
+      "group": "ArmWrist",
+      "kg": 0.18,
+      "kind": "unit"
+    },
+    {
+      "part": 148,
+      "usage": [
+        2739843,
+        2740225
+      ],
+      "group": "ArmWrist",
+      "kg": 0.00585315233,
+      "kind": "aluminum"
+    },
+    {
+      "part": 197,
+      "usage": [
+        2739843,
+        2740226
+      ],
+      "group": "ArmWrist",
+      "kg": 0.03103605072,
+      "kind": "aluminum"
+    },
+    {
+      "part": 306,
+      "usage": [
+        2739843,
+        2740227
+      ],
+      "group": "ArmWrist",
+      "kg": 0.01351654531,
+      "kind": "aluminum"
+    },
+    {
+      "part": 20,
+      "usage": [
+        2739843,
+        2740228
+      ],
+      "group": "ArmWrist",
+      "kg": 0.01442839258,
+      "kind": "aluminum"
+    },
+    {
+      "part": 28,
+      "usage": [
+        2739843,
+        2740229
+      ],
+      "group": "ArmWrist",
+      "kg": 0.00331573899,
+      "kind": "steel"
+    },
+    {
+      "part": 28,
+      "usage": [
+        2739843,
+        2740230
+      ],
+      "group": "ArmWrist",
+      "kg": 0.00331573899,
+      "kind": "steel"
+    },
+    {
+      "part": 163,
+      "usage": [
+        2739844,
+        2740216
+      ],
+      "group": "ArmUpper",
+      "kg": 0.02356684777,
+      "kind": "aluminum"
+    },
+    {
+      "part": 120,
+      "usage": [
+        2739844,
+        2740217
+      ],
+      "group": "ArmUpper",
+      "kg": 0.0034746151,
+      "kind": "aluminum"
+    },
+    {
+      "part": 120,
+      "usage": [
+        2739844,
+        2740218
+      ],
+      "group": "ArmUpper",
+      "kg": 0.0034746151,
+      "kind": "aluminum"
+    },
+    {
+      "part": 0,
+      "usage": [
+        2739844,
+        2740219
+      ],
+      "group": "ArmUpper",
+      "kg": 0.18,
+      "kind": "unit"
+    },
+    {
+      "part": 309,
+      "usage": [
+        2739844,
+        2740220
+      ],
+      "group": "ArmUpper",
+      "kg": 0.02937162743,
+      "kind": "carbon"
+    },
+    {
+      "part": 180,
+      "usage": [
+        2739844,
+        2740221
+      ],
+      "group": "ArmUpper",
+      "kg": 0.02999019568,
+      "kind": "carbon"
+    },
+    {
+      "part": 23,
+      "usage": [
+        2739844,
+        2740222
+      ],
+      "group": "ArmUpper",
+      "kg": 0.01017201677,
+      "kind": "aluminum"
+    },
+    {
+      "part": 228,
+      "usage": [
+        2739844,
+        2740223
+      ],
+      "group": "ArmUpper",
+      "kg": 0.01046377645,
+      "kind": "aluminum"
+    },
+    {
+      "part": 302,
+      "usage": [
+        2739845,
+        2740207
+      ],
+      "group": "ArmUpper",
+      "kg": 0.0397563601,
+      "kind": "carbon"
+    },
+    {
+      "part": 138,
+      "usage": [
+        2739845,
+        2740208
+      ],
+      "group": "ArmUpper",
+      "kg": 0.03998468948,
+      "kind": "carbon"
+    },
+    {
+      "part": 120,
+      "usage": [
+        2739845,
+        2740209
+      ],
+      "group": "ArmUpper",
+      "kg": 0.0034746151,
+      "kind": "aluminum"
+    },
+    {
+      "part": 120,
+      "usage": [
+        2739845,
+        2740210
+      ],
+      "group": "ArmUpper",
+      "kg": 0.0034746151,
+      "kind": "aluminum"
+    },
+    {
+      "part": 76,
+      "usage": [
+        2739845,
+        2740211
+      ],
+      "group": "ArmUpper",
+      "kg": 0.03908946761,
+      "kind": "aluminum"
+    },
+    {
+      "part": 0,
+      "usage": [
+        2739845,
+        2740212
+      ],
+      "group": "ArmUpper",
+      "kg": 0.18,
+      "kind": "unit"
+    },
+    {
+      "part": 100,
+      "usage": [
+        2739845,
+        2740213
+      ],
+      "group": "ArmUpper",
+      "kg": 0.02361694597,
+      "kind": "aluminum"
+    },
+    {
+      "part": 241,
+      "usage": [
+        2739845,
+        2740214
+      ],
+      "group": "ArmUpper",
+      "kg": 0.01063733455,
+      "kind": "aluminum"
+    },
+    {
+      "part": 241,
+      "usage": [
+        2739845,
+        2740215
+      ],
+      "group": "ArmUpper",
+      "kg": 0.01063733455,
+      "kind": "aluminum"
+    },
+    {
+      "part": 110,
+      "usage": [
+        2739846,
+        2740197
+      ],
+      "group": "ArmUpper",
+      "kg": 0.04862001242,
+      "kind": "carbon"
+    },
+    {
+      "part": 120,
+      "usage": [
+        2739846,
+        2740198
+      ],
+      "group": "ArmUpper",
+      "kg": 0.0034746151,
+      "kind": "aluminum"
+    },
+    {
+      "part": 62,
+      "usage": [
+        2739846,
+        2740199
+      ],
+      "group": "ArmUpper",
+      "kg": 0.01907465881,
+      "kind": "aluminum"
+    },
+    {
+      "part": 110,
+      "usage": [
+        2739846,
+        2740200
+      ],
+      "group": "ArmUpper",
+      "kg": 0.04862001242,
+      "kind": "carbon"
+    },
+    {
+      "part": 120,
+      "usage": [
+        2739846,
+        2740201
+      ],
+      "group": "ArmUpper",
+      "kg": 0.0034746151,
+      "kind": "aluminum"
+    },
+    {
+      "part": 330,
+      "usage": [
+        2739846,
+        2740202
+      ],
+      "group": "ArmUpper",
+      "kg": 0.10327283512,
+      "kind": "aluminum"
+    },
+    {
+      "part": 156,
+      "usage": [
+        2739846,
+        2740203
+      ],
+      "group": "ArmUpper",
+      "kg": 0.01266244837,
+      "kind": "steel"
+    },
+    {
+      "part": 257,
+      "usage": [
+        2739846,
+        2740204
+      ],
+      "group": "ArmUpper",
+      "kg": 0.27,
+      "kind": "unit"
+    },
+    {
+      "part": 232,
+      "usage": [
+        2739846,
+        2740205
+      ],
+      "group": "ArmUpper",
+      "kg": 0.01080358763,
+      "kind": "aluminum"
+    },
+    {
+      "part": 334,
+      "usage": [
+        2739846,
+        2740206
+      ],
+      "group": "ArmUpper",
+      "kg": 0.00860158251,
+      "kind": "aluminum"
+    },
+    {
+      "part": 218,
+      "usage": [
+        2739847,
+        2740192
+      ],
+      "group": "ArmUpper",
+      "kg": 0.03091875292,
+      "kind": "aluminum"
+    },
+    {
+      "part": 120,
+      "usage": [
+        2739847,
+        2740193
+      ],
+      "group": "ArmUpper",
+      "kg": 0.0034746151,
+      "kind": "aluminum"
+    },
+    {
+      "part": 120,
+      "usage": [
+        2739847,
+        2740194
+      ],
+      "group": "ArmUpper",
+      "kg": 0.0034746151,
+      "kind": "aluminum"
+    },
+    {
+      "part": 40,
+      "usage": [
+        2739847,
+        2740195
+      ],
+      "group": "ArmUpper",
+      "kg": 0.04161759918,
+      "kind": "aluminum"
+    },
+    {
+      "part": 247,
+      "usage": [
+        2739847,
+        2740196
+      ],
+      "group": "ArmUpper",
+      "kg": 0.27,
+      "kind": "unit"
+    },
+    {
+      "part": 68,
+      "usage": [
+        2739848
+      ],
+      "group": "Frame",
+      "kg": 0.10539632204,
+      "kind": "aluminum"
+    },
+    {
+      "part": 245,
+      "usage": [
+        2739849
+      ],
+      "group": "Frame",
+      "kg": 0.17873025007,
+      "kind": "carbon"
+    },
+    {
+      "part": 295,
+      "usage": [
+        2739850
+      ],
+      "group": "Frame",
+      "kg": 0.17424533849,
+      "kind": "carbon"
+    },
+    {
+      "part": 287,
+      "usage": [
+        2739851,
+        2740095
+      ],
+      "group": "DetachHead",
+      "kg": 0.13358239689,
+      "kind": "composite"
+    },
+    {
+      "part": 274,
+      "usage": [
+        2739851,
+        2740096
+      ],
+      "group": "DetachHead",
+      "kg": 0.13831896339,
+      "kind": "composite"
+    },
+    {
+      "part": 268,
+      "usage": [
+        2739851,
+        2740097
+      ],
+      "group": "DetachHead",
+      "kg": 0.12363238633,
+      "kind": "composite"
+    },
+    {
+      "part": 6,
+      "usage": [
+        2739851,
+        2740098
+      ],
+      "group": "DetachHead",
+      "kg": 0.00315063719,
+      "kind": "composite"
+    },
+    {
+      "part": 6,
+      "usage": [
+        2739851,
+        2740099
+      ],
+      "group": "DetachHead",
+      "kg": 0.00315063719,
+      "kind": "composite"
+    },
+    {
+      "part": 93,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740171
+      ],
+      "group": "DetachHead",
+      "kg": 0.55539435343,
+      "kind": "composite"
+    },
+    {
+      "part": 113,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740172
+      ],
+      "group": "DetachHead",
+      "kg": 0.01720872078,
+      "kind": "composite"
+    },
+    {
+      "part": 182,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740173
+      ],
+      "group": "DetachHead",
+      "kg": 0.19626065383,
+      "kind": "composite"
+    },
+    {
+      "part": 36,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740174
+      ],
+      "group": "DetachHead",
+      "kg": 0.0083194506,
+      "kind": "composite"
+    },
+    {
+      "part": 166,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740175
+      ],
+      "group": "DetachHead",
+      "kg": 0.01436579255,
+      "kind": "composite"
+    },
+    {
+      "part": 43,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740176
+      ],
+      "group": "DetachHead",
+      "kg": 0.00017494744,
+      "kind": "composite"
+    },
+    {
+      "part": 63,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740177
+      ],
+      "group": "DetachHead",
+      "kg": 0.00088208463,
+      "kind": "composite"
+    },
+    {
+      "part": 237,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740178
+      ],
+      "group": "DetachHead",
+      "kg": 0.01121510214,
+      "kind": "composite"
+    },
+    {
+      "part": 324,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740179
+      ],
+      "group": "DetachHead",
+      "kg": 0.02873718694,
+      "kind": "composite"
+    },
+    {
+      "part": 277,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740180,
+        2740187
+      ],
+      "group": "DetachHead",
+      "kg": 0.01760582809,
+      "kind": "composite"
+    },
+    {
+      "part": 190,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740180,
+        2740188
+      ],
+      "group": "DetachHead",
+      "kg": 0.0069778303,
+      "kind": "composite"
+    },
+    {
+      "part": 212,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740180,
+        2740189
+      ],
+      "group": "DetachHead",
+      "kg": 0.00098765783,
+      "kind": "composite"
+    },
+    {
+      "part": 321,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740180,
+        2740190
+      ],
+      "group": "DetachHead",
+      "kg": 0.03819606206,
+      "kind": "composite"
+    },
+    {
+      "part": 164,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740181
+      ],
+      "group": "DetachHead",
+      "kg": 0.0008124926,
+      "kind": "composite"
+    },
+    {
+      "part": 265,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740182
+      ],
+      "group": "DetachHead",
+      "kg": 0.00046789916,
+      "kind": "composite"
+    },
+    {
+      "part": 166,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740183
+      ],
+      "group": "DetachHead",
+      "kg": 0.01436579255,
+      "kind": "composite"
+    },
+    {
+      "part": 98,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740184
+      ],
+      "group": "DetachHead",
+      "kg": 0.1050792526,
+      "kind": "composite"
+    },
+    {
+      "part": 262,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740185
+      ],
+      "group": "DetachHead",
+      "kg": 0.00298211927,
+      "kind": "composite"
+    },
+    {
+      "part": 88,
+      "usage": [
+        2739851,
+        2740100,
+        2740161,
+        2740186
+      ],
+      "group": "DetachHead",
+      "kg": 0.10108860124,
+      "kind": "composite"
+    },
+    {
+      "part": 25,
+      "usage": [
+        2739851,
+        2740100,
+        2740162
+      ],
+      "group": "DetachHead",
+      "kg": 0.93365066562,
+      "kind": "composite"
+    },
+    {
+      "part": 126,
+      "usage": [
+        2739851,
+        2740100,
+        2740163
+      ],
+      "group": "DetachHead",
+      "kg": 0.01884936636,
+      "kind": "composite"
+    },
+    {
+      "part": 22,
+      "usage": [
+        2739851,
+        2740100,
+        2740164
+      ],
+      "group": "DetachHead",
+      "kg": 0.04566154186,
+      "kind": "composite"
+    },
+    {
+      "part": 174,
+      "usage": [
+        2739851,
+        2740100,
+        2740165
+      ],
+      "group": "DetachHead",
+      "kg": 0.37543948677,
+      "kind": "polymer"
+    },
+    {
+      "part": 147,
+      "usage": [
+        2739851,
+        2740100,
+        2740166
+      ],
+      "group": "DetachHead",
+      "kg": 0.14271319755,
+      "kind": "composite"
+    },
+    {
+      "part": 221,
+      "usage": [
+        2739851,
+        2740100,
+        2740167
+      ],
+      "group": "DetachHead",
+      "kg": 0.01987487234,
+      "kind": "composite"
+    },
+    {
+      "part": 177,
+      "usage": [
+        2739851,
+        2740100,
+        2740168
+      ],
+      "group": "DetachHead",
+      "kg": 0.02061079754,
+      "kind": "composite"
+    },
+    {
+      "part": 251,
+      "usage": [
+        2739851,
+        2740100,
+        2740169
+      ],
+      "group": "DetachHead",
+      "kg": 0.02017947215,
+      "kind": "composite"
+    },
+    {
+      "part": 251,
+      "usage": [
+        2739851,
+        2740100,
+        2740170
+      ],
+      "group": "DetachHead",
+      "kg": 0.02017947215,
+      "kind": "composite"
+    },
+    {
+      "part": 280,
+      "usage": [
+        2739851,
+        2740101
+      ],
+      "group": "DetachHead",
+      "kg": 0.07789740938,
+      "kind": "composite"
+    },
+    {
+      "part": 207,
+      "usage": [
+        2739851,
+        2740102
+      ],
+      "group": "DetachHead",
+      "kg": 0.00084823002,
+      "kind": "composite"
+    },
+    {
+      "part": 207,
+      "usage": [
+        2739851,
+        2740103
+      ],
+      "group": "DetachHead",
+      "kg": 0.00084823002,
+      "kind": "composite"
+    },
+    {
+      "part": 284,
+      "usage": [
+        2739851,
+        2740104
+      ],
+      "group": "DetachHead",
+      "kg": 0.0175589498,
+      "kind": "composite"
+    },
+    {
+      "part": 256,
+      "usage": [
+        2739851,
+        2740105
+      ],
+      "group": "DetachHead",
+      "kg": 0.03647436195,
+      "kind": "steel"
+    },
+    {
+      "part": 173,
+      "usage": [
+        2739851,
+        2740106
+      ],
+      "group": "DetachHead",
+      "kg": 0.01560726995,
+      "kind": "composite"
+    },
+    {
+      "part": 258,
+      "usage": [
+        2739851,
+        2740107
+      ],
+      "group": "DetachHead",
+      "kg": 0.21481420101,
+      "kind": "steel"
+    },
+    {
+      "part": 333,
+      "usage": [
+        2739851,
+        2740108
+      ],
+      "group": "DetachHead",
+      "kg": 0.08075703217,
+      "kind": "composite"
+    },
+    {
+      "part": 329,
+      "usage": [
+        2739851,
+        2740109
+      ],
+      "group": "DetachHead",
+      "kg": 0.00413512133,
+      "kind": "composite"
+    },
+    {
+      "part": 19,
+      "usage": [
+        2739851,
+        2740110
+      ],
+      "group": "DetachHead",
+      "kg": 0.03152041942,
+      "kind": "composite"
+    },
+    {
+      "part": 75,
+      "usage": [
+        2739851,
+        2740111
+      ],
+      "group": "DetachHead",
+      "kg": 0.06165375583,
+      "kind": "steel"
+    },
+    {
+      "part": 53,
+      "usage": [
+        2739851,
+        2740112
+      ],
+      "group": "DetachHead",
+      "kg": 0.00415844766,
+      "kind": "composite"
+    },
+    {
+      "part": 49,
+      "usage": [
+        2739851,
+        2740113,
+        2740151,
+        2740154,
+        2740156
+      ],
+      "group": "DetachHead",
+      "kg": 0.01174113489,
+      "kind": "composite"
+    },
+    {
+      "part": 46,
+      "usage": [
+        2739851,
+        2740113,
+        2740151,
+        2740154,
+        2740157
+      ],
+      "group": "DetachHead",
+      "kg": 0.00367872331,
+      "kind": "composite"
+    },
+    {
+      "part": 203,
+      "usage": [
+        2739851,
+        2740113,
+        2740151,
+        2740154,
+        2740158
+      ],
+      "group": "DetachHead",
+      "kg": 0.00018791344,
+      "kind": "composite"
+    },
+    {
+      "part": 26,
+      "usage": [
+        2739851,
+        2740113,
+        2740151,
+        2740154,
+        2740159
+      ],
+      "group": "DetachHead",
+      "kg": 0.00086995319,
+      "kind": "composite"
+    },
+    {
+      "part": 128,
+      "usage": [
+        2739851,
+        2740113,
+        2740151,
+        2740154,
+        2740160
+      ],
+      "group": "DetachHead",
+      "kg": 0.00076937882,
+      "kind": "composite"
+    },
+    {
+      "part": 101,
+      "usage": [
+        2739851,
+        2740113,
+        2740151,
+        2740155
+      ],
+      "group": "DetachHead",
+      "kg": 0.01810019547,
+      "kind": "composite"
+    },
+    {
+      "part": 81,
+      "usage": [
+        2739851,
+        2740113,
+        2740152
+      ],
+      "group": "DetachHead",
+      "kg": 0.02028686511,
+      "kind": "composite"
+    },
+    {
+      "part": 107,
+      "usage": [
+        2739851,
+        2740113,
+        2740153
+      ],
+      "group": "DetachHead",
+      "kg": 0.01479232469,
+      "kind": "composite"
+    },
+    {
+      "part": 49,
+      "usage": [
+        2739851,
+        2740114,
+        2740142,
+        2740145,
+        2740147
+      ],
+      "group": "DetachHead",
+      "kg": 0.01174113489,
+      "kind": "composite"
+    },
+    {
+      "part": 46,
+      "usage": [
+        2739851,
+        2740114,
+        2740142,
+        2740145,
+        2740148
+      ],
+      "group": "DetachHead",
+      "kg": 0.00367872331,
+      "kind": "composite"
+    },
+    {
+      "part": 26,
+      "usage": [
+        2739851,
+        2740114,
+        2740142,
+        2740145,
+        2740149
+      ],
+      "group": "DetachHead",
+      "kg": 0.00086995319,
+      "kind": "composite"
+    },
+    {
+      "part": 128,
+      "usage": [
+        2739851,
+        2740114,
+        2740142,
+        2740145,
+        2740150
+      ],
+      "group": "DetachHead",
+      "kg": 0.00076937882,
+      "kind": "composite"
+    },
+    {
+      "part": 101,
+      "usage": [
+        2739851,
+        2740114,
+        2740142,
+        2740146
+      ],
+      "group": "DetachHead",
+      "kg": 0.01810019547,
+      "kind": "composite"
+    },
+    {
+      "part": 81,
+      "usage": [
+        2739851,
+        2740114,
+        2740143
+      ],
+      "group": "DetachHead",
+      "kg": 0.02028686511,
+      "kind": "composite"
+    },
+    {
+      "part": 107,
+      "usage": [
+        2739851,
+        2740114,
+        2740144
+      ],
+      "group": "DetachHead",
+      "kg": 0.01479232469,
+      "kind": "composite"
+    },
+    {
+      "part": 162,
+      "usage": [
+        2739851,
+        2740115,
+        2740130,
+        2740131
+      ],
+      "group": "DetachHead",
+      "kg": 0.06729605464,
+      "kind": "composite"
+    },
+    {
+      "part": 240,
+      "usage": [
+        2739851,
+        2740115,
+        2740130,
+        2740132
+      ],
+      "group": "DetachHead",
+      "kg": 0.03364155459,
+      "kind": "carbon"
+    },
+    {
+      "part": 209,
+      "usage": [
+        2739851,
+        2740115,
+        2740130,
+        2740133
+      ],
+      "group": "DetachHead",
+      "kg": 0.00685893871,
+      "kind": "carbon"
+    },
+    {
+      "part": 209,
+      "usage": [
+        2739851,
+        2740115,
+        2740130,
+        2740134
+      ],
+      "group": "DetachHead",
+      "kg": 0.00685893871,
+      "kind": "carbon"
+    },
+    {
+      "part": 134,
+      "usage": [
+        2739851,
+        2740115,
+        2740130,
+        2740135
+      ],
+      "group": "DetachHead",
+      "kg": 0.05153855693,
+      "kind": "composite"
+    },
+    {
+      "part": 91,
+      "usage": [
+        2739851,
+        2740115,
+        2740130,
+        2740136
+      ],
+      "group": "DetachHead",
+      "kg": 0.01495853634,
+      "kind": "composite"
+    },
+    {
+      "part": 84,
+      "usage": [
+        2739851,
+        2740115,
+        2740130,
+        2740137
+      ],
+      "group": "DetachHead",
+      "kg": 0.03304280029,
+      "kind": "composite"
+    },
+    {
+      "part": 189,
+      "usage": [
+        2739851,
+        2740115,
+        2740130,
+        2740138
+      ],
+      "group": "DetachHead",
+      "kg": 0.09,
+      "kind": "unit"
+    },
+    {
+      "part": 67,
+      "usage": [
+        2739851,
+        2740115,
+        2740130,
+        2740139
+      ],
+      "group": "DetachHead",
+      "kg": 0.00304156315,
+      "kind": "composite"
+    },
+    {
+      "part": 217,
+      "usage": [
+        2739851,
+        2740115,
+        2740130,
+        2740140
+      ],
+      "group": "DetachHead",
+      "kg": 0.00165772439,
+      "kind": "composite"
+    },
+    {
+      "part": 244,
+      "usage": [
+        2739851,
+        2740115,
+        2740130,
+        2740141
+      ],
+      "group": "DetachHead",
+      "kg": 0.01857672204,
+      "kind": "composite"
+    },
+    {
+      "part": 213,
+      "usage": [
+        2739851,
+        2740116,
+        2740117
+      ],
+      "group": "DetachHead",
+      "kg": 0.02287929657,
+      "kind": "composite"
+    },
+    {
+      "part": 292,
+      "usage": [
+        2739851,
+        2740116,
+        2740118
+      ],
+      "group": "DetachHead",
+      "kg": 0.02396714956,
+      "kind": "composite"
+    },
+    {
+      "part": 292,
+      "usage": [
+        2739851,
+        2740116,
+        2740119
+      ],
+      "group": "DetachHead",
+      "kg": 0.02396714956,
+      "kind": "composite"
+    },
+    {
+      "part": 6,
+      "usage": [
+        2739851,
+        2740116,
+        2740120
+      ],
+      "group": "DetachHead",
+      "kg": 0.00315063719,
+      "kind": "composite"
+    },
+    {
+      "part": 6,
+      "usage": [
+        2739851,
+        2740116,
+        2740121
+      ],
+      "group": "DetachHead",
+      "kg": 0.00315063719,
+      "kind": "composite"
+    },
+    {
+      "part": 286,
+      "usage": [
+        2739851,
+        2740116,
+        2740122
+      ],
+      "group": "DetachHead",
+      "kg": 0.01499268155,
+      "kind": "composite"
+    },
+    {
+      "part": 213,
+      "usage": [
+        2739851,
+        2740116,
+        2740123
+      ],
+      "group": "DetachHead",
+      "kg": 0.02287929657,
+      "kind": "composite"
+    },
+    {
+      "part": 4,
+      "usage": [
+        2739851,
+        2740116,
+        2740124
+      ],
+      "group": "DetachHead",
+      "kg": 0.00925978293,
+      "kind": "composite"
+    },
+    {
+      "part": 4,
+      "usage": [
+        2739851,
+        2740116,
+        2740125
+      ],
+      "group": "DetachHead",
+      "kg": 0.00925978293,
+      "kind": "composite"
+    },
+    {
+      "part": 185,
+      "usage": [
+        2739851,
+        2740116,
+        2740126
+      ],
+      "group": "DetachHead",
+      "kg": 0.03650885739,
+      "kind": "composite"
+    },
+    {
+      "part": 6,
+      "usage": [
+        2739851,
+        2740116,
+        2740127
+      ],
+      "group": "DetachHead",
+      "kg": 0.00315063719,
+      "kind": "composite"
+    },
+    {
+      "part": 5,
+      "usage": [
+        2739851,
+        2740116,
+        2740128
+      ],
+      "group": "DetachHead",
+      "kg": 0.17,
+      "kind": "unit"
+    },
+    {
+      "part": 6,
+      "usage": [
+        2739851,
+        2740116,
+        2740129
+      ],
+      "group": "DetachHead",
+      "kg": 0.00315063719,
+      "kind": "composite"
+    },
+    {
+      "part": 42,
+      "usage": [
+        2739852
+      ],
+      "group": "DetachHead",
+      "kg": 0.07481093403,
+      "kind": "aluminum"
+    },
+    {
+      "part": 97,
+      "usage": [
+        2739853
+      ],
+      "group": "Frame",
+      "kg": 0.08877715724,
+      "kind": "carbon"
+    },
+    {
+      "part": 323,
+      "usage": [
+        2739854,
+        2740073
+      ],
+      "group": "Frame",
+      "kg": 0.17100199745,
+      "kind": "aluminum"
+    },
+    {
+      "part": 300,
+      "usage": [
+        2739854,
+        2740074
+      ],
+      "group": "Frame",
+      "kg": 0.01314952679,
+      "kind": "aluminum"
+    },
+    {
+      "part": 206,
+      "usage": [
+        2739854,
+        2740075
+      ],
+      "group": "Frame",
+      "kg": 0.21,
+      "kind": "unit"
+    },
+    {
+      "part": 15,
+      "usage": [
+        2739855
+      ],
+      "group": "Frame",
+      "kg": 0.08436584191,
+      "kind": "carbon"
+    },
+    {
+      "part": 143,
+      "usage": [
+        2739856
+      ],
+      "group": "Frame",
+      "kg": 0.17764788442,
+      "kind": "carbon"
+    },
+    {
+      "part": 202,
+      "usage": [
+        2739857
+      ],
+      "group": "Frame",
+      "kg": 0.19,
+      "kind": "unit"
+    },
+    {
+      "part": 225,
+      "usage": [
+        2739858
+      ],
+      "group": "Frame",
+      "kg": 0.10289531976,
+      "kind": "carbon"
+    },
+    {
+      "part": 71,
+      "usage": [
+        2739859
+      ],
+      "group": "Frame",
+      "kg": 0.02480979687,
+      "kind": "aluminum"
+    },
+    {
+      "part": 255,
+      "usage": [
+        2739860
+      ],
+      "group": "Frame",
+      "kg": 0.00189005708,
+      "kind": "aluminum"
+    },
+    {
+      "part": 234,
+      "usage": [
+        2739861
+      ],
+      "group": "Frame",
+      "kg": 0.73,
+      "kind": "unit"
+    },
+    {
+      "part": 335,
+      "usage": [
+        2739862,
+        2739935
+      ],
+      "group": "Frame",
+      "kg": 0.103,
+      "kind": "unit"
+    },
+    {
+      "part": 121,
+      "usage": [
+        2739862,
+        2739936
+      ],
+      "group": "Frame",
+      "kg": 0.06772094689,
+      "kind": "aluminum"
+    },
+    {
+      "part": 121,
+      "usage": [
+        2739862,
+        2739937
+      ],
+      "group": "Frame",
+      "kg": 0.06772094689,
+      "kind": "aluminum"
+    },
+    {
+      "part": 47,
+      "usage": [
+        2739863
+      ],
+      "group": "Frame",
+      "kg": 0.095,
+      "kind": "unit"
+    },
+    {
+      "part": 335,
+      "usage": [
+        2739864,
+        2739935
+      ],
+      "group": "Frame",
+      "kg": 0.103,
+      "kind": "unit"
+    },
+    {
+      "part": 121,
+      "usage": [
+        2739864,
+        2739936
+      ],
+      "group": "Frame",
+      "kg": 0.06772094689,
+      "kind": "aluminum"
+    },
+    {
+      "part": 121,
+      "usage": [
+        2739864,
+        2739937
+      ],
+      "group": "Frame",
+      "kg": 0.06772094689,
+      "kind": "aluminum"
+    },
+    {
+      "part": 196,
+      "usage": [
+        2739865
+      ],
+      "group": "Frame",
+      "kg": 0.02909597126,
+      "kind": "carbon"
+    },
+    {
+      "part": 303,
+      "usage": [
+        2739866
+      ],
+      "group": "Frame",
+      "kg": 0.04796382749,
+      "kind": "aluminum"
+    },
+    {
+      "part": 303,
+      "usage": [
+        2739867
+      ],
+      "group": "Frame",
+      "kg": 0.04796382749,
+      "kind": "aluminum"
+    },
+    {
+      "part": 16,
+      "usage": [
+        2739868
+      ],
+      "group": "Frame",
+      "kg": 0.03462540104,
+      "kind": "aluminum"
+    },
+    {
+      "part": 296,
+      "usage": [
+        2739869
+      ],
+      "group": "Frame",
+      "kg": 0.04442607215,
+      "kind": "aluminum"
+    },
+    {
+      "part": 79,
+      "usage": [
+        2739870
+      ],
+      "group": "Frame",
+      "kg": 0.18121568794,
+      "kind": "carbon"
+    },
+    {
+      "part": 248,
+      "usage": [
+        2739871
+      ],
+      "group": "Frame",
+      "kg": 0.05169607782,
+      "kind": "aluminum"
+    },
+    {
+      "part": 196,
+      "usage": [
+        2739872
+      ],
+      "group": "Frame",
+      "kg": 0.02909597126,
+      "kind": "carbon"
+    },
+    {
+      "part": 16,
+      "usage": [
+        2739873
+      ],
+      "group": "Frame",
+      "kg": 0.03462540104,
+      "kind": "aluminum"
+    },
+    {
+      "part": 248,
+      "usage": [
+        2739874
+      ],
+      "group": "Frame",
+      "kg": 0.05169607782,
+      "kind": "aluminum"
+    },
+    {
+      "part": 178,
+      "usage": [
+        2739875
+      ],
+      "group": "Frame",
+      "kg": 0.04008740614,
+      "kind": "carbon"
+    },
+    {
+      "part": 152,
+      "usage": [
+        2739876
+      ],
+      "group": "Frame",
+      "kg": 0.01213151845,
+      "kind": "carbon"
+    },
+    {
+      "part": 152,
+      "usage": [
+        2739877
+      ],
+      "group": "Frame",
+      "kg": 0.01213151845,
+      "kind": "carbon"
+    },
+    {
+      "part": 144,
+      "usage": [
+        2739878
+      ],
+      "group": "Frame",
+      "kg": 0.00903200547,
+      "kind": "carbon"
+    },
+    {
+      "part": 6,
+      "usage": [
+        2739879
+      ],
+      "group": "Frame",
+      "kg": 0.00630127439,
+      "kind": "aluminum"
+    },
+    {
+      "part": 69,
+      "usage": [
+        2739880
+      ],
+      "group": "Frame",
+      "kg": 0.01573658813,
+      "kind": "aluminum"
+    },
+    {
+      "part": 229,
+      "usage": [
+        2739881
+      ],
+      "group": "Frame",
+      "kg": 0.01799399935,
+      "kind": "carbon"
+    },
+    {
+      "part": 6,
+      "usage": [
+        2739882
+      ],
+      "group": "Frame",
+      "kg": 0.00630127439,
+      "kind": "aluminum"
+    },
+    {
+      "part": 335,
+      "usage": [
+        2739883,
+        2739935
+      ],
+      "group": "Frame",
+      "kg": 0.103,
+      "kind": "unit"
+    },
+    {
+      "part": 121,
+      "usage": [
+        2739883,
+        2739936
+      ],
+      "group": "Frame",
+      "kg": 0.06772094689,
+      "kind": "aluminum"
+    },
+    {
+      "part": 121,
+      "usage": [
+        2739883,
+        2739937
+      ],
+      "group": "Frame",
+      "kg": 0.06772094689,
+      "kind": "aluminum"
+    },
+    {
+      "part": 335,
+      "usage": [
+        2739884,
+        2739933
+      ],
+      "group": "Frame",
+      "kg": 0.103,
+      "kind": "unit"
+    },
+    {
+      "part": 121,
+      "usage": [
+        2739884,
+        2739934
+      ],
+      "group": "Frame",
+      "kg": 0.06772094689,
+      "kind": "aluminum"
+    },
+    {
+      "part": 118,
+      "usage": [
+        2739885
+      ],
+      "group": "Frame",
+      "kg": 0.01814254894,
+      "kind": "carbon"
+    },
+    {
+      "part": 55,
+      "usage": [
+        2739886
+      ],
+      "group": "Frame",
+      "kg": 0.0203044175,
+      "kind": "carbon"
+    },
+    {
+      "part": 6,
+      "usage": [
+        2739887
+      ],
+      "group": "Frame",
+      "kg": 0.00630127439,
+      "kind": "aluminum"
+    },
+    {
+      "part": 219,
+      "usage": [
+        2739888
+      ],
+      "group": "Frame",
+      "kg": 0.01147056416,
+      "kind": "carbon"
+    },
+    {
+      "part": 6,
+      "usage": [
+        2739889
+      ],
+      "group": "Frame",
+      "kg": 0.00630127439,
+      "kind": "aluminum"
+    },
+    {
+      "part": 326,
+      "usage": [
+        2739890
+      ],
+      "group": "Frame",
+      "kg": 0.01408458085,
+      "kind": "carbon"
+    },
+    {
+      "part": 103,
+      "usage": [
+        2739891
+      ],
+      "group": "Frame",
+      "kg": 0.29661645608,
+      "kind": "polymer"
+    },
+    {
+      "part": 69,
+      "usage": [
+        2739892
+      ],
+      "group": "Frame",
+      "kg": 0.01573658813,
+      "kind": "aluminum"
+    },
+    {
+      "part": 6,
+      "usage": [
+        2739893
+      ],
+      "group": "Frame",
+      "kg": 0.00630127439,
+      "kind": "aluminum"
+    },
+    {
+      "part": 196,
+      "usage": [
+        2739894
+      ],
+      "group": "Frame",
+      "kg": 0.02909597126,
+      "kind": "carbon"
+    },
+    {
+      "part": 6,
+      "usage": [
+        2739895
+      ],
+      "group": "Frame",
+      "kg": 0.00630127439,
+      "kind": "aluminum"
+    },
+    {
+      "part": 254,
+      "usage": [
+        2739896
+      ],
+      "group": "Frame",
+      "kg": 0.01683535308,
+      "kind": "carbon"
+    },
+    {
+      "part": 259,
+      "usage": [
+        2739897
+      ],
+      "group": "ArmLower",
+      "kg": 0.03826288849,
+      "kind": "aluminum"
+    },
+    {
+      "part": 102,
+      "usage": [
+        2739898
+      ],
+      "group": "DetachHead",
+      "kg": 0.18,
+      "kind": "unit"
+    },
+    {
+      "part": 149,
+      "usage": [
+        2739899
+      ],
+      "group": "DetachHead",
+      "kg": 0.10955693297,
+      "kind": "polymer"
+    },
+    {
+      "part": 24,
+      "usage": [
+        2739900
+      ],
+      "group": "DetachHead",
+      "kg": 0.14143881668,
+      "kind": "polymer"
+    },
+    {
+      "part": 281,
+      "usage": [
+        2739901,
+        2739902
+      ],
+      "group": "Gripper",
+      "kg": 0.041681209,
+      "kind": "aluminum"
+    },
+    {
+      "part": 32,
+      "usage": [
+        2739901,
+        2739903
+      ],
+      "group": "Gripper",
+      "kg": 0.054,
+      "kind": "unit"
+    },
+    {
+      "part": 82,
+      "usage": [
+        2739901,
+        2739904
+      ],
+      "group": "Gripper",
+      "kg": 0.01242883949,
+      "kind": "aluminum"
+    },
+    {
+      "part": 82,
+      "usage": [
+        2739901,
+        2739905
+      ],
+      "group": "Gripper",
+      "kg": 0.01242883949,
+      "kind": "aluminum"
+    },
+    {
+      "part": 129,
+      "usage": [
+        2739901,
+        2739906
+      ],
+      "group": "Gripper",
+      "kg": 0.054,
+      "kind": "unit"
+    },
+    {
+      "part": 231,
+      "usage": [
+        2739901,
+        2739907
+      ],
+      "group": "Gripper",
+      "kg": 0.0019488905,
+      "kind": "aluminum"
+    },
+    {
+      "part": 7,
+      "usage": [
+        2739901,
+        2739908
+      ],
+      "group": "JawA",
+      "kg": 0.00885587079,
+      "kind": "aluminum"
+    },
+    {
+      "part": 7,
+      "usage": [
+        2739901,
+        2739909
+      ],
+      "group": "JawA",
+      "kg": 0.00885587079,
+      "kind": "aluminum"
+    },
+    {
+      "part": 231,
+      "usage": [
+        2739901,
+        2739910
+      ],
+      "group": "Gripper",
+      "kg": 0.0019488905,
+      "kind": "aluminum"
+    },
+    {
+      "part": 27,
+      "usage": [
+        2739901,
+        2739911
+      ],
+      "group": "JawA",
+      "kg": 0.02982919845,
+      "kind": "polymer"
+    },
+    {
+      "part": 85,
+      "usage": [
+        2739901,
+        2739912
+      ],
+      "group": "JawA",
+      "kg": 0.00023428961,
+      "kind": "aluminum"
+    },
+    {
+      "part": 85,
+      "usage": [
+        2739901,
+        2739913
+      ],
+      "group": "JawA",
+      "kg": 0.00023428961,
+      "kind": "aluminum"
+    },
+    {
+      "part": 85,
+      "usage": [
+        2739901,
+        2739914
+      ],
+      "group": "JawB",
+      "kg": 0.00023428961,
+      "kind": "aluminum"
+    },
+    {
+      "part": 85,
+      "usage": [
+        2739901,
+        2739915
+      ],
+      "group": "JawB",
+      "kg": 0.00023428961,
+      "kind": "aluminum"
+    },
+    {
+      "part": 27,
+      "usage": [
+        2739901,
+        2739916
+      ],
+      "group": "JawB",
+      "kg": 0.02982919845,
+      "kind": "polymer"
+    },
+    {
+      "part": 231,
+      "usage": [
+        2739901,
+        2739917
+      ],
+      "group": "Gripper",
+      "kg": 0.0019488905,
+      "kind": "aluminum"
+    },
+    {
+      "part": 7,
+      "usage": [
+        2739901,
+        2739918
+      ],
+      "group": "JawB",
+      "kg": 0.00885587079,
+      "kind": "aluminum"
+    },
+    {
+      "part": 7,
+      "usage": [
+        2739901,
+        2739919
+      ],
+      "group": "JawB",
+      "kg": 0.00885587079,
+      "kind": "aluminum"
+    }
+  ],
+  "density_kg_m3": {
+    "steel": 7850,
+    "carbon": 1550,
+    "aluminum": 2700,
+    "polymer": 1120,
+    "composite": 1350
+  },
+  "occurrences": 680,
+  "leaves": 607,
+  "source_triangles": 2743260,
+  "added_kg": 1.20256870076
+}

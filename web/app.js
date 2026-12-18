@@ -253,11 +253,11 @@ $('sourceMesh').onclick=async()=>{
   const detail=arena.sourceMesh;
   banner(detail?'加载 UC 原始网格':'恢复自适应显示',detail?'约 63 MiB，仅切换本机画面':'物理场地保持不变');
   try{
-    if(!await arena.load('uc',state?.profile,state?.seatProfiles))return;
+    if(!await arena.load('uc',state?.profile,state?.seatProfiles,!!state?.chassisByProfile?.heavy))return;
   }catch{
     if(!detail||state?.field!=='uc'){banner('显示模型读取失败','可刷新网页后重试');return}
     arena.sourceMesh=false;toast('原始网格加载失败，已切回自适应显示');
-    try{if(!await arena.load('uc',state?.profile,state?.seatProfiles))return}catch{banner('显示模型读取失败','可刷新网页后重试');return}
+    try{if(!await arena.load('uc',state?.profile,state?.seatProfiles,!!state?.chassisByProfile?.heavy))return}catch{banner('显示模型读取失败','可刷新网页后重试');return}
   }
   if(!online()||state?.loading||state?.field!=='uc')return;
   arena.update(state);loaded=true;banner('');
@@ -314,6 +314,9 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();if(!e.repeat)press(e.code,true);return;
   }
   if(e.repeat)return;
+  if(e.code==='KeyH'&&!blocked()&&active()&&state.cars[mine]?.drive?.arm&&!state.cars[mine].referee?.dead){
+    e.preventDefault();send('heavy_head',{action:'toggle'});return;
+  }
   if((e.code==='KeyT'||e.code==='KeyH')&&!blocked()&&active()&&!$('matchShop').hidden){
     e.preventDefault();$(e.code==='KeyT'?'buyAmmo':'buyRevive').click();return;
   }
@@ -409,11 +412,20 @@ function icon(id,href,text){
   const el=$(id),u=el.querySelector('use');if(u.getAttribute('href')!=='#'+href)u.setAttribute('href','#'+href);
   if(text&&el.querySelector('span').textContent!==text)el.querySelector('span').textContent=text;
 }
+const armLabels={STOWED:'未装头',PICKING:'抓取中',LIFTING:'举升对位中',DOCKING:'举升对位中',
+  MOUNTED:'已锁紧装头',DETACHING:'拆卸归位中'};
+$('headButton').onclick=()=>send('heavy_head',{action:'toggle'});
 function hud(s){
   const car=s.cars[focus]||s.cars[0], replay=watching(),rec=s.mode==='record',end=s.ended;
   const navLabel=navigation.update(s,mine,admin);
   $('navHint').hidden=seatProfile(s,0)!=='sentry'||$('navigation').hidden;
   const own=s.cars[mine]?.referee;
+  const arm=car.drive?.arm;
+  $('headControl').hidden=!arm;
+  if(arm){
+    set('headState',armLabels[arm.state]);
+    $('headButton').disabled=focus!==mine||!active()||own?.dead||!['STOWED','MOUNTED'].includes(arm.state);
+  }
   updateShop(!replay&&!s.free&&s.field==='ul3'?own:null,active());
   $('track').classList.toggle('videoBlocked',!!(arena.view===1&&car.referee?.video_blocked));
   $('roundOptions').hidden=replay||own?.coins==null||own.role==='sentry';
@@ -425,7 +437,7 @@ function hud(s){
     for(const button of all('[data-choice]'))button.setAttribute('aria-pressed',String(choice===button.dataset.choice));
   }
   $('roundStatus').hidden=!car.referee?.role;
-  if(car.referee?.role)set('roundStatus',[roundStatus(car.referee),matchStatus(car.referee)].filter(Boolean).join(' · '));
+  if(car.referee?.role)set('roundStatus',[roundStatus(car.referee),matchStatus(arm&&car.referee.lock_reason==='module'?{...car.referee,locked:false}:car.referee)].filter(Boolean).join(' · '));
   if(operating){
     opHud.update(s,car,{mine,held,online:online(),fps:rateFPS,navLabel,
       controller:lab?.controller?.()||'标准驾驶'});
@@ -555,7 +567,7 @@ async function accept(s){
     banner('正在加载赛场模型',fields[s.field][2]);
     try{
       if((!arena.ready||arena.field!==s.field||arena.profile!==s.profile||arena.lineup!==(s.seatProfiles?.join()??''))&&
-         !await arena.load(s.field,s.profile,s.seatProfiles))return;
+         !await arena.load(s.field,s.profile,s.seatProfiles,!!s.chassisByProfile?.heavy))return;
     }catch(error){
       if(!sameLineup(state,s))return;
       failed=true;console.error(error);banner('场地模型加载失败','请重选场地，或检查场地资源后刷新页面。');return;

@@ -2,7 +2,7 @@
 
 **NYUSH Robotics Club** · [快速开始](#快速开始) · [部署和回滚](deploy/README.md) · [队员连接指南](deploy/client/README.md) · [第一代历史版本](docs/generation-1.md)
 
-**比赛房热更新**　内置过洞步兵与哨兵可直接在 8765 比赛房刷写底盘程序、调整八项参数并按席回滚最近 12 版。见 [VS Code 任务和 CLI 命令](deploy/vscode/README.md#直接刷写-8765-比赛房)。UL3 默认混编中，过洞步兵席位为 1、4，哨兵为 0、3。
+**比赛房热更新**　内置哨兵、过洞步兵与「重装」可直接在 8765 比赛房刷写底盘程序、调整八项参数并按席回滚最近 12 版。见 [VS Code 任务和 CLI 命令](deploy/vscode/README.md#直接刷写-8765-比赛房)。UL3 默认混编中，哨兵占 0、3 席，过洞步兵占 1、4 席，「重装」占 2、5 席。可将 [heavy_ethercat.cpp](profiles/control/heavy_ethercat.cpp) 直接刷到席位 2。
 
 ## V1.3 版本说明
 
@@ -16,7 +16,7 @@
 
 ### 混编比赛与回放
 
-- **三车型混编**　UL3 默认每队一台哨兵、一台过洞步兵和一台重载样车。两队可独立换车。按场地和阵容保存录像，兼容 `0.4.0`、`0.5.0`、`1.1.0` 和 `1.2.0` 的控区回放。
+- **三车型混编**　UL3 默认每队一台哨兵、一台过洞步兵和一台[真实 CAD「重装」](docs/HEAVY_REPORT.md)。重装使用四轮麦克纳姆悬挂，按 **H** 让机械臂装头，归位后再按 **H** 拆头。两队可独立换车。按场地和阵容保存录像，兼容 `0.4.0`、`0.5.0`、`1.1.0` 和 `1.2.0` 的控区回放。
 - **[RMUL 2027 单局规则](docs/rmul-2027-rules.md)**　覆盖 UL3 控区、角色、补给、判罚和结算，以及 UL1 单挑。UL3 全队共享金币，可按角色购买额度。金币买活和战亡后仅靠底盘低速返航是仿真扩展。战亡或停用时装甲灯熄灭。
 - **[Odin1 导航](docs/ODIN1_ZERO_CHEAT_REPORT.md)**　从空图开始，仅用本车观测。全分辨率射线并行计算，建图减少临时分配。物理目标为 500 Hz，雷达以 15 Hz 扫描。红方 01 哨兵的行为树负责出发、争夺控区和返航，见[对抗训练记录](docs/sentry-adversarial-report.md)。
 - **[操作手视觉](docs/camera.md)**　每席的 `ArmorVisionSystem` 用标定相机的 RGB 图像识别装甲，卡尔曼跟踪不读取目标真值。HUD 显示检测、估计和预测。哨兵和过洞步兵均支持装甲辅瞄与 [UC 能量机关跟踪](docs/uc-rune.md)。
@@ -52,7 +52,7 @@
 | `vision` | 标定 RGB、卡尔曼跟踪、操作手 HUD 与 UC 机关 | 零真值审计、分席显示、双面三档亮度 |
 | `cross_tunnel` | 过洞步兵、伸缩姿态、原生运动库与固件建议 | 姿态压力、战亡熄灯、低速返航和视觉联动 |
 
-**新克隆的资源**　[local-models/](local-models/) 按白名单跟踪 CrossTunnel 运行资源、原生库以及哨兵的 `sentry.glb`、`sentry-model.json`、`sentry-budget.json` 和 `sentry-upper-geometry.json`。UL3 混编无需自行导出 CAD。UC 首次使用会从 GitHub 下载约 34 MiB 的参考几何并校验，缓存、原始 STEP、录像及测试输出留在本地。离线前可按[部署指南](deploy/README.md)预取。
+**新克隆的资源**　[local-models/](local-models/) 按白名单跟踪 CrossTunnel 运行资源、原生库、重装的 `heavy.glb`、`heavy-model.json`、`heavy-budget.json` 以及哨兵的 `sentry.glb`、`sentry-model.json`、`sentry-budget.json` 和 `sentry-upper-geometry.json`。UL3 混编无需自行导出 CAD。UC 首次使用会从 GitHub 下载约 34 MiB 的参考几何并校验，缓存、原始 STEP、录像及测试输出留在本地。离线前可按[部署指南](deploy/README.md)预取。
 
 ## 快速开始
 
@@ -76,7 +76,7 @@ sh start.sh --field ul3 --profile mixed --open
 [电脑端完整指南](docs/desktop.md) · [早期 0.4 验收结果](docs/verification/v04/README.md) · [比赛时钟和控区判定](docs/rules.md) · [相机](docs/camera.md) · [雷达](docs/lidar.md)
 
 - **传感器** 传感器页支持两台车同时采集 Odin1 240 × 180 静态场地点云，UL3 标准样车和哨兵导航独立使用含移动车辆的实时局部点云，另有 Odin1 Lite、MID-360 配置。相机页可选 MV-CS060-10UC-PRO 实测内参和两套演示镜头，全部车型另有 [Hikvision 外部预设](docs/camera.md#hikvision-外部预设)，支持识别测试板与保存原尺寸单帧。控区页可将已判定的控制度记录与录像对照。
-- **控制程序** 在标准或重载样车上按 **K** 将底盘 JSON 或组合包应用到本席。可用[离线自检](docs/controller-check.md)验证 128 组按键及制动。[C 板](docs/cboard.md)和 [EtherCAT](docs/ethercat.md) 示例以本地虚拟反馈运行纯运动代码。
+- **控制程序** 在标准样车上按 **K** 将底盘 JSON 或组合包应用到本席。可用[离线自检](docs/controller-check.md)验证 128 组按键及制动。[C 板](docs/cboard.md)和 [EtherCAT](docs/ethercat.md) 示例以本地虚拟反馈运行纯运动代码。
 - **只读渲染流**　位于同一房间的 `/render`。未引入外部游戏代码或素材。过洞步兵已有 17 mm 发射机构与击打判伤，官方裁判系统仍未接入。
 
 ![操作手视角中的中央控制区争夺](docs/screenshots/v04-operator.png)
@@ -99,7 +99,8 @@ sh start.sh --field ul3 --profile mixed --open
 | O、Esc | 进入操作手视角、返回。U 在 RMUC 云台驾驶席切换「视觉打符」，其他情况下开关队内状态图层 |
 | N、J | [操作手视角](docs/screenshots/sentry/ul3-operator-armor-vision.png)中，N 开关装甲视觉。驾驶哨兵或过洞步兵时，J 切换辅瞄状态，两种车型共用仿真辅瞄。退出视角后 J 恢复补给兑换 |
 | T、H | UL3 正赛中按提示购买额度或用队伍金币买活，桌面和操作手界面均可用 |
-| K | 哨兵和过洞步兵打开刷写、调参与回滚，样车打开本席车辆和离线自检 |
+| H、M | 驾驶重装时，H 控制机械臂装头或拆头，M 查看四轮和关节遥测。战亡后 H 按裁判提示买活 |
+| K | 哨兵、过洞步兵和重装打开刷写、调参与回滚，样车打开本席车辆和离线自检 |
 | C、U、F | 选择驾驶席、切换队内状态图层、全屏 |
 | G、F | 过洞步兵：供弹、发射。驾驶视角下 F 发射，非驾驶视角下 F 全屏 |
 | 方向键、Z、X | 过洞步兵：← → 转动云台 yaw，↑ ↓ 抬低头部，Z 缩头，X 伸头。伸头到位且无故障时才允许发射 |
@@ -107,7 +108,7 @@ sh start.sh --field ul3 --profile mixed --open
 | 左上角场地菜单 | 切换场地、全场车型或自定义阵容。会重置全场并释放席位 |
 | 回放 | 回看、拖动时间轴、下载 JSON。退出后恢复录制现场。每个场地和车型组合在 recordings 中保留最近一段，下一段会覆盖该组合的旧录像 |
 
-**正赛计时**按 UL 3V3 五分钟、UL 1V1 两分钟、UC 七分钟倒数。过洞步兵、哨兵和含这两类车任一车型的混编房间使用 [RMUL 2027 单局裁判](docs/rmul-2027-rules.md)。UL3 双方各有 600 控制度，计入控区与战亡扣分。驾驶席编号保持不变，HUD 另列竞赛角色及编号。场地菜单可预选下局步兵性能，补给区按 **J** 兑换一组允许发弹量。UL1 结算伤害回血和同血量判胜。混编时按席位分配角色，过洞步兵和标准样车按步兵结算，重载样车按重装结算。全场只有样车时仅练习时钟和控区。UC 保留原规则。
+**正赛计时**按 UL 3V3 五分钟、UL 1V1 两分钟、UC 七分钟倒数。过洞步兵、哨兵、重装和含这三类车任一车型的混编房间使用 [RMUL 2027 单局裁判](docs/rmul-2027-rules.md)。UL3 双方各有 600 控制度，计入控区与战亡扣分。驾驶席编号保持不变，HUD 另列竞赛角色及编号。场地菜单可预选下局步兵性能，补给区按 **J** 兑换一组允许发弹量。UL1 结算伤害回血和同血量判胜。混编时按席位分配角色，过洞步兵和标准样车按步兵结算。全场只有样车时仅练习时钟和控区。UC 保留原规则。
 
 **自由训练**在左上角场地菜单选择，正向计时，不自动结束。UL 3V3 分别累加双方持有各区的总秒数。可开启荧光运动球碰撞实验，观察落地、车体推动和场地接触，在「传感器 → 控区」查看最近接触。切换计时模式会重置车辆位置和控区进度，保留席位和底盘配置。回到正赛计时自动移除运动球。自由训练单段录像满 7 分钟保存，训练继续。无驾驶席时物理暂停。
 
@@ -127,13 +128,13 @@ sh start.sh --field ul3 --profile mixed --open
 | 切回仅联想本机访问 | `sh deploy/peer.sh --local` |
 | 停止本局服务 | `systemctl --user stop rm-sim` |
 | 在另一个端口建立多人训练室 | `sh start.sh --lan --port 8766` |
-| 独立单机启动 UC 重载场景 | `sh start.sh --field uc --profile heavy --port 8767 --open` |
+| 独立单机启动 UC 重装场景 | `sh start.sh --field uc --profile heavy --port 8767 --open` |
 
 多人训练室会在终端输出临时加入链接。若使用占位符，请把 `<LAN-IP>` 替换为联想电脑的局域网 IPv4 地址，保留末尾的房间密钥。仅向队员提供链接。该模式是局域网 HTTP，密钥用于准入，不加密传输。用 Ctrl+C 关闭临时房间。
 
 ## 车型与画面
 
-- [样车配置](profiles/README.md) 使用 16.2 kg 和 24.2 kg 两套演示参数。四个独立弹簧滑动关节，球形接触近似全向轮。JSON 可调整车身质量、悬挂刚度、阻尼、速度、加速度和轮端扭矩上限。标准与重载样车共享外形。可[一键导入](deploy/vscode/README.md)符合标注规范的四轮 CAD 与实现驱动接口的 C/C++、WASM 或组合包。
+- [样车配置](profiles/README.md) 使用 16.2 kg 标准演示参数。四个独立弹簧滑动关节，球形接触近似全向轮。JSON 可调整车身质量、悬挂刚度、阻尼、速度、加速度和轮端扭矩上限。可[一键导入](deploy/vscode/README.md)符合标注规范的四轮 CAD 与实现驱动接口的 C/C++、WASM 或组合包。
 - [场地说明](fields/README.md) 包含来源、坐标和验收边界。UL 两张图由官方 CAD 转换，碰撞用分块近似。UL 3V3 可选地垫浮雕接触。UC 已用官方 STEP 抽查六个子件并修正两类坡面标高，使用第三方 2027 参考资产，去除额外封口和支架，能量机关在网页中旋转，物理碰撞模型仍保持初始姿态。软件渲染客户端会自动使用轻量 UC 画面，物理不变。
 - 普通车载相机垂直视场角 65°。操作手相机使用海康标定内参和居中裁切，两者的样车安装俯角均为 8°。首版使用 Three.js 0.180.0 和 [本地依赖](web/vendor/LICENSE)。未接入 UE5。Mac 测试截图采用无独显的软件渲染，截图中的 FPS 不代表联想的显卡。
 - 车载状态图层沿用现有 referee_task.c 的状态坐标和功率条布局。POWER 为样车驱动机械输出相对 80 W 的估算比例，标为 SIM。ESTOP 为 N/A。没有接入官方裁判系统。当前手感没有用实车日志校准。
