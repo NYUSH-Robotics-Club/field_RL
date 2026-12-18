@@ -275,8 +275,17 @@ def staging(spawns, profiles, field):
             i = seats.pop(0)
             # Approach along the long edge of the pad. The existing
             # Sentry and infantry lanes remain open in front of them.
-            spawns[i] = (-4.89*sign, 3.52*sign, .003, team*pi)
-            stages[i] = ((-5.43*sign, 3.74*sign, .403), team*pi, True)
+            yaw = team*pi
+            if i % 3 == 0 and i+1 not in seats:
+                # On custom rosters keep the centre driver's straight
+                # return lane. Approach from the short side and let the
+                # outside driver use the vacated centre start.
+                spawns[i+1] = spawns[i]
+                yaw = -sign*pi/2
+                spawns[i] = (-5.65*sign, 3.20*sign, .003, yaw)
+            else:
+                spawns[i] = (-4.89*sign, 3.52*sign, .003, yaw)
+            stages[i] = ((-5.43*sign, 3.74*sign, .403), yaw, True)
         for i in seats:
             if field == 'ul3' and i%3 == 1:
                 # A second Heavy in the outside lane needs room for the
