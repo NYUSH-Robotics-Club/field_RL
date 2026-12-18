@@ -51,6 +51,10 @@ PY=.venv-Darwin/bin/python
 
 Only `--zmq` requires optional `pyzmq`. It subscribes to multipart topic `teleop_target`. Generic upstream JSON sources can use `--udp PORT` on loopback or `--ws URL`. No tracker startup or calibration writes are needed for replay.
 
+## Coupling loads
+
+Press **M** to monitor the wrench transferred through the gripper during pickup and the dock after latching. Use `arm.stow_reference` for the indexed command and `arm.stow_tip` for the suspension-compensated endpoint. The 6 mm jaw window does not authorize latching. A failed pose or speed check retains gripper custody and reports `MISALIGNED`. See [装头连接结合部受力分析与实车结构建议](HEAVY_REPORT.md#装头连接结合部受力分析与实车结构建议) for the tighter seating limits, hole indexing assumption, peak loads and validation plan.
+
 ## Geometry and limits
 
 The [CAD report](HEAVY_REPORT.md) lists the original components, fitted joints and workbench positions. Coordinates are metres in vehicle FLU, with +X forward, +Y left, +Z up. The ground datum is −0.129663485 m. The original frame supports the shoulder at (−0.190, −0.137, 0.10013981443). The 0.190 and 0.410 m links place the wrist 0.102 m inboard and 0.010 m above the tool centre.

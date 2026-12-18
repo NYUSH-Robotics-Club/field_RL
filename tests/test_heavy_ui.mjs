@@ -104,6 +104,7 @@ asyncio.run(main())
   await page.keyboard.press('m');
   await panel.filter({hasText:'基座'}).waitFor();
   await panel.filter({hasText:'42 mm · 未装头禁射'}).waitFor();
+  await panel.filter({hasText:'结合部 · 未接合'}).waitFor();
   await page.keyboard.press('m');
   if(process.env.HEAVY_SCREENSHOTS)await page.locator('#notice.on').waitFor({state:'hidden'});
   await capture('stowed');
@@ -197,6 +198,7 @@ asyncio.run(main())
   await page.keyboard.press('h');
   await status('已锁紧装头');
   await panel.filter({hasText:'42 mm · 已解锁'}).waitFor();
+  await panel.filter({hasText:/结合部.*轴向.*剪切.*弯矩.*峰值/}).waitFor();
   if(process.env.HEAVY_SCREENSHOTS)await frameHeavy();
   await page.keyboard.press('i');
   await page.waitForFunction(()=>document.querySelector('#sentryCombat').innerText.includes('工作区内'));
@@ -229,6 +231,7 @@ asyncio.run(main())
   await until(()=>arm.dock_aligned);
   await page.keyboard.press('Enter');
   await until(()=>arm.holding_head);
+  await until(()=>car.drive.dock_load?.grip_n>30);
   if(process.env.HEAVY_SCREENSHOTS){
     await frameHeavy();
     await page.keyboard.press('m');

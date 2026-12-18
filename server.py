@@ -257,7 +257,7 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
         ok = engine.is_alive() and p["ready"] and not p["error"]
         # Keep cars as a count. Report only equipment state from this same frame.
         heavy_seats = {
-            str(car['i']): {key: car['drive'][key] for key in ('arm', 'launcher', 'gimbal')
+            str(car['i']): {key: car['drive'][key] for key in ('arm', 'launcher', 'gimbal', 'dock_load')
                             if key in car.get('drive', {})}
             for car in p['cars'] if car.get('profile') == 'heavy'
         }

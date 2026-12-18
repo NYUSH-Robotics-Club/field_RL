@@ -356,7 +356,7 @@ function armKey(e){
     if(!e.repeat){jog.closed=!jog.closed;jogPacket()}
   }else if(e.code==='Digit1'||e.code==='Digit2'){
     if(!arm.at_stage){toast('请先开到己方装配区取放位置');return true}
-    const tip=e.code==='Digit1'?arm.stow_tip:arm.dock_tip;
+    const tip=e.code==='Digit1'?(arm.stow_reference??arm.stow_tip):arm.dock_tip;
     jog.delta=tip.map((v,i)=>v-jog.origin[i]);
   }else return false;
   return true;

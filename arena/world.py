@@ -89,7 +89,7 @@ def assemble(spawns, profiles, configs, teams):
                        '<actuator>' + ''.join(motors) + '</actuator>')
     for i, profile in enumerate(profiles):
         if profile == 'heavy' and profile in CAD:
-            mechanisms += heavy.constraints(i, configs[profile][0])
+            mechanisms += heavy.constraints(i, configs[profile][0], bool(configs[profile][2]))
     return ''.join(bodies + pools), mechanisms
 
 
@@ -527,6 +527,8 @@ class World:
                     if car.head_mounted != self.match.seats[i].installed:
                         self.match.workbench(i, car.head_mounted, at_bench=car.at_stage)
         if self.has_cad:
+            for car in self.heavies:
+                car.apply_transfer_brake()
             mj.mj_step1(self.model, data)
         shots = []
         for i, car in enumerate(self.carts):
@@ -550,8 +552,11 @@ class World:
                 mj.mj_step1(self.model, data)
             for car in self.heavies:
                 data.qfrc_applied[car.arm_v] = data.qfrc_bias[car.arm_v]
+                car.dock.drive(car, data)
             mj.mj_step2(self.model, data)
             for car in self.heavies:
+                car.release_transfer_brake()
+                car.dock.sample(car, data)
                 car.constrain(data)
             for car in limping:
                 self._cap_limp_speed(car)
