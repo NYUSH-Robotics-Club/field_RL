@@ -36,7 +36,7 @@ class Heavy42mmLauncherTests(unittest.TestCase):
         self.assertEqual(w.referee.hp[1], 400.0)
         t0 = w.frame()['cars'][0]['drive']
         self.assertFalse(t0['gimbal']['shooter_allowed'])
-        self.assertLess(abs(t0['gimbal']['joints']['yaw']), 0.05)
+        self.assertAlmostEqual(t0['gimbal']['joints']['yaw'], heavy.SERVICE)
 
         # 2. Mount the detachable head via robotic arm (H sequence).
         self.assertTrue(car0.heavy_head('mount'))

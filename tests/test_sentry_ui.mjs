@@ -624,7 +624,7 @@ test('Heavy CAD shares LOD buffers, interpolates the mechanism and releases each
   const spec=JSON.parse(read('/local-models/heavy-model.json'));
   const {arm,wheels,armor}=spec;
   state.profile='heavy';
-  state.chassis={...spec.chassis,arm,wheels,armor};
+  state.chassis={...spec.chassis,arm,wheels,armor,gimbal:{yaw_pivot:[0,0,.05813981443],pitch_pivot:[-.025,0,.23813981443]}};
   const joints=Object.fromEntries(arm.joints.map(({name},i)=>[name,arm.standby_rad[i]]));
   for(const car of state.cars)car.drive.arm={joints,head_pose_local:arm.stow_m,clamp:0};
   await arena.load('ul3','heavy');
@@ -647,7 +647,7 @@ test('Heavy CAD shares LOD buffers, interpolates the mechanism and releases each
   car.syncDrive(spec.chassis.hubs,pose,.5,drive);
   vec(head.position,new V(...arm.stow_m).lerp(new V(...arm.dock_m),.5));
   near(car.getObjectByName('ArmBase').parent.rotation.z,(.1+joints.arm_base_yaw)/2);
-  near(car.getObjectByName('JawB').parent.position.x,arm.finger_travel_m/2);
+  near(car.getObjectByName('JawB').parent.rotation.x,-arm.finger_angle_rad/2);
   near(car.getObjectByName('Wheel0').parent.position.z,wheels[0].hub_m[2]+.005);
   near(car.getObjectByName('Wheel0').rotation.y,.5);
   // Inverting an interpolated, tilted chassis must leave the bench pose
@@ -663,9 +663,15 @@ test('Heavy CAD shares LOD buffers, interpolates the mechanism and releases each
   pose.gimbal={joints:{yaw:.4,pitch:.25}};
   car.syncDrive(spec.chassis.hubs,pose,1,drive);
   car.syncLauncher(pose,.016,false);
-  vec(head.position,new V(...arm.dock_m));
-  near(head.rotation.z,.4);
-  near(car.getObjectByName('HeadPitch').parent.parent.rotation.y,-.25);
+  const pitch=car.getObjectByName('PitchCradle').parent;
+  const yaw=car.getObjectByName('YawCradle').parent;
+  near(yaw.rotation.z,.4);
+  near(pitch.rotation.y,-.25);
+  const pp=new V(...state.chassis.gimbal.pitch_pivot);
+  vec(head.position,new V(...arm.dock_m).sub(pp).applyQuaternion(pitch.quaternion)
+    .add(pp).applyQuaternion(yaw.quaternion));
+  vec(new V(1,0,0).applyQuaternion(head.quaternion),
+    new V(1,0,0).applyQuaternion(pitch.quaternion).applyQuaternion(yaw.quaternion));
   arena.setView(2);draw();
   for(const part of asset.parts)for(const other of arena.cars)
     assert.equal(other.getObjectByName(part.part).geometry,part.lite);

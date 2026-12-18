@@ -1,119 +1,85 @@
 # Heavy in UL3 mixed rooms
 
-Select **红方 03** or **蓝方 03** (zero-based seats 2 and 5). Press **H** at spawn and keep the chassis beside the workbench. Once the HUD says **已锁紧装头**, press **J** in a match, then **F**. In free training, skip the exchange. In the **O** operator view the first left click both requests pointer lock and starts the launcher.
+红方 03、蓝方 03 对应席位 2、5。出生位按 **H**，机械臂夹住橙色 p42，搬运黑色发射模块，沿白色接收槽水平插入。白色弹链、设备舱和桁架始终留在车上。等机械臂归位再瞄准。正赛按 **J** 换弹，按 **F** 或在操作手视角点左键。自由训练直接开火。回原位按 **H** 反向拆回工作台。
 
-| Before pickup | After latching and firing |
+| [工作台待取](screenshots/heavy/heavy-stowed.png) | [双爪夹住 p42](screenshots/heavy/heavy-assembling.png) |
 |---|---|
-| [![CAD chassis and detached head resting on the original red workbench](screenshots/heavy/heavy-stowed.png)](screenshots/heavy/heavy-stowed.png) | [![42 mm projectile in flight](screenshots/heavy/heavy-firing.png)](screenshots/heavy/heavy-firing.png) |
+| ![白色舱体留车](screenshots/heavy/heavy-stowed.png) | ![夹爪与握把](screenshots/heavy/heavy-assembling.png) |
+| [装入槽内](screenshots/heavy/heavy-mounted.png) | [42 mm 弹丸飞行](screenshots/heavy/heavy-firing.png) |
+| ![锁紧](screenshots/heavy/heavy-mounted.png) | ![发射](screenshots/heavy/heavy-firing.png) |
 
 ## Assembly Zone
 
-[The field](../arena/terrain.py) already contains the 0.403 m high chamfered corner workbenches. The red top spans X −6 to −5.25 and Y 3.55 to 4 m. Blue is rotated by π about the field origin. The head base sits inside that footprint. Its barrel faces into the supply zone. The original Sentry and infantry spawn lanes stay open.
+[现有场地](../arena/terrain.py)的红方倒角工作台范围为 X −6 至 −5.25、Y 3.55 至 4、顶面 Z 0.403 m，蓝方绕原点转 π。下表为[仿真选定的车位与模块基准](../arena/heavy.py)，单位 m、rad。角度绕 Z，零位沿 +X。
 
-| Team | Bench | Head origin in world metres | Chassis spawn XY | Heading |
-|---|---|---|---|---|
-| Red | `red_corner` | (−5.43, 3.74, 0.403) | (−4.89, 3.52) | +X |
-| Blue | `blue_corner` | (5.43, −3.74, 0.403) | (4.89, −3.52) | −X |
+| 队伍 | 工作台 | p25 世界坐标 | 底盘 XY | 底盘偏航 | 模块偏航 |
+|---|---|---|---|---|---|
+| 红 | red_corner | (−5.412, 3.740, 0.403) | (−4.922, 3.610) | −π/2 | −π/2 − 0.55 |
+| 蓝 | blue_corner | (5.412, −3.740, 0.403) | (4.922, −3.610) | +π/2 | +π/2 − 0.55 |
 
-Each side has one bench. Additional Heavies on custom rosters, UL1, UC and custom grids use floor staging at the rear left of their own starting pose. The UC floor follows the field bank. The module has a separate MuJoCo free root. The simulator fixes that root at the support pose until the jaws close, transfers the load via the grasp constraint, then engages the chassis latch. Moving or turning the chassis leaves an unclaimed head fixed in the world. Three.js compensates for interpolated vehicle motion between snapshots.
-
-[The arm](../arena/heavy_arm.py) uses an elbow-up solution with a compensating swivel around the magazine. It approaches the existing p84 rubber rim from the side, lifts above the crossing, lowers onto the p44/p287 bearing at (0, 0, 0.05813981443) m and withdraws. **H** takes 21 seconds at 500 Hz. Capture occurs at 10.3 seconds and latching at 19 seconds. The reverse sequence returns the module to its original support. A distant request leaves ownership unchanged. Return to the same position and heading to re-engage. See [VR and keyboard controls](heavy-vr-arm-report.md).
-
-[Pickup](screenshots/heavy/heavy-assembling.png) · [Mounted](screenshots/heavy/heavy-mounted.png) · [Workspace](screenshots/heavy/heavy-workspace.png) · [Operator HUD](screenshots/heavy/heavy-operator.png)
-
-## 42 mm module and interlocks
-
-Previously a zero-speed, zero-heat seat override survived launcher integration, and the physical latch never notified the match referee. [World](../arena/world.py) now initializes a formal UL3 Heavy with the [RMUL Heavy profile](../arena/rmul.py). A physical latch transition at the workbench synchronizes `installed` in that same physics step. The armed profile has a 450 HP cap, 250 heat, 66/s cooling, 16.5 m/s speed limit and 50 W drive limit. Supply healing still governs current HP. Detaching restores the module lock. Speed, heat, life state and ammunition checks remain independent.
-
-* Formal UL3 starts with 100 HP, no rounds and 200 team gold. **J** spends 10 gold for one large round at an active friendly supply zone, including in operator view. Latching grants no ammunition.
-* Free training starts with 200 rounds and uses the [training profile](../local-models/heavy-shooter.json). Both modes inhibit the feed and turret while unlatched.
-* A short trigger request survives friction-wheel spin-up until the first debit or timeout. The wheels target 4,900 rpm. Release requires 4,890 rpm. The projectile is 42.5 mm in diameter and weighs 44.5 g. Measured speed is about 15.37 m/s. Each shot adds 100 heat and an effective armor hit deals 200 base damage.
-* The mounted renderer separates the yaw frame from the moving pitch assembly at the exported index boundary. The p19/p173 shaft and p162 bore define the pitch pivot and the bore offset. Unmounted operator and RGB cameras use the chassis. Mounted views use the turret.
+混编哨兵出生 X 调至 ∓4.357 m，仍在自由训练原有补给圈内。未抓取时模块位姿由世界支承锁定。UL1、UC 使用地面或实际坡面。停车时将世界基准变换到车体 FLU，距标称 (−0.130, −0.490, 地面高度 + 台地高差) 小于 36 mm、姿态误差约 1.62° 以内且全路径逆解通过才可启动。工作台越界拒绝 H，不跨场吸附。这个启动窗口不代表所有极限车位的实体间隙都已验证。
 
 ## CAD findings
 
-The SolidWorks 2026 AP214 export calls the root **底盘放大版** (p290). It contains the wheel assemblies, chassis, a real articulated arm through J7, a gripper and a complete upper assembly. The export gives a single pose. It supplies no detachable constraint, alternate stow pose or transfer sequence. Product IDs here are zero-based indices in STEP product order.
+原件为 AP214 heavy.STEP，SHA-256 为 `f113d804a85603ed840d5b8810a852b2f3777479722aaac246d575d9d414951b`。p 编号按 PRODUCT 顺序。1,083 个色值记录相同，橙、黑、白为显示分色。按装配路径和配合面分组。[转换器](../tools/build_heavy.py)将 607 个叶实例的 2,743,260 个源三角形简化为 19 组、160,424 个三角形。小件可被简化省略，质量账仍保留。无新增外观网格、台子、桥柱或吊耳，`added_kg = 0.0`。
 
-- Source SHA-256 `f113d804a85603ed840d5b8810a852b2f3777479722aaac246d575d9d414951b`.
-- The [inventory and mass ledger](../local-models/heavy-budget.json) covers 2,740,373 STEP entities, 338 products (53 assemblies and 285 unique parts), 680 occurrences including the root, and 607 leaf instances. Each catalog entry has its source name, count and child IDs or part volume and tessellation count. The `instances` ledger maps mass contributions to occurrences and rigid groups.
-- Source lengths are millimetres and angles are radians. The vehicle uses metres, +X forward (p225 front plate, p295 rear), +Y left and +Z up. With the deck axis p205 as the XY reference and the export's vertical datum, the transform is `(-z, -x, y) × 0.001 − (-1.25, 0.086034205, 0)`.
-- In that frame the original pose spans **(−338.015, −298.395, −160.601) to (324.944, 311.000, 626.396) mm**. For this independent check, the six occurrences within 1 mm of an outer face (products 5, 80, 261 and 335) were transformed into vehicle coordinates and bounded with OpenCascade `BRepBndLib.AddOptimal`, with triangulations and shape tolerances disabled. The ledger records the original 2,743,260-triangle mesh bounds at 0.22 mm deflection, before simplification or levelling. The greatest mesh-to-B-rep extent difference was 0.064 mm.
-- All 1,083 RGB declarations carry the same pale alloy finish. The builder preserves that finish on metal and adds dark composite, rubber, teal and gold accents for legibility. Team markings and numbers are per-seat overlays.
+- **DetachHead** 包含根下 p42、p272 下的 p25、p22、p126 和 p65 子树。p25 是随握把取出的黑色中心管，p22、p126 是与发射器相连的上下连接块。其余 p72 弹舱留车。
+- **PitchCradle** 2.46198780007 kg，含白色弹舱、p211 桁架、p280/p333 导轨、p174 止挡及 p201/p236 锁件。**YawCradle** 1.22044975762 kg，含永久回转支承。两组可随各自云台轴运动，均不能拆走。p44/p287 为永久底座轴承面。Frame 为 8.55160607370 kg。
+- [逐件账本](../local-models/heavy-budget.json)按实体体积乘假设密度，成品采用单件预算，按平行轴定理合并。碳板 1550、铝 2700、聚合物 1120、复合件 1350、钢 7850 kg/m³。p244 按碳板、p91 轮毂按铝、p84 胶圈按聚合物、p134 与 p222 各按 160 g。p25 按复合件估算，单件占模块质量约 57%，应优先称重。无实物材料、线束或电池补重依据。材料重分类使总估算从 22.68784810481 调至 **23.14391206940 kg**。同一套材料下源模型、所有分组和 MuJoCo 总质量守恒。收臂、装好、悬架零行程时整车重心为 (−51.5293, −34.6932, 87.6517) mm，装拆时总重心随构型变化。
 
 ### Physical estimates
 
-The STEP geometry does not determine the mass of purchased or hollow components. OpenCascade integrates positive, closed solids before mesh reduction. [The builder](../tools/build_heavy.py) assigns material densities in kg/m³ (steel 7,850, aluminium 2,700, carbon 1,550, polymer 1,120, composite 1,350) and explicit unit masses for motors, wheels, battery, electronics and other purchased assemblies. Purchased units are counted once per occurrence. Selected housings and surface-only units use box moments. Assembly overlaps are retained. These are simulation estimates without scale or load-cell validation.
+按[模型](../local-models/heavy-model.json)导出的可拆件质量共 **1.65227524052 kg**，14 种、15 件、9,045 个显示三角形。下表按单件克数列出，显示值四舍五入。
 
-| Configuration | Mass (kg) | CoM (mm) | Inertia at CoM (kg·m²), xx, yy, zz, xy, xz, yz |
-|---|---:|---|---|
-| Original export | 22.68785 | −30.051, −10.348, 72.261 | 0.887101, 0.921086, 1.116566, −0.012218, 0.062647, 0.008000 |
-| Levelled, arm parked, head latched | 22.68785 | −56.701, −31.937, 90.714 | 1.061316, 0.967112, 1.221619, −0.042839, 0.093484, 0.104548 |
+| 件号 | 部件 | g | 件号 | 部件 | g |
+|---|---|---:|---|---|---:|
+| p42 | 握把 | 74.811 | p25 | 中心管 | 933.651 |
+| p22 | 下连接块 | 91.323 | p126 | 上连接块 | 37.699 |
+| p162 | 摩擦管 | 134.592 | p189 | 测速模块 | 90.000 |
+| p240 | 固定板 | 33.642 | p209 | 垫板 | 6.859 × 2 |
+| p134 | 无减速箱 3508 | 160.000 | p244 | 电机上固定板 | 21.329 |
+| p91 | 轮毂 | 29.917 | p84 | 胶圈 | 27.413 |
+| p67 | 开关固定座 | 2.523 | p217 | 微动开关 | 1.658 |
 
-The [GLB](../local-models/heavy.glb) contains 155,676 reduced STEP triangles in 17 groups. Every mesh comes from a CAD occurrence. Added mass is **0.0 kg**. There is no HeadDock group, second stand, arm bridge or pickup lug. The unladen chassis is 17.701199 kg and the head is 4.986649 kg. The [local group properties](../local-models/heavy-model.json) use rotated tensors and the parallel-axis theorem. The articulated gimbal and launcher masses and first moments are deducted from the head. The four wheel spin proxies carry their original mass with the eccentric first moment assigned to the corresponding carrier.
+相对 p25 底面基准，重心为 (40.062042, −5.313898, 57.730442) mm。质心惯量按 Ixx、Iyy、Izz、Ixy、Ixz、Iyz 顺序为 (0.00294324028, 0.00798695095, 0.00841183687, 0.00083697505, −0.00053474440, 0.00005848171) kg·m²。
 
-The STEP supplies one pose. Joint frames, the straightened compound J4 link, joint stops, collision hulls, grip, brake and reversible route are simulator fits. The two compensating rotations use the existing link meshes. The support and gripper constraints prescribe the transfer. The simulation does not predict rubber slip or real gripper load capacity.
+## p42 抓取与路径优化
+
+[OpenCascade 复核](../tools/heavy_dock_cad.py)以云台中立位、车体 FLU 表示。p42 体积形心 (0, −1, 325.195860) mm。横杆沿 X，截面 10 × 10 mm，上下直段长 90 和 70 mm。选取偏向枪口 14 mm 的直段中心 (14, −1, 345.139814) mm，故相对模块的抓点为 (14, 0, 127) mm。沿 X 偏置减小悬臂力矩并为两端圆角留出空间。
+
+两爪绕 p89 轴反向转 0.4198018 rad。对 11 个闭合角度做实体最近距离检查，p27 胶垫张开时每侧净距 26.1496 mm，闭合残隙均小于 0.000011 mm。p7 侧板离握把至少 1.0736 mm，胶垫离 p25 和 p81 分别至少 23.494、18.494 mm。闭合率须超过 97%，轴向偏差小于 3.6 mm，含偏斜的横向和竖向误差分别小于 1.8 和 4 mm，各轴速度小于 0.12 rad/s。偏抓 9 mm 或单爪未合会拒绝转移。
+
+[七轴控制器](../arena/heavy_arm.py)采用几何逆解、冗余轴姿态和途经点搜索、速度时间分配及 MuJoCo 回放。未训练神经网络。选择 −0.55 rad 对接角，折叠待机 TCP (113, −276, 71) mm。闭爪结束 10.4 s，抬升 13.7 s，槽前 18.6 s，沿槽插入 148 mm 至 19.7 s 锁紧，松爪原路退出后 25 s 收臂。拆卸反向执行。点动和 VR 共用分段通道与限速，见[操作说明](heavy-vr-arm-report.md)。
+
+- 500 Hz 标称关节峰值 1.194 rad/s、14.93 rad/s²，限制 3 和 90。工作台实测 TCP 峰值 0.15032 m/s，限制 0.18。两侧分别加入 (+8, −10) 和 (+8, +10) mm 世界平移及 ±0.006 rad 偏航后均完成装头。
+- [原始 STEP 三角网格扫查](../tools/heavy_path_audit.py)按 50 ms 采样，模块到弹舱、桁架、基座、锁件最小距离分别为 25.020、7.214、6.724、2.000 mm。机械臂到永久接收组件最小 9.749 mm。另以显示网格对倒角台体采样，标称和上述两种偏差下臂到台边最小 14.23、20.87、6.27 mm。采样检查不能证明连续空间的所有姿态都无碰撞。最后入槽的导向和止挡接触单独核查。
+- p25 宽度与导向槽均为 100 mm，名义侧隙为零。STEP 中 p22、p126 对 p280 交叠 11.375、25.984 mm³。装配时仅将两件沿局部 Y 平移 +0.150632 mm 对中，网格形状保持原样。实际滑动必须重新校核制造间隙、倒角、挠度及温差。
+
+## 42 mm module and interlocks
+
+水平中位 p162 轴线沿 +X，p189 末端为 (268.72451, −1.230633, 275.639814) mm。弹道跟随偏航和俯仰。折臂侧由偏航相关的俯仰限位保护。源装配只有一套 p84、p91、p134，未镜像增件。仿真仍使用双驱动等效发射模型，未证实实车双轮压缩量、供弹和测速性能。
+
+锁紧同步 RMUL 裁判，拆下恢复 module 禁射。UL3 正赛升级后 450 HP、热容 250、冷却 66/s、限速 16.5 m/s。初始 200 金币，J 每发 10 金币。自由训练 200 发。仿真单发约 15.37 m/s，增加 100 热量，对有效装甲命中 200 HP。手动夹爪需退回并退出点动才放行。
 
 ## 装头连接结合部受力分析与实车结构建议
 
-**优先验证孔位分度、锁止抗拔和撞墙后的保持能力。** 车头重心偏离轴线，静止时结合面就需要抗弯。急停比发射产生更大的弯矩。本次最严苛的载荷来自单轮先撞墙。以下为仿真设计输入，缺少材料、预紧力、接触刚度和实车载荷谱，无法据此判定实物合格。
+中立位测点为 p25 与永久接收槽的结合基准 (0, −1, 218.139814) mm。[动力学计算](../arena/heavy_dock.py)在 mj_step2 后筛选当前活动 weld 的六行反力，用 mj_mulJacTVec 计算 Jᵀλ，取模块自由关节的局部六分量。装好时约束到俯仰座，夹持时约束到 Gripper 并将力矩平移至 p42 抓点。M 和鉴权 /api/status 的 heavySeats 2、5 显示 dock_load。六分量依次为 Fx、Fy、Fz、Mx、My、Mz。HIGH_LOAD 仅作载荷提示。
 
-### STEP 配合面与力的作用点
+工作台为固定支承。闭爪后采用受联锁控制的刚性抓持约束，七轴为规定运动伺服。夹持载荷来自约束反力，尚未模拟胶垫摩擦滑移、手柄屈服或断裂。grip_friction_demand_n 以 hypot(Fx,Fz) + |My| / 0.0244 估算总摩擦需求，缺少实测夹紧力与摩擦系数，不能据此判定不会滑落。锁紧检查横向含偏航残差 ≤0.20 mm、轴向间隙加倾斜高差 ≤0.10 mm、倾角 ≤0.10°、偏航 ≤0.20°、相对速度 ≤10 mm/s 和角速度 ≤0.05 rad/s。超差保留夹持。驱动折算惯量 0.09 kg·m²，位置和速度增益 38、3.4，均为仿真整定值。碰撞峰值对驱动参数和接触时间敏感。
 
-用 [OpenCascade 检查工具](../tools/heavy_dock_cad.py) 读取原 STEP 实体，在车体 FLU 系中以 `dock_m = (0, 0, 0.05813981443) m` 为力矩原点。p44 传动轮上沿为外径 110、内径 60、厚 5 mm 的圆环。p287 云台底板中心孔径 55 mm。两件均有 Ø80 mm 分度圆上的 8 个 Ø4 mm 通孔。上板 Ø8 mm 沉孔深 4 mm，**孔周承压台阶仅厚 1 mm**，需优先校核拉穿和局部弯曲。两件的内孔尺寸不能证明存在定心止口。
+[500 Hz 仿真测试](../tests/test_heavy_dock_loads.py)的每格为末 200 ms 平均值 / 各分量独立绝对峰值。C 为撞墙段，D 为换向段并包络首次转动，E 为三发段并包络单发。运动段末值不能当作静平衡，峰值也未必同时发生。最后列为建议设计校核目标，尚无实车强度验证。
 
-导出姿态下最近孔心相距 **11.577 mm**，两平面有效交集 6,474.82 mm²。下环相对上板绕 +Z 转 **+16.640803°**（模 45°）后，孔心最大残差小于 0.000001 mm，交集面积 A = 6,575.35 mm²，形心在轴线上，Ix = Iy = 6,470,186 mm⁴。模型假设下环预先完成分度，未给 STEP 加入旋转执行器、销或快锁，也未修改任何三角形。取消预分度时联锁拒绝接合。实车要先核实这组孔的用途、下环可转范围与回零基准。原图没有给出快拆锁紧机构或预紧参数。
-
-车头估算质量 4.986649 kg，零位重心相对结合面中心为 (−63.603, −1.523, +207.428) mm。水平时重力 48.919 N，弯矩 3.112 N·m。实测停车姿态存在约 0.15° 悬架倾角，按当前姿态旋转重力后分别检验三轴力与三轴力矩，容差为 0.02 N 和 0.007 N·m。
-
-### 测量与接合联锁
-
-[动力学实现](../arena/heavy_dock.py) 在每次 `mj_step2` 后、姿态投影前，按席位和活动 weld ID 隔离 6 行约束反力。通过 [MuJoCo 约束方程](https://mujoco.readthedocs.io/en/stable/computation/index.html) 和 [mj_mulJacTVec](https://mujoco.readthedocs.io/en/stable/APIreference/APIfunctions.html#mj-muljactvec) 计算 Jᵀλ。取车头自由关节的平动力并转到车头局部系，转动分量已关于结合面中心。锁紧时读取车架对车头的反力。夹持时仅启用抓取约束，将力矩平移到 p84 抓点 (105, −77, 238) mm，公式为 M抓 = M底 − r抓 × F。它反映夹爪承担的外载，不能推算夹紧力、电机扭矩或单颗螺栓应力。
-
-- 工作台支承阶段车头固定在世界坐标。夹持期间七轴伺服及云台运输锁与负载共同求解，避免机械臂在求解时自由下落。取放时随末端接近支承面，在 125 至 50 mm 范围内平滑增加悬架阻尼，最高附加 1,800 N·s/m。UC 斜坡另启停车阻尼。仅在装配过程启用，逐步求解后还原。这些是控制假设，实车需测量验证。
-- **H、键盘和 VR 共用联锁**。切换前检查实际位姿和相对速度。横移加孔圈相位误差 ≤0.20 mm，轴向间隙绝对值加外缘倾斜高差 ≤0.10 mm，倾斜 ≤0.10°，偏航 ≤0.20°，相对速度 ≤10 mm/s，角速度 ≤0.05 rad/s。超差保持夹持，禁止裁判确认。6 mm 抓取窗口仅适用于夹爪。
-- 采用互斥的软焊接约束，`solref=.004 1`、`solimp=.9999 .9999 .001`、`torquescale=3`。每步求解后恢复规定姿态。首步的落座载荷是接合反力，模型没有单独求解表面微观接触、螺栓变形或橡胶滑移。装头过程中未检出工作台穿透（容差 0.0001 mm），投影前锁紧段最大轴向和横向残差分别为 0.000468、0.000036 mm。撞墙时对应值为 0.09891、0.03584 mm。软约束存在有限残差。
-- 发射时按实际出膛速度在发射器咬入点沿膛线反向施力。取匀加速行程 142 mm，15.37 m/s 对应约 18.48 ms、0.684 N·s。末步按剩余时间加权。测试核对线冲量和角冲量，脉冲形状仍需实测标定。
-
-### 五类工况与设计目标
-
-[复现实验](../tests/test_heavy_dock_loads.py) 在 UL3 混编房执行工作台装头，其余使用 UL3 西侧直道上的单车，预装后先稳定 1.4 s。500 Hz 原始样本，无滤波。每格为 **末 200 ms 均值 / 全段绝对峰值**。轴向压紧为正，扭矩按右手定则，剪切和弯矩取平面合量。瞬态段末均值表示该窗口的工况，停车及撞后恢复行给出稳态对照。各列峰值可能来自不同时刻。安全系数为建议的初筛目标，待实测载荷谱和材料许用值复核。
-
-| 工况 | F_axial (N) | F_shear (N) | M_bending (N·m) | M_torsion (N·m) | 安全系数目标 |
+| 工况 | 轴向 N | 剪切 N | 弯矩 N·m | 扭矩 N·m | 建议安全系数 |
 |---|---:|---:|---:|---:|---|
-| A 静止 | 48.907 / 48.907 | 0.125 / 0.125 | 3.137 / 3.137 | −0.00055 / 0.00055 | 静强度 2 |
-| B 工作台转运后落座至收臂 | 48.905 / 53.241 | 0.129 / 0.946 | 3.121 / 3.607 | −0.00033 / 0.091 | 夹持与抗拔 2 |
-| C 全速加速 | 48.891 / 48.992 | 1.584 / 11.619 | 3.423 / 5.683 | 0.027 / 0.060 | 静强度 2 |
-| C 空格急停 | 48.908 / 53.001 | 0.045 / 39.463 | 3.111 / 11.329 | −0.003 / 2.058 | 静强度 2 |
-| C 快速自旋 | 48.901 / 48.925 | 1.799 / 2.076 | 3.815 / 3.827 | 0.042 / 1.262 | 静强度 2 |
-| C 自旋急停 | 48.907 / 51.229 | 0.138 / 12.898 | 3.137 / 7.286 | −0.004 / 7.889 | 抗扭 2 |
-| C 撞墙，入射 1.585 m/s | 51.665 / 182.419 | 27.108 / 734.865 | 11.275 / 304.686 | −0.233 / 207.362 | 防脱 2 |
-| C 撞后恢复 | 48.907 / 71.797 | 0.127 / 119.301 | 3.137 / 48.611 | −0.00058 / 18.009 | 防脱 2 |
-| D 双轴快速转动 | 48.530 / 52.255 | 1.441 / 3.152 | 5.174 / 5.468 | −0.00022 / 0.872 | 强度 2，疲劳 1.5 |
-| D 双轴反转 | 48.728 / 52.201 | 0.422 / 4.660 | 3.108 / 6.042 | 0.005 / 1.271 | 强度 2，疲劳 1.5 |
-| E 单发 | 48.895 / 51.363 | 3.213 / 25.918 | 3.844 / 7.183 | 0.080 / 0.176 | 强度 2 |
-| E 连发三次，间隔 308 ms | 48.982 / 51.437 | 0.333 / 26.127 | 3.133 / 7.226 | 0.00044 / 0.177 | 强度 2，疲劳 1.5 |
+| A 静载 | 16.206 / 16.206 | 0.025 / 0.025 | 0.655 / 0.655 | 0.001 / 0.001 | 静强度 2 |
+| B 入槽锁紧 | 16.206 / 16.281 | 0.023 / 3.894 | 0.655 / 0.729 | 0.001 / 0.451 | 保持 2 |
+| C 加速、制动、旋转及撞墙 | 14.943 / 178.822 | 10.846 / 307.712 | 1.368 / 26.531 | −0.081 / 20.612 | 防脱 2 |
+| D 快速云台换向 | 15.352 / 17.350 | 1.565 / 9.396 | 0.658 / 0.890 | −0.004 / 0.330 | 疲劳 1.5 |
+| E 42 mm 发射 | 16.215 / 17.555 | 0.095 / 30.166 | 0.651 / 1.035 | 0.001 / 0.016 | 强度 2 |
 
-从 0.403 m 工作台起吊到锁紧前，底座载荷为零。夹爪在抓取后 0.9 至 1.1 s 平均承担 48.808 N、8.962 N·m，全程峰值 **59.744 N、11.058 N·m**。末端最高速度 0.1732 m/s。首次落座采样为 53.241 N、0.647 N、3.460 N·m、−0.091 N·m。静置一秒四项峰峰值均低于 0.002（对应单位），未见持续振荡、非有限值或求解警告。
-
-撞墙弯矩和扭矩峰值出现在前轮首次接触，剪切峰值晚 12 ms。只将轮胎接触时间常数从 4 改到 6、8 ms 做灵敏度检查，剪切峰值从 735 降至 624、537 N，弯矩从 305 降至 193、134 N·m。只改变焊接转动权重 1、3、6，弯矩为 308、305、304 N·m。生产参数保留 4 ms 和权重 3。**碰撞峰值对接触柔度高度敏感**，不宜直接作为实车额定值。
-
-### 结构建议与验证顺序
-
-1. **定心和防反驱。** 先用半角 30° 至 45° 的短锥面导入，再以端面硬限位和独立分度键定位。校核摩擦、污物和温差下的退出力。采用过中心锁扣配机械棘爪或保险销，断电保持。分别检测到位、锁止和卸载，只有夹爪已承载且车体停稳才允许解锁。
-2. **预紧和抗拔。** 理想平面线性压强分布的核心半径 k = I/(A·55) = 17.89 mm，远小于约 63.62 mm 的重心偏距。静止时 p_min = F/A − M·55/I ≈ −0.019 MPa，提示无预紧会局部张开。全接触的附加压紧力下界约 M/k − F = 126 N。若只靠预紧保持两倍撞墙弯矩下全贴合，忽略重力需要约 34 kN。此值只说明方案代价，不能用来设定拧紧扭矩。若采用有效力臂 80 mm 的抗拔力偶，受拉侧合计约需承受 2 × 304.686 / 0.080 = **7.62 kN**，需复核偏载、撬力、台阶拉穿和背板加固。
-3. **剪切和扭转。** 用专用定位销或键承担横向力和扭矩，紧固件维持预紧。若在半径 40 mm 上布置两个对置销并理想均载，保守叠加两项峰值，每销按 2 × (735/2 + 207.36/0.080) ≈ **5.92 kN** 初筛。另验单销先接触、孔壁挤压、边距撕裂及销弯曲。不能默认现有薄壁 Ø4 孔可承受此力。可参考 [NASA-STD-5020A 关于剪切传力和防松的设计方法](https://www.nasa.gov/wp-content/uploads/2018/01/nasa-std-5020a_w-chg_1_nasa_fastener_standards.pdf#page=36)，本项目未按该标准认证。
-4. **刚度和验证。** 以两倍急停弯矩下相对转角 ≤0.10° 为建议目标，结合部转动刚度至少约 13.0 kN·m/rad。先做带预紧和间隙的非线性接触分析，再用六维测力台、位移计和螺栓预紧测量复核静载、反复装拆、急停及连发疲劳。最后在防护工装上逐级验证冲击、防脱和断电保持。碰撞与疲劳验算应使用同一时刻的六分量历程，并复测预紧损失和永久变形。
-
-### 复现和现场查看
-
-在 **M** 面板查看夹持载荷或结合部轴向、剪切、弯矩和峰值。鉴权后的 `/api/status` 返回 `heavySeats["2"].dock_load` 和 `heavySeats["5"].dock_load`。其中 `wrench` 与 `grip_wrench` 按 Fx、Fy、Fz、Mx、My、Mz 排列。结合部峰值从本次锁紧开始累计，夹爪峰值随重置清零。设 W 为车头重力，轴向绝对值超过 2W、剪切超过 W、弯矩超过 2W × 0.064 m 或扭矩绝对值超过 W × 0.040 m 时显示 `HIGH_LOAD`。这些是操作提示阈值，不能代替结构强度判断。
-
-在仓库根目录分别使用已安装 OCP 的 CAD 环境和仿真环境运行以下命令。
-
-```sh
-python -m tools.heavy_dock_cad ../Heavy-CAD/heavy.STEP
-HEAVY_LOAD_REPORT=1 .venv-Darwin/bin/python -m unittest -v tests.test_heavy_dock_loads
-```
+- 抓点稳持 16.202 N、0.427 N·m，全程峰值 **18.799 N、0.629 N·m**。旧模型峰值 11.058 N·m，降低同时来自剔除白色舱体和更换抓点。首次落座采样为 16.147 N、0.953 N、0.595 N·m、0.006 N·m。这里测量锁紧反力，无法解析真实碰撞接触压力。
+- 加速、Space 制动、旋转、停转的剪切峰值分别为 4.227、13.018、0.562、7.640 N。撞墙最大轴向间隙 0.063 mm，横向偏差 0.1464 mm，接近 0.15 mm 测试上限。单发剪切峰值 30.068 N。静态重力与重心叉乘逐分量校验，静置峰峰值小于 0.002，未出现非有限值或求解警告。
+- 实车优先试验导入锥面、可更换导向条和承剪销，预紧螺钉保持压合。按两倍撞墙包络分别校核 615.4 N 剪切、53.1 N·m 弯矩、41.2 N·m 扭矩和 357.6 N 轴向力。增大承弯支点跨距，采用自锁机构和独立到位检测防反驱。应测称重、导轨公差、握把根部强度、夹持力和摩擦系数，再用六轴力传感器逐级验证。表中为接口合力和合矩，不能代替各螺栓拉力、局部应力和疲劳计算。
 
 ## Wheels, suspension and armor
 
@@ -160,6 +126,9 @@ uv pip install --python "$CAD_PY" cadquery-ocp-novtk==7.9.3.1.1 \
 for part in heavy.glb heavy-model.json heavy-budget.json heavy-head-geometry.json; do
   cmp "local-models/$part" "$TMP_BUILD/out/$part" || exit 1
 done
+"$CAD_PY" -m tools.heavy_dock_cad /path/to/heavy.STEP
+uv pip install --python "$CAD_PY" python-fcl==0.7.0.11
+"$CAD_PY" -m tools.heavy_path_audit /path/to/heavy.STEP
 export RM_ZIG_PYTHON="$CAD_PY"
 PY=.venv-Darwin/bin/python
 "$PY" -m tools.build_drive profiles/control/heavy_ethercat.cpp \
@@ -173,6 +142,7 @@ For the full suite, supply the pinned UC scene cache, the adjacent reference rep
 ```sh
 export PYTHONPATH="$PWD" OPERATOR_PYTHON="$PWD/.venv-Darwin/bin/python"
 "$PY" -m unittest discover -s tests -p "test_*.py" -v
+HEAVY_LOAD_REPORT=1 "$PY" -m unittest -v tests.test_heavy_dock_loads
 "$PY" tools/check_live_ui.py
 # Optional recapture
 HEAVY_SCREENSHOTS=1 "$NODE" --test tests/test_heavy_ui.mjs
@@ -180,7 +150,7 @@ HEAVY_SCREENSHOTS=1 "$NODE" --test tests/test_heavy_ui.mjs
 
 ### Verification results
 
-* A fresh conversion of the pinned STEP reproduced the GLB and all three JSON files byte for byte. GLB SHA-256 is `e77c8b27a3c9de667a4e492b58e33644b2eb7fbc8a2bfce35a864a6809812b02`.
+* A fresh conversion of the pinned STEP reproduced the GLB and all three JSON files byte for byte. GLB SHA-256 is `af479e9f70ff4cba69eb1c9dd10591fba0f4bdeb933feed27518ad55fac03479`.
 * [Workbench tests](../tests/test_heavy_workbench.py) check both stationary world anchors during driving, return and capture, distant rejection, VR latching, the combined center of mass, both ammunition ledgers and physical hits on a Sentry.
 * [Chrome tests](../tests/test_heavy_ui.mjs) exercise a real UL3 mixed room over WebSocket, with no fabricated referee state. The firing image captures the rendered WebGL frame during flight. The other images include the browser HUD.
 * [Arm tests](../tests/test_heavy_vr_arm.py) check the calibrated packet path, tracking loss, hard stops, workspace, collisions and seat permissions. These are simulator checks. No physical tracker or robot is required.

@@ -3,7 +3,7 @@ from collections import deque
 from math import dist, isfinite
 import time
 
-from .heavy_arm import ABOVE, DURATION, LATCH, OVER, PICK, forward, project, project_cell, solve, transfer, waypoint
+from .heavy_arm import offset, ABOVE, DURATION, LATCH, OVER, PICK, forward, project, project_cell, solve, transfer, waypoint
 
 TIMEOUT = .150
 
@@ -250,12 +250,17 @@ class Teleop:
             goal = self.seat_tip(self.align) if self.align else self.target
         m.advance(self.mode, goal)
         seated = goal is not None and not m.remaining and dist(m.tip, goal) < 1e-9
-        # Close only after centring on the CAD rim. Keep it seated until the jaws
+        # Close only after centring on the p42 grip. Keep it seated until the jaws
         # finish closing, and lock it before beginning to open.
         desired = float(carrying or (self.closed and (not self.align or seated)))
         if active or self.returning:
-            self.clamp += max(-self.dt/.15, min(self.dt/.15, desired-self.clamp))
+            self.clamp += max(-self.dt/.20, min(self.dt/.20, desired-self.clamp))
         if seated and self.align and self.clamp == 1. and car.at_stage:
+            if not carrying and not car.grasp_ready:
+                car.hint = '握把未对准，暂停取件'
+                car.dock.blocked = True
+                car.set_pose(solve(self.arm, m.tip), car.head, self.clamp)
+                return
             if carrying and self.align == 'dock' and not car.seat_ready:
                 car.dock.blocked = True
                 return
@@ -273,7 +278,7 @@ class Teleop:
             if phase == 0 and car.direction < 0 or phase == DURATION and car.direction > 0:
                 car.direction = 0
             return
-        head = (tuple(v-d for v, d in zip(m.tip, self.arm['grip_offset_m'])) if carrying
+        head = (tuple(v-d for v, d in zip(m.tip, offset(self.arm))) if carrying
                 else self.arm[self.mode+'_m'])
         car.set_pose(solve(self.arm, m.tip), head, self.clamp)
 

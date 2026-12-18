@@ -354,6 +354,11 @@ function armKey(e){
   if(jogKeys.includes(e.code))jog.keys.add(e.code);
   else if(e.code==='Enter'){
     if(!e.repeat){jog.closed=!jog.closed;jogPacket()}
+  }else if(e.code==='Digit0'){
+    if(arm.holding_head){toast('请先放稳模块并松爪');return true}
+    const park=(state.chassisByProfile?.heavy??state.chassis).arm.park_grip_m;
+    jog.closed=false;
+    jog.delta=park.map((v,i)=>v-jog.origin[i]);
   }else if(e.code==='Digit1'||e.code==='Digit2'){
     if(!arm.at_stage){toast('请先开到己方装配区取放位置');return true}
     const tip=e.code==='Digit1'?(arm.stow_reference??arm.stow_tip):arm.dock_tip;
