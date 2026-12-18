@@ -25,8 +25,8 @@ from .nav_packet import SEAT as NAV_SEAT
 from .nav_session import NavigationSlot
 
 LOG = logging.getLogger('room')
-VERSION = "1.2.0"
-CONTROL_ZONE_VERSIONS = (VERSION, "1.1.0", "0.5.0", "0.4.0")
+VERSION = "1.3.0"
+CONTROL_ZONE_VERSIONS = (VERSION, "1.2.0", "1.1.0", "0.5.0", "0.4.0")
 FRAME_PERIOD = 1 / 60
 AssistHook = Callable[[World, int, ArmorVisionSystem, tuple, float], tuple]
 

@@ -109,9 +109,9 @@ class RoomTest(unittest.TestCase):
         r.start_record()
         r.advance(.1, 10)
         r.finish_record()
-        self.assertEqual(r.archive["version"], "1.2.0")
+        self.assertEqual(r.archive["version"], "1.3.0")
         current = r.archive
-        for version in ("0.4.0", "0.5.0", "1.1.0", "1.2.0"):
+        for version in ("0.4.0", "0.5.0", "1.1.0", "1.2.0", "1.3.0"):
             with self.subTest(version=version):
                 previous = dict(current, version=version)
                 r.file().write_text(json.dumps(previous))

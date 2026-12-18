@@ -199,6 +199,7 @@ test('second Chrome client debugs, creates and joins a room, sees global conflic
     const page=await browser.newPage({viewport:{width:1280,height:768}});
     page.setDefaultTimeout(18000);
     page.on('pageerror',e=>errors.push(e.message));
+    page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
     page.on('websocket',ws=>ws.on('framereceived',({payload})=>{
       const msg=JSON.parse(payload);
       if(msg.type==='error'||msg.error)errors.push(msg.message||msg.error);
@@ -267,11 +268,20 @@ test('second Chrome client debugs, creates and joins a room, sees global conflic
   await openFlash(first);
   await first.click('#robotDialog summary');
   await first.fill('#robotTuning input[name=damping_ns_per_m]','155');
-  const denied=await post(first,'#robotTune');
-  assert.equal(denied.status(),409);
+  await label(first,'lockBadge',holder);
+  await first.click('#robotTune');
   await label(first,'robotStatus',holder);await label(first,'robotStatus','秒');
+  // A client bypassing the UI guard must still be denied across rooms.
+  const endpoint=new URL('/api/flash'+url.search,url);
+  endpoint.searchParams.set('room','pit-two');
+  const denied=await first.request.post(endpoint.href,{data:{
+    seat:0,model_key:'profile:sample',tune:{damping_ns_per_m:155}
+  }});
+  assert.equal(denied.status(),409);
+  assert.ok((await denied.json()).reason.includes(holder));
   await guest.click(release);
   await guest.locator(release).waitFor({state:'detached'});
+  await first.locator('#lockBadge').waitFor({state:'hidden'});
   const ok=await post(first,'#robotTune');
   assert.equal(ok.status(),200,await ok.text());
   await label(first,'lockBadge','本页');
@@ -308,6 +318,7 @@ test('quickstart drives Chrome through real comfort.cpp then watches the Sentry 
   const errors=[],motion=[],states=[];
   let connections=0;
   page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
   page.on('websocket',ws=>{
     connections++;
     ws.on('framesent',({payload})=>{

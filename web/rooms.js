@@ -26,6 +26,12 @@ export function mountRooms(api){
     if(data)headers['Content-Type']='application/json';
     if(method!=='GET'&&!global){
       if(!api.online()||!api.getToken())throw Error('请等待房间连接恢复。');
+      // Avoid sending a known conflicting edit. The server still arbitrates races.
+      if(path==='/api/flash'||path==='/api/flash/rollback'){
+        const lease=api.getState()?.debugLocks?.find(item=>item.model_key===data.model_key);
+        if(lease&&!mine(lease))
+          throw Error(lease.model_key+' 正由 '+lease.debugger_id+' 调试，租约剩余 '+lease.remaining_s+' 秒');
+      }
       // The public WS id identifies the holder. Its private proof never
       // goes into a shared link, a navigation URL or persistent storage.
       headers['X-Debugger-Id']=api.getId();
