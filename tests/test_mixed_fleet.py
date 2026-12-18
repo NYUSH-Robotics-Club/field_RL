@@ -157,11 +157,12 @@ class MixedFleet(unittest.TestCase):
                     break
             self.assertEqual(w.carts[1].gimbal.state()['posture'], wanted)
 
-    def test_host_lineup_validation_and_replay(self):
+    def test_team_lineup_validation_and_replay(self):
         r = self.room()
         r.command('guest', dict(type='_join'), 0)
-        with self.assertRaises(ValueError):
-            r.command('guest', dict(type='lineup', teamProfiles=TEAM), 0)
+        r.command('guest', dict(type='lineup', teamProfiles=TEAM), 0)
+        r.load()
+        self.assertEqual(r.world.seat_profiles, tuple(TEAM)*2)
         for bad in (dict(teamProfiles=['mixed']*3), dict(seatProfiles=['cross']*3),
                     dict(teamProfiles='abc'), dict(teamProfiles=TEAM, seatProfiles=CUSTOM),
                     dict(seatProfiles=['missing']*6), {}):

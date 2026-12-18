@@ -5,6 +5,7 @@ CAD, general glTF, paths, XML, scripts and sidecar selectors never cross it.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -14,7 +15,7 @@ import numpy as np
 
 from .cart import parse_vehicle
 
-ROOT = Path(__file__).resolve().parents[1] / 'local-models' / 'custom'
+ROOT = Path(os.environ.get('RMSIM_CUSTOM_ROOT') or Path(__file__).resolve().parents[1] / 'local-models' / 'custom')
 MAX_GLB = 16 * 1024 * 1024
 CORNERS = ('FR', 'FL', 'RL', 'RR')
 SIDES = ('front', 'right', 'rear', 'left')

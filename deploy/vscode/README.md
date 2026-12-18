@@ -38,7 +38,48 @@ uv pip install ziglang==0.13.0
 uv pip install cadquery-ocp-novtk==7.9.3.1.1
 ```
 
-## 2. 第一次运行
+## 2. 一键导入、运行与实时调试
+
+准备好上述软件后，在已信任的工作区执行 **Tasks: Run Task → RM-Sim: One-Click Real→Sim & Live Tune (Watch)**。这个任务没有参数弹窗。它用仓库里的哨兵 GLB、标注和 `comfort.cpp`，指向本机 18765 端口的 0 号席。确认这个端口空闲或已运行自己的调试房间。若 18765 已被 SSH 隧道占用，请先将任务地址改成其他空闲端口。参见[实测结果和依赖核对](../../docs/workflow-verification.md)。等效命令如下。
+
+```sh
+python tools/rmsim_cli.py quickstart profiles/control/comfort.cpp --cad local-models/sentry.glb --manifest profiles/cad-import-example.json --id sentry-live --url http://127.0.0.1:18765 --auto-start --watch --open
+```
+
+1. 开发机读取标注并核对几何、质量和惯量，再编译 C++、封装控制包并运行 128 组自检。首次失败时不会启动房间或获取锁。检查终端的 `validation.warnings`。哨兵示例的保守包围盒有重叠，仍需在 CAD 中复核轮组扫掠间隙。
+2. `--auto-start` 仅在本机 HTTP 端口拒绝连接时启动回环服务。若已有服务，沿用现有房间和准入设置。自动启动的 UL1 标准样车服务使用相同的 `RMSIM_KEY`，录像默认保存在 `results/quickstart-recordings/<端口>/`。通过 `--room` 指定非默认房间时，首次自动启动会一并创建它。对已有服务先用下方 `rooms create` 创建缺少的房间。
+3. 程序获取目标车型调试锁，服务端再次检查控制器并按席位刷写。`--open` 打开浏览器。确认已坐入红方 01，看到左下角「已启用」后用 W、Shift、空格试车。
+4. 保存控制源码、头文件、CAD、旁注或选用的底盘参数文件，`--watch` 重新执行检查和刷写。保存有误时保留上一版。只改控制器时复用车型，只更新本席程序。若修改几何、质量或悬挂旁注，监听器生成带内容散列的新 ID，切换车型并开启新局。原始 ID 和当前版本在监听期间都受锁保护。下次重新启动任务时请把 `--id` 改成上次输出的新版 ID 或一个新 ID，避免与已注册的旧几何冲突。
+5. **Live Mechanical Tune** 可与监听同时使用。调试者 ID 填入监听终端返回的 `lock.debugger_id`，使用相同电脑、账号和服务地址。下次源码或旁注保存会重新应用包内参数。若需保留调整，请将验证过的参数同步到源配置。
+6. 在终端用 Ctrl+C 或在 VS Code 中执行 **Tasks: Terminate Task** 停止监听并释放本次新取得的锁。异常退出时由服务端超时回收。自动启动的房间会保留供继续试车，首次命令输出中的 `server_pid` 表示本次新启动的进程，复用服务时该值为空。结束试车后先核对进程与使用者，再按需停止自己启动的调试服务。
+
+替换任务中的输入路径即可使用自有装配体或控制程序。也可只刷写单个控制程序、现有控制包或机械参数。省略 `--watch` 时，刷写成功即返回。
+
+```sh
+python tools/rmsim_cli.py quickstart profiles/control/comfort.cpp --vehicle profiles/import-example.json --auto-start --watch --open
+python tools/rmsim_cli.py quickstart profiles/demo.rmcar.json --auto-start --open
+python tools/rmsim_cli.py quickstart --vehicle profiles/sample.json --auto-start
+```
+
+### 分房与车型互斥
+
+所有获准进入房间的成员都可以调试、重置、暂停和切换车型。不同房间各自维护场地和物理状态。同一服务器中的 `profile:sample`、`profile:heavy`、`profile:sentry`、`profile:cross` 和各个 `custom:<id>` 各有一把跨房间共享的锁。只有持有者可以继续改动该模型。调试者可并行操作不同模型。
+
+```sh
+python tools/rmsim_cli.py rooms list --url http://127.0.0.1:18765
+python tools/rmsim_cli.py rooms create design --field ul1 --seat-profiles sample heavy --url http://127.0.0.1:18765
+python tools/rmsim_cli.py quickstart profiles/control/comfort.cpp --url http://127.0.0.1:18765 --room design --debugger mech-1
+python tools/rmsim_cli.py locks --url http://127.0.0.1:18765
+python tools/rmsim_cli.py tune --url http://127.0.0.1:18765 --room design --debugger mech-1 --damping 130
+python tools/rmsim_cli.py unlock profile:sample --url http://127.0.0.1:18765 --room design --debugger mech-1
+python tools/rmsim_cli.py rooms delete design --url http://127.0.0.1:18765
+```
+
+- 不指定房间时使用 `default`。浏览器、CLI 和任务 URL 也支持 `http://127.0.0.1:18765/?room=design`。默认上限 4 间，计入默认房间。服务器可设 `--max-rooms 1` 至 `--max-rooms 16`。删除会终止目标房间，请先与成员确认。
+- CLI 默认给当前终端和各监听进程分配不同 ID。连续操作可显式指定 `--debugger` 或设置 `RMSIM_DEBUGGER`。本机凭据保存在 `~/.config/rm-sim/debugger.key`，不要共享或提交。不同浏览器标签页使用各自的 WebSocket 身份。
+- 默认租约 120 秒，成功刷写、调参和心跳续期。出现 HTTP 409 时按提示联系持有者或等待到期。用 `unlock` 或 **Release Model Debug Lock** 释放自己当前席位的锁。跨车型回滚后，可指定之前车型的完整模型键释放。跨房间多人同时使用同一台开发机时不要共用调试者 ID。
+
+### 需要逐步检查时
 
 1. 打开「运行和调试」，选择 [RM Sim · 隔离调试房间](../../.vscode/launch.json)，按 **F5**。指定空闲端口，例如 18765。该配置只监听本机，使用 UL1 标准样车，录像写入 `results/vscode-recordings/`。也可使用下方命令启动同样的房间。
 2. 浏览器打开 `http://127.0.0.1:18765/`，坐入首席，确认状态为驾驶。**首席索引为 0**。先松开控制键，结束录制、退出回放，等场地加载完毕。
@@ -47,7 +88,7 @@ uv pip install cadquery-ocp-novtk==7.9.3.1.1
 5. 选择 **Flash to Remote Server**，把 URL 改为刚才的临时房间，席位填 0，无密钥时在密钥框直接回车。此任务也支持任意本机端口。**Flash to Local Simulation** 固定发往本机 8765，仅在目标确为该房间时使用。
 6. 查看命令输出的 `revision`、`diff`、`tuning` 和 `rollback_depth`。已连接的浏览器会提示版本变化，驾驶员左下角出现「已启用 · r版本号 · 名称」后再按 W、Shift 和空格试车。无需刷新。观战者能看到版本，只有该席驾驶员运行对应程序。
 
-以下命令可以在两个终端复现以上步骤。端口被占用时统一换成其他空闲值。
+以下命令可以在两个终端复现以上步骤。端口被占用时统一换成其他空闲值。若刚刚使用了一键任务，请先结束监听，核实已有房间并跳过重复启动步骤。
 
 ```sh
 python server.py --port 18765 --field ul1 --profile sample --recordings results/vscode-recordings
@@ -107,7 +148,7 @@ python tools/rmsim_cli.py rollback --url http://127.0.0.1:18765 --seat 0
 - 样车、重载样车与通用 CAD 车采用组合包的底盘字段。质量指簧上部分，惯量在固定形状和质心下按质量比例缩放。通用 CAD 车还需符合预载和行程约束。发布新控制器时确认包内机械参数，防止覆盖刚调好的值。
 - 内置哨兵和过洞步兵的组合包只替换浏览器运动输入。显式 `tune` 可改底盘根刚体质量、四角弹簧、阻尼和速度上限。上装和电机保持原模型，限速不能超过原生驱动上限。调参后记录静沉、回弹、直线速度、角速度和制动距离。
 - **Rollback Last Flash** 每次取出该席上一份配置，发布一个新版本号。上例第一次回滚只撤销限速，重复一次才撤销质量和悬挂修改。历史按席位保留最近 12 份，保存在内存。服务重启、重新加载房间或本席通过旧入口重新应用底盘后，请先复查回滚深度。回滚不倒放时间，也不删除已注册车型。
-- 同车型刷写保持现场位置。房间因物理异常暂停时也可以回滚，恢复过程会重建世界并保持暂停，检查后由房主继续。切换车型或跨车型回滚会为全场开启新局并保留座位。若显示「加载中」或「制动」，先松开输入，核查版本和报错后重新刷写或回滚。本地手动覆盖时看「本机覆盖」状态，重新选座或下一次刷写会重新同步。
+- 同车型刷写保持现场位置。房间因物理异常暂停时也可以回滚，恢复过程会重建世界并保持暂停，检查后由任一成员继续。切换车型或跨车型回滚会为全场开启新局并保留座位。若显示「加载中」或「制动」，先松开输入，核查版本和报错后重新刷写或回滚。本地手动覆盖时看「本机覆盖」状态，重新选座或下一次刷写会重新同步。
 
 ### 单变量调参对照
 
@@ -134,8 +175,8 @@ python tools/rmsim_cli.py flash custom:sentry-demo --url http://127.0.0.1:18765 
 
 1. 自有模型按[标注规范](../../docs/cad-annotation-spec.md)命名零件，或用旁注映射现有装配。仅用零件命名时，CLI 可省略 `--manifest`。控制器可由旁注指定，也可用 `--controller` 显式传入源码、WASM 或组合包。只有导入端读取原始 CAD 和源码。
 2. `local-models/custom/<id>/` 中的 `model.json` 描述 FLU 机械模型，`model.glb` 用于展示，`controller.rmcar.json` 可选。导入时保留 CAD 的质量和悬挂。核对质量、惯量、四轮接地、净空、预载、坐标与散列。示例仅复用哨兵几何与底盘标注，专用上装、导航和裁判角色不会随 GLB 自动复制。
-3. 上传目录或其中的 `model.json` 会注册整包。之后用 `custom:<id>` 可直接选择已注册车型。相同 ID 仅允许内容相同的包，变更几何或永久绑定程序时请换新 ID。只想试新控制器可单独刷写组合包。
-4. 浏览器也可从「场地菜单 → 本席车辆 → 刷写与回滚」选择已注册车型，或多选同一目录下的 `model.json`、`model.glb` 和已绑定的 `controller.rmcar.json`，点击「刷写本席」。`validation.json` 可附，服务端会重新验证。自定义车按 **M** 查四轮遥测，按 **K** 可再次打开刷写窗口。
+3. 上传目录或其中的 `model.json` 会注册整包。之后用 `custom:<id>` 可直接选择已注册车型。相同 ID 的几何和物理模型保持不变。重新上传同一模型的新控制包只对当前席位生效，变更几何或永久绑定程序时请换新 ID。
+4. 浏览器也可从「场地菜单 → 本席车辆 → 刷写、调参与回滚」指定目标席位，选择已注册车型，或多选同一目录下的 `model.json`、`model.glb` 和已绑定的 `controller.rmcar.json`，点击「刷写到目标席位」。`validation.json` 可附，服务端会重新验证。自定义车按 **M** 查四轮遥测，按 **K** 可再次打开刷写窗口。
 
 ## 6. 视觉组与整车回归
 
@@ -154,10 +195,12 @@ python tools/rmsim_cli.py flash custom:sentry-demo --url http://127.0.0.1:18765 
 | `POST /api/flash/rollback` | 只提交 `{"seat":0}`。成功后的 `diff` 按字段列出旧值与新值。 |
 | `GET /api/robots`、`GET /local-models/custom/<id>/model.glb` | 查看内置与已导入车型，按合法 ID 获取模型。 |
 | `GET /api/flash/controller/<seat>?revision=<版本>` | 浏览器根据 WebSocket 状态按需取程序。过时版本不能覆盖新程序。 |
+| `GET /api/debug-lock/status`、`POST /api/debug-lock/acquire`、`POST /api/debug-lock/release` | 查看、获取或释放模型锁。写请求以 `model_key` 或 `seat` 指定单个目标。 |
+| `GET /api/rooms`、`POST /api/rooms`、`DELETE /api/rooms/<id>` | 列出、创建或删除房间。达到上限时返回 HTTP 429。 |
 
 `controller` 是当前 WASM 字节的 SHA-256，无绑定时为空。`cad` 对内置车取模型定义中的 hash，对导入车取 GLB 的 SHA-256。`chassis` 对当前参数的规范 JSON 取 SHA-256。`drive` 表示仿真中的轮组驱动实现。刷新、重连或换座时，浏览器按服务端发布的版本重新取程序。旧版请求和跨局的延迟上传会被拒绝，重新刷写前先核对状态。
 
-接口沿用房间的 Host、Origin、peer 和密钥校验。能通过房间准入的客户端均可调用刷写 API，密钥应只发给可信调试成员。写请求使用未压缩的 `application/json`。刷写请求体上限 24 MiB，GLB 上限 16 MiB。HTTP 403 先核对房间和密钥，400 查席位、字段、底盘和回滚深度，413 检查文件大小，415 检查请求格式，503 等待加载或繁忙状态结束。提交超时先查 `status`，避免重复刷写。命令成功后若程序没有生效，核对当前驾驶席、浏览器徽标与 Worker 错误，再决定是否回滚。
+接口沿用房间的 Host、Origin、peer 和密钥校验。能通过房间准入的客户端均可调用刷写 API，密钥应只发给可信调试成员。写请求使用未压缩的 `application/json`。刷写请求体上限 24 MiB，GLB 上限 16 MiB。HTTP 403 先核对房间和密钥，400 查席位、字段、底盘和回滚深度，409 检查车型调试锁，413 检查文件大小，429 检查房间上限，415 检查请求格式，503 等待加载或繁忙状态结束。提交超时先查 `status`，避免重复刷写。命令成功后若程序没有生效，核对当前驾驶席、浏览器徽标与 Worker 错误，再决定是否回滚。
 
 ### 可复现的回归环境
 

@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from '/vendor/GLTFLoader.js';
 import {mountRune} from './rune.js';
-import {roomKey,customProfile} from './vehicles.js';
+import {roomQuery,customProfile} from './vehicles.js';
 
 export const fields={ul3:[12,8,'RMUL 2027 · 3V3'],ul1:[5,5,'RMUL 2027 · 1V1'],uc:[28,16,'RMUC 2027']};
 export const teams=['#fa4255','#258cff'];
@@ -457,10 +457,6 @@ export function splitUpperMesh(mesh,assembly){
     list.push(i0,i1,i2);
   }
   return buckets;
-}
-function roomQuery(){
-  const key=roomKey();
-  return key?'?key='+encodeURIComponent(key):'';
 }
 async function loadCross(loader,assemblyHint=null){
   const query=roomQuery();

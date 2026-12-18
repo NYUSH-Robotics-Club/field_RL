@@ -3,7 +3,8 @@ import {Arena,fields,teams} from './arena.js';
 import {updateCross,matchStatus} from './cross.js';
 import {mountMatchShop,updateTeamUI} from './team-ui.js';
 import {mountLab,startControlLoop} from './lab.js';
-import {profileNames,profileName,customProfile,vehicleName,seatProfile,seatChassis,roomKey} from './vehicles.js';
+import {profileNames,profileName,customProfile,vehicleName,seatProfile,seatChassis,roomKey,roomQuery} from './vehicles.js';
+import {mountRooms,roomLink} from './rooms.js';
 import {mountNavigation} from './navigation.js';
 import {mountOperator} from './operator.js';
 import {cameraProfiles} from './camera.js';
@@ -13,7 +14,13 @@ let lab,opHud,operating=false,lastCamera=0,latency=null,rateFPS=0,activePing=nul
 const $=id=>document.getElementById(id), all=selector=>document.querySelectorAll(selector);
 const timecode=value=>[Math.floor(value/60),Math.floor(value%60)].map(n=>String(n).padStart(2,'0')).join(':');
 const key=roomKey();
-const query=key?'?key='+encodeURIComponent(key):'';
+const query=roomQuery();
+const roomId=new URLSearchParams(query).get('room')||'default';
+function roomUrl(path){
+  const url=new URL(path,location.href);
+  for(const [name,value] of new URLSearchParams(query))url.searchParams.set(name,value);
+  return url.href;
+}
 if(key&&new URLSearchParams(location.search).has('key')){
   const clean=new URL(location.href);
   clean.searchParams.delete('key');clean.hash='key='+encodeURIComponent(key);
@@ -24,7 +31,7 @@ window.addEventListener('hashchange',()=>{
   if(roomKey()!==key)location.reload();
 });
 $('download').href='/api/replay'+query;
-let newest=null,arena,socket,id,admin=false,state,mine=-1,focus=0,loaded=false,autoseat=true,roster='',toastTimer;
+let newest=null,arena,socket,id,debugToken,admin=false,state,mine=-1,focus=0,loaded=false,autoseat=true,roster='',toastTimer;
 let waitingSeat=-1,seatTimer,failed=false,inSeq=0;
 let lastState=0,lastPong=0,jitter=0,previousRTT=null,congested=false;
 let retry=0,retryTimer,attempt=0;
@@ -420,7 +427,7 @@ function hud(s){
   $('roundStatus').hidden=!car.referee?.role;
   if(car.referee?.role)set('roundStatus',[roundStatus(car.referee),matchStatus(car.referee)].filter(Boolean).join(' · '));
   if(operating){
-    opHud.update(s,car,{mine,admin,held,online:online(),fps:rateFPS,navLabel,
+    opHud.update(s,car,{mine,held,online:online(),fps:rateFPS,navLabel,
       controller:lab?.controller?.()||'标准驾驶'});
     updateTeamUI(s,car,arena.view,mine);
     return;
@@ -453,17 +460,16 @@ function hud(s){
   set('speed',car.v.toFixed(2));set('yaw',car.w.toFixed(2));
   const power=Math.round(car.power*100);set('pct',power+'%');$('power').style.width=power+'%';
   set('carMode',navLabel||(replay?'录像':mine<0?'观战':s.paused?'待命':held.has('Space')?'制动':own?.limp_home?'低速返航':held.has('ShiftLeft')||held.has('ShiftRight')?'加速':'驾驶中'));
-  $('stop').hidden=!s.paused&&!s.error;set('stop',s.error||(replay&&s.replayTime>=s.replayDuration?'回放结束':end&&!replay?result(s)+' · 等待房主重置':'已暂停'));
-  $('pauseBtn').disabled=!admin||!!s.error||end&&!replay;
-  $('record').disabled=!admin||replay||end;$('replay').disabled=!admin||(!s.hasReplay&&!replay)||rec;
+  $('stop').hidden=!s.paused&&!s.error;set('stop',s.error||(replay&&s.replayTime>=s.replayDuration?'回放结束':end&&!replay?result(s)+' · 可重置本局':'已暂停'));
+  $('pauseBtn').disabled=!!s.error||end&&!replay;
+  $('record').disabled=replay||end;$('replay').disabled=(!s.hasReplay&&!replay)||rec;
   $('record').classList.toggle('active',rec);icon('record','rec',rec?'停止录制':'录制');
   icon('replay','film',replay?'返回现场':'回放');
   icon('pauseBtn',s.paused?'play':'pause',s.paused?'继续':'暂停');
   $('timeline').hidden=!replay;$('keys').hidden=replay||mine<0;$('touch').hidden=!coarse.matches||replay||mine<0;
   if(replay){
     icon('resume',s.paused?'play':'pause');
-    for(const el of ['resume','seek','exit'])$(el).disabled=!admin;
-    $('download').hidden=!admin;
+    $('resume').disabled=false;
     $('seek').max=s.replayDuration;
     if(document.activeElement!==$('seek'))$('seek').value=s.replayTime;
     set('elapsed',timecode(s.replayTime));set('length',timecode(s.replayDuration));
@@ -471,7 +477,7 @@ function hud(s){
   seats(s);map(s);updateTeamUI(s,car,arena.view,mine);
 }
 function updateMenus(s){
-  const canManage=admin&&!s.loading;
+  const canManage=online()&&!s.loading;
   const profile=seatProfile(s,focus),sentry=profile==='sentry';
   updateLineup(s,canManage);
   for(const el of all('.cross-only'))el.hidden=profile!=='cross';
@@ -511,7 +517,6 @@ function updateMenus(s){
     if(b.disabled!==!canManage)b.disabled=!canManage;
     b.classList.toggle('active',current);
   }
-  set('fieldNote',admin?'切换场地或车型将重置本局进度和驾驶席。':'只有房主可以切换场地和车型。');
   for(const b of ['seatBtn','resume','pauseBtn','record','replay']){
     if(!s.ready||s.loading||!loaded)$(b).disabled=true;
   }
@@ -521,9 +526,9 @@ let menuState;
 async function accept(s){
   const old=state,changed=!state?.ready||!sameLineup(state,s)||state.relief!==s.relief;
   state=s;
+  rooms.update(s);
   // Recovery depends on the room connection, even if the renderer failed.
-  $('resetBtn').disabled=!online()||!admin||!!s.loading||!(s.ready||s.error);
-  $('resetBtn').title=admin?'重置本局':'仅房主可重置，请在首个连接的窗口操作';
+  $('resetBtn').disabled=!online()||!!s.loading||!(s.ready||s.error);
   if(old&&old.roundId!==s.roundId){
     release();
     toast('本局已重置');
@@ -531,7 +536,7 @@ async function accept(s){
   const updates=old?.ready&&s.ready&&!s.loading&&s.flash?
     Object.entries(s.flash).filter(([i,f])=>f.revision&&f.revision!==old.flash?.[i]?.revision):[];
   if(updates.length)toast(updates.map(([i,f])=>label(s.cars[i])+' 已刷写 r'+f.revision+' · '+f.name).join(' / '));
-  const signature=[admin,loaded,s.ready,s.loading,s.field,s.profile,s.profiles,s.seatProfiles,focus,s.roundId,s.free,!!s.ball,!!s.navigation,
+  const signature=[loaded,s.ready,s.loading,s.field,s.profile,s.profiles,s.seatProfiles,focus,s.roundId,s.free,!!s.ball,!!s.navigation,
     s.targetMode,s.heatMode??'standard',s.relief,arena.sourceMesh,watching()].join('|');
   if(signature!==menuState){
     menuState=signature;
@@ -597,7 +602,7 @@ function inviteOptions(auth){
       auth.access==='keyed'?'请用局域网地址打开完整链接，再复制邀请。':'仅限本机，未开启多人邀请。');
     return;
   }
-  const url=origin+'/#key='+encodeURIComponent(key);
+  const url=roomLink(origin,roomId,key);
   $('copyInvite').onclick=async()=>{
     menus();release();
     if(window.isSecureContext&&navigator.clipboard?.writeText){
@@ -642,7 +647,8 @@ function disconnect(){
   latency=previousRTT=activePing=null;jitter=0;congested=false;
   lab.error('连接断开，重新连接后请检查配置。');
   lab.disconnect();
-  newest=null;id=null;admin=false;state=null;loaded=false;mine=-1;clearSeat();release();menus();lock();
+  newest=null;id=null;debugToken=null;admin=false;state=null;loaded=false;mine=-1;clearSeat();release();menus();lock();
+  rooms.update(null);
   $('conn').classList.remove('online');$('conn').querySelector('span').textContent='已断开';
 }
 async function connect(){
@@ -654,6 +660,9 @@ async function connect(){
     const auth=await res.json().catch(()=>({}));
     if(ticket!==attempt)return;
     if(res.status===403||res.status===401)return unauthorized(auth.reason);
+    if(res.status===404&&roomId!=='default'){
+      banner('房间不存在','请点击顶部的房间名称，选择其他房间。');$('bar').hidden=true;return;
+    }
     if(!res.ok||!auth.ok)return reconnect(auth.reason==='room_full');
     inviteOptions(auth);
     socket=new WebSocket(proto+'://'+location.host+'/ws'+query);
@@ -673,7 +682,8 @@ async function connect(){
     }
     if(msg.type==='hello'){
       if(id&&!admin&&msg.admin)toast('你已接任房主');
-      id=msg.id;admin=msg.admin;lastPong=performance.now();
+      id=msg.id;debugToken=msg.debugToken;admin=msg.admin;lastPong=performance.now();
+      rooms.refresh();
       $('field').disabled=false;$('conn').classList.add('online');$('conn').querySelector('span').textContent='已连接';
     }else if(msg.type==='state'){
       lastState=performance.now();retry=0;newest=msg;
@@ -702,12 +712,14 @@ function animate(now){
   if(now-interval>=800){rateFPS=Math.round(frames*1000/(now-interval));set('fps',rateFPS+' FPS');interval=now;frames=0}
   last=now;
 }
+const rooms=mountRooms({roomId,key,roomUrl,menus,release,online,getFocus:()=>focus,getState:()=>state,
+  getId:()=>id,getToken:()=>debugToken});
 try{
   arena=new Arena($('track'));
   runeView=mountRuneView(arena,camera,{send,getSeat:()=>mine});
   opHud=mountOperator({arena,send,onExit:()=>cockpit(false)});
-  lab=mountLab({arena,getState:()=>state,getSeat:()=>mine,getFocus:()=>focus,getKey:()=>key,
-    isAdmin:()=>admin,isActive:active,release,toast,send,menus});
+  lab=mountLab({arena,getState:()=>state,getSeat:()=>mine,getFocus:()=>focus,roomUrl,
+    request:rooms.request,acquire:rooms.acquire,isActive:active,release,toast,send,menus});
   connect();requestAnimationFrame(animate);
 }catch(error){
   console.error(error);banner('图形环境不可用','请使用支持 WebGL 2 的浏览器，开启硬件加速后刷新。');

@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -31,6 +32,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(cad_package, 'ROOT', self.folder/'remote'))
+        self.enterContext(patch.dict(os.environ, RMSIM_DEBUG_DIR=str(self.folder/'debug')))
         self.room = Room('ul1', self.folder/'replays')
         self.client = TestClient(TestServer(application(self.room, key=KEY)))
         await self.client.start_server()
@@ -105,6 +107,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
             else:
                 self.assertIsNone(result['controller'])
                 self.assertEqual(result['tuning']['chassis_mass_kg'], 14)
+        await self.cli('unlock', *args)
         await self.post(dict(seat=0), status=400, endpoint='/api/flash/rollback')
 
     async def test_authorization_schema_and_failed_check_are_atomic(self):
@@ -135,6 +138,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.room.fault)
 
     async def test_delayed_flash_cannot_overwrite_rollback(self):
+        self.client.session.headers.update({'X-Debugger-Id': 'slow-test', 'X-Debugger-Token': 'x'*32})
         await self.post(dict(seat=0, tune=dict(chassis_mass_kg=18)))
         started = asyncio.Event()
         release = asyncio.Event()
@@ -165,7 +169,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         local = self.folder/'out'
         folder = Path(await self.cli('import-cad', source, '--output-root', local, '--controller', DEMO))
         args = ['--url', self.url+'#'+KEY, '--seat', '1']
-        await self.post(dict(seat=0, tune=dict(chassis_mass_kg=16)))
+        await self.cli('tune', '--url', self.url+'#'+KEY, '--seat', '0', '--mass', '16')
         registered = json.loads(await self.cli('flash', folder, *args, '--run-check'))
         self.assertEqual(registered['profile'], 'custom:demo')
         self.assertTrue(registered['cad'] and registered['controller'])
@@ -179,7 +183,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
                      '..%2F..%2Fweb/model.glb', 'demo/../model.glb', 'demo/model.glb.bak'):
             r = await self.get('/local-models/custom/'+name)
             self.assertEqual(r.status, 404, name)
-        await self.post(dict(seat=1, tune=dict(damping_ns_per_m=150)))
+        await self.cli('tune', *args, '--damping', '150')
         self.assertEqual(self.room.world.tuning(1)['damping_ns_per_m'], 150)
         await self.cli('rollback', *args)
         await self.cli('rollback', *args)

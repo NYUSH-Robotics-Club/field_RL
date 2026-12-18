@@ -102,7 +102,7 @@ class SentryRoom(unittest.TestCase):
         self.host(**ON)
         self.host('seat', i=3)
         r.command('guest', dict(type='_join'), 0)
-        for msg in (ON, OFF, dict(type='reset')):
+        for msg in (ON, OFF):
             with self.assertRaises(ValueError):
                 r.command('guest', msg, 0)
         r.command('guest', dict(type='seat', i=0), 0)

@@ -1,5 +1,5 @@
 import {teamOf,numberText,progress,metric} from './match.js';
-import {mountVehicles,vehicleName,seatChassis,seatProfile} from './vehicles.js';
+import {mountVehicles,vehicleName,seatChassis,seatProfile,modelKey} from './vehicles.js';
 import {comparePanel} from './comparison.js';
 import {cameraProfiles,CameraLab} from './camera.js';
 const inputIntervalMs=16;
@@ -142,15 +142,20 @@ function programs(api,url){
     return !remote?'local':remote.failed?'failed':ready?'ready':'loading';
   }
   apply.onclick=async()=>{
-    stop();
-    if(mode.value==='manual'){dialog.close();api.toast('已切换到标准驾驶');return}
+    if(mode.value==='manual'){stop();dialog.close();api.toast('已切换到标准驾驶');return}
     if(!api.isActive()){info.textContent='请先选择驾驶席并开始训练。';return}
     const file=$('driveFile').files[0],which=mode.value,ticket=epoch;
+    const seat=api.getSeat(),key=modelKey(seatProfile(api.getState(),seat));
     if(which==='custom'&&(!file||file.size>262144)){info.textContent='请选择不超过 256 KiB 的 .wasm 文件。';return}
     apply.disabled=true;info.textContent='正在验证并加载控制程序…';
     try{
+      // Local overrides also compete with other tabs and engineering tools.
+      // Preserve the active room binding if someone else owns the model.
+      await api.acquire(key);
+    }catch(e){info.textContent=e.message;apply.disabled=false;return}
+    try{
       const bytes=which==='custom'?await file.arrayBuffer():await (await fetch('/'+which+'.wasm')).arrayBuffer();
-      if(ticket!==epoch||!dialog.open)return;
+      if(ticket!==epoch||!dialog.open||seat!==api.getSeat()){apply.disabled=false;return}
       const label=({team:'队内 C++',comfort:'低速 C++',custom:'自定义 C++'})[which];
       const activate=await prepare(bytes,label);
       if(!dialog.open||!api.isActive()||!activate()){stop();return}
@@ -412,13 +417,8 @@ function sensors(api,url){
   return {draw};
 }
 export function mountLab(api){
-  const url=path=>{
-    const loc=new URL(path,location.href);
-    if(api.getKey())loc.searchParams.set('key',api.getKey());
-    return loc.href;
-  };
-
+  const url=api.roomUrl;
   const driving=programs(api,url);
-  const vehicles=mountVehicles(api,driving,panel,url);
+  const vehicles=mountVehicles(api,driving,panel);
   return {...sensors(api,url),...driving,vehicleTick:vehicles.tick,error:vehicles.error};
 }

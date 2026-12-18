@@ -553,7 +553,7 @@ test('Sentry host drives Blue, retakes Red, resets and hands off to the next tab
   const guest=await tab();
   await guest.goto(url.href);
   await guest.locator('#host').filter({hasText:'成员'}).waitFor();
-  assert.ok(await guest.locator('#resetBtn').isDisabled());
+  assert.ok(await guest.locator('#resetBtn').isEnabled());
   assert.equal(state.navigation.mode,'autonomous');
   await page.close();
   await guest.locator('#host').filter({hasText:'房主'}).waitFor();

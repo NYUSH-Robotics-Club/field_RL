@@ -6,6 +6,14 @@ export function roomKey(loc=location){
   return new URLSearchParams(hash).get('key')||new URLSearchParams(loc.search).get('key')||
     (hash&&!hash.includes('=')?hash:null);
 }
+// Only route the room selector and key. Never propagate arbitrary page parameters.
+export function roomQuery(loc=location){
+  const result=new URLSearchParams(),room=new URLSearchParams(loc.search).get('room'),key=roomKey(loc);
+  if(room)result.set('room',room);
+  if(key)result.set('key',key);
+  return result.toString()?'?'+result:'';
+}
+export const modelKey=profile=>profile.startsWith('custom:')?profile:'profile:'+profile;
 export const profileNames={sample:'标准样车',heavy:'重载样车',cross:'过洞步兵',sentry:'哨兵',mixed:'混编战队'};
 export const customProfile=profile=>profile?.startsWith('custom:')??false;
 export function profileName(s,profile){
@@ -117,76 +125,113 @@ async function robotPackage(files){
   return robot;
 }
 
-function mountRobots(api,panel,url){
-  const dialog=panel('robotDialog','刷写本席 CAD 车辆',`
+function mountRobots(api,panel){
+  const dialog=panel('robotDialog','刷写、调参与回滚',`
+    <label>目标席位<select id="robotTarget"></select></label>
+    <details><summary>机械调参</summary>
+      <form id="robotTuning">
+        <label>车身质量 kg<input name="chassis_mass_kg"></label>
+        <label>单角刚度 N/m<input name="spring_n_per_m"></label>
+        <label>单角阻尼 N·s/m<input name="damping_ns_per_m"></label>
+        <label>限速 m/s<input name="max_linear_mps"></label>
+        <label>角速度上限 rad/s<input name="max_angular_radps"></label>
+        <button class="primary" id="robotTune">应用调参</button>
+      </form>
+    </details>
     <p id="robotCurrent"></p>
-    <label>已注册的 CAD 车辆<select id="robotSelect"></select></label>
+    <label>车型或程序<select id="robotSelect"></select></label>
     <section id="robotUpload">
-      <p>选择导入器生成的 model.json 和 model.glb。如有绑定程序，请同时选中 controller.rmcar.json。</p>
+      <p>选择一个 .rmcar.json 组合包，或同时选中导入器生成的 model.json、model.glb 和绑定的 controller.rmcar.json（如有）。</p>
       <input id="robotFiles" type="file" multiple accept=".json,.glb" aria-label="CAD 模型和程序文件">
     </section>
-    <p>上传的模型和程序会保存在房间服务器。更换车型将重开本局，保留驾驶席。</p>
+    <p>上传的模型会保存在服务器。更换车型将重开本局并保留驾驶席。刷写和调参将锁定目标车型。</p>
     <output id="robotStatus" role="status"></output>
-    <div class="pair"><button id="robotRollback">回滚本席</button><button class="primary" id="robotApply">刷写本席</button></div>`);
+    <div class="pair"><button id="robotRollback">回滚</button><button class="primary" id="robotApply">刷写到目标席位</button></div>`);
   const select=$('robotSelect'),files=$('robotFiles'),status=$('robotStatus');
-  const apply=$('robotApply'),rollback=$('robotRollback');
-  let seat=-1,turn=0,busy=false,revision;
-  async function request(path,data){
-    const res=await fetch(url(path),{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000),
-      ...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
-    const result=await res.json().catch(()=>null);
-    if(!res.ok||!result)throw Error(result?.reason||'房间请求失败 ('+res.status+')');
-    return result;
-  }
+  const target=$('robotTarget'),form=$('robotTuning'),inputs=[...form.querySelectorAll('input')];
+  for(const el of inputs){el.type='number';el.step='any';el.required=true}
+  let seat,turn=0,busy=false,revision,round,snapshot;
   select.onchange=()=>{$('robotUpload').hidden=!!select.value;status.textContent=''};
-  const canEdit=()=>api.getSeat()===seat&&seat>=0&&api.getState()?.mode==='drive'&&!api.getState().loading;
+  const editable=s=>s?.ready&&s.mode==='drive'&&!s.loading;
   function lock(value){
     busy=value;
-    files.disabled=select.disabled=apply.disabled=rollback.disabled=dialog.querySelector('button').disabled=value;
+    for(const el of dialog.querySelectorAll('button,input,select'))el.disabled=value;
+    $('robotTune').disabled=value||!snapshot?.[seat];
   }
+  function showTarget(){
+    seat=Number(target.value);
+    const s=api.getState(),profile=seatProfile(s,seat);
+    const key=profile&&modelKey(profile),lease=s?.debugLocks?.find(item=>item.model_key===key);
+    $('robotCurrent').textContent=(key||'')+' · r'+(s?.flash?.[seat]?.revision??0)+
+      (lease?' · 调试中 '+lease.debugger_id:'');
+    for(const el of inputs)el.value=snapshot?.[seat]?.tuning[el.name]??'';
+    lock(false);
+  }
+  target.onchange=()=>{status.textContent='';showTarget()};
   async function open(){
     api.menus();api.release();
-    seat=api.getSeat();
-    if(!canEdit()){api.toast('请先选座并退出录制或回放。');return}
-    const turnId=++turn,s=api.getState();
-    revision=s.vehicleRev?.[seat]??0;
-    const cfg=s.vehicles?.[seat];
-    const tuning=cfg?'\n车身 '+Number(cfg.chassis_mass_kg.toFixed(2))+' kg · 弹簧 '+cfg.spring_n_per_m+
-      ' N/m · 阻尼 '+cfg.damping_ns_per_m+' N·s/m':'';
-    $('robotCurrent').textContent='当前席位 '+seat+' · '+vehicleName(s,seat)+' · r'+(s.flash?.[seat]?.revision??0)+tuning;
-    files.value='';select.replaceChildren(new Option('上传新模型和程序',''));
-    select.onchange();dialog.showModal();
+    const s=api.getState();
+    if(!editable(s)){api.toast('请等待房间就绪，并先结束录制或回放。');return}
+    const ticket=++turn;
+    round=s.roundId;revision=s.vehicleRev??{};snapshot=null;
+    target.replaceChildren(...s.cars.map(c=>new Option(
+      (c.team?'蓝':'红')+'方 '+String(c.i%(s.cars.length/2)+1).padStart(2,'0')+' · '+vehicleName(s,c.i)+' · 席位 '+c.i,c.i)));
+    target.value=api.getSeat()>=0?api.getSeat():api.getFocus();
+    dialog.querySelector('details').open=false;
+    files.value='';select.replaceChildren(new Option('上传模型或组合包',''));
+    select.onchange();showTarget();dialog.showModal();
     try{
-      const {robots}=await request('/api/robots');
-      if(turn!==turnId||busy)return;
-      for(const item of robots){
-        if(customProfile(item.profile))select.add(new Option(item.name+' · '+item.profile,item.profile));
-      }
-    }catch{if(turn===turnId&&!busy)status.textContent='暂时无法读取目录，可直接上传。'}
+      const [catalog,flash]=await Promise.all([api.request('/api/robots'),api.request('/api/flash/status')]);
+      if(turn!==ticket||busy)return;
+      for(const item of catalog.robots)select.add(new Option(item.name+' · '+item.profile,item.profile));
+      snapshot=flash.seats;showTarget();
+    }catch{if(turn===ticket&&!busy)status.textContent='暂时无法读取目录与调参值，可直接上传。'}
   }
-  async function submit(undo){
+  async function change(){
+    if(select.value)return {profile:select.value};
+    const file=files.files[0];
+    if(files.files.length===1&&file.name.endsWith('.rmcar.json')){
+      if(file.size>400*1024)throw Error('控制包过大');
+      return {bundle:JSON.parse(await file.text()),run_check:true};
+    }
+    return {robot:await robotPackage(files.files),run_check:true};
+  }
+  async function submit(action){
     if(busy)return;
-    lock(true);status.textContent=undo?'正在回滚…':'正在校验并刷写…';
+    lock(true);status.textContent='正在校验并提交…';
     try{
-      const change=undo?{}:select.value?{profile:select.value}:{robot:await robotPackage(files.files)};
-      if(!canEdit()||(api.getState().vehicleRev?.[seat]??0)!==revision)
-        throw Error('驾驶席或版本已变更，请关闭后重新选择。');
-      await request(undo?'/api/flash/rollback':'/api/flash',{seat,...change});
+      let data={};
+      if(action==='flash')data=await change();
+      if(action==='tune'){
+        const tune={};
+        for(const el of inputs){
+          if(el.valueAsNumber!==snapshot[seat].tuning[el.name])tune[el.name]=el.valueAsNumber;
+        }
+        if(!Object.keys(tune).length)throw Error('请先修改至少一项参数。');
+        data={tune};
+      }
+      const s=api.getState();
+      if(!editable(s)||s.roundId!==round||s.vehicleRev?.[seat]!==revision[seat])
+        throw Error('房间或席位版本已变更，请关闭后重新选择。');
+      const targetProfile=data.profile??(data.robot?'custom:'+data.robot.model.id:seatProfile(s,seat));
+      await api.request(action==='rollback'?'/api/flash/rollback':'/api/flash',
+        {seat,model_key:modelKey(targetProfile),...data});
       dialog.close();
     }catch(e){status.textContent=e instanceof SyntaxError?'模型或控制包 JSON 无效。':e.message}
     finally{lock(false)}
   }
   dialog.oncancel=e=>{if(busy)e.preventDefault()};
   dialog.onclose=()=>{++turn;files.value=''};
-  apply.onclick=()=>submit(false);
-  rollback.onclick=()=>submit(true);
+  $('robotApply').onclick=()=>submit('flash');
+  $('robotRollback').onclick=()=>submit('rollback');
+  form.onsubmit=e=>{e.preventDefault();submit('tune')};
   $('robotEntry').onclick=open;
   return open;
 }
 
-export function mountVehicles(api,program,panel,url){
+export function mountVehicles(api,program,panel){
   const telemetry=sentryTelemetry(api);
-  const robots=mountRobots(api,panel,url);
+  const robots=mountRobots(api,panel);
   const ui=panel('vehicleDialog','本席车辆',`
     <p>保持当前位置，更换本席底盘。其他车辆和本局计时不变。</p>
     <div class="choices">

@@ -39,7 +39,7 @@
 .adjust b{margin-right:auto;color:white}
 #history{white-space:pre-wrap;border-top:1px solid var(--line);padding:9px 0;font:12px/1.7 monospace}
 .inspecting #radar{display:none}
-@media(max-width:1190px){
+@media(max-width:1260px){
   header button{padding:0 6px} header button.tool span{display:none}
 }
 @media(max-width:820px){#instruments{top:calc(var(--header) + 62px)}}
@@ -49,3 +49,58 @@
 .pair{display:flex;gap:6px}.pair .export{min-width:0;flex:1;padding:0 4px}
 #instruments #fullDepth{flex:none;width:16px;height:16px}
 #instruments #fineChoice{margin-top:8px;font-size:12px;cursor:pointer}
+#roomBtn{min-width:0;gap:6px;border:1px solid var(--line);background:#142132;font-size:12px}
+#roomBtn:hover{border-color:#72ced477}
+#roomBtn b{overflow:hidden;text-overflow:ellipsis;max-width:100px;font-weight:600}
+#roomBtn b:before{content:"房间 ";color:var(--muted)}
+#roomBtn small{font-size:11px;color:var(--accent)}
+#roomBtn #conn{display:flex}
+#roomBtn #conn span{display:none}
+#lockBadge{pointer-events:auto;display:block;margin:6px 0 0;color:#ffda83;font-size:12px;max-width:100%;min-height:22px;padding:0 6px;overflow:hidden;text-overflow:ellipsis;background:#ffc15313}
+#roomDialog{width:min(500px,94vw);max-height:91dvh;overflow:auto}
+#roomDialog .room-heading{font-size:14px;margin:18px 0 9px}
+.room-heading span{font-size:12px;color:var(--accent)}
+#roomDialog section{font-size:13px;color:var(--muted);overflow:auto;max-height:25dvh}
+#roomDialog section>div{display:flex;align-items:center;padding:7px 8px 7px 11px;gap:8px;border-top:1px solid var(--line)}
+#roomDialog section>div.current{border-radius:6px;background:#56c7e510}
+#roomDialog section>div>div{flex:1;min-width:0;overflow-wrap:anywhere}
+#roomDialog section strong{color:var(--ink)}
+#roomDialog section small{display:block;margin-top:4px;font-size:12px}
+#roomDialog section button,#lockAcquire{color:var(--accent);background:#56c7e513;min-height:32px}
+#roomDialog section .remove{color:#ffbda6;background:#ff8a730e}
+#roomDialog section button:disabled{opacity:1;background:none}
+#roomDialog section button:enabled:hover,#lockAcquire:hover{background:#29435a}
+#roomForm{display:grid;grid-template-columns:1.4fr 1fr 1.15fr;gap:0 10px;margin-top:12px}
+#roomForm label{min-width:0}
+#roomForm input,#roomForm select,#robotDialog select,#robotDialog input{font-size:14px}
+#roomForm button{grid-column:1 / -1}
+#roomDialog output{display:block;color:#ffce9b;line-height:1.5;font-size:13px;margin-top:7px;overflow-wrap:anywhere}
+#roomDialog p{margin-bottom:0;font-size:12px}
+#lockAcquire{width:100%;margin-top:10px;white-space:normal;overflow-wrap:anywhere}
+#robotDialog #robotTuning{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:12px}
+#robotDialog #robotTuning button{align-self:end;margin:0;min-height:37px}
+#robotDialog #robotTarget{margin-bottom:10px}
+#robotDialog #robotCurrent{font-size:13px}
+#robotDialog #robotStatus:not(:empty){position:sticky;bottom:0;background:#101925;padding-block:8px}
+@media(max-width:1270px){
+  #roomBtn b{max-width:65px}
+  #roomBtn b:before{content:none}
+  #roomBtn .arrow{display:none}
+}
+@media(max-width:1100px){
+  #roomBtn{padding:0 6px}
+  #roomBtn small{display:none}
+}
+@media(max-width:700px){
+  #roomBtn b{max-width:45px}
+}
+@media(max-width:450px){
+  #roomBtn{gap:4px}
+  #roomBtn b{display:block;font-size:0}
+  #roomBtn b:before{content:"房间";font-size:11px}
+  header button{padding-inline:4px}
+  #roomBtn #conn{display:none}
+  #roomDialog{padding:14px}
+}
+@media(max-width:360px){header button{padding-inline:2px}}
+#robotDialog summary{cursor:pointer;color:var(--accent);font-size:14px;padding:8px;background:#56c7e513;border-radius:4px}

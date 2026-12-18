@@ -19,7 +19,7 @@
 
 | 模块 | 入口与职责 | 延伸阅读 |
 |---|---|---|
-| 实车与仿真开发流程 | [编译、检查与按席刷写](tools/rmsim_cli.py)、[CAD 导入](tools/import_cad_robot.py)、[实施计划](docs/sim2real-workflow-plan.md) | [工程审计与视觉上车清单](docs/sim2real-audit.md) · [VS Code 指南](deploy/vscode/README.md) · [CAD 标注规范](docs/cad-annotation-spec.md) |
+| 实车与仿真开发流程 | [编译、检查与按席刷写](tools/rmsim_cli.py)、[CAD 导入](tools/import_cad_robot.py)、[实施计划](docs/sim2real-workflow-plan.md) | [一键试车与多房实测](docs/workflow-verification.md) · [工程审计与视觉上车清单](docs/sim2real-audit.md) · [VS Code 指南](deploy/vscode/README.md) · [CAD 标注规范](docs/cad-annotation-spec.md) |
 | 核心仿真与物理引擎 | [世界步进](arena/world.py)、[地形](arena/terrain.py)、[控区计分](arena/league.py)、[RMUL 裁判与金币](arena/rmul.py)、[房间与录像](arena/session.py)、[HTTP 与 WebSocket](server.py) | [比赛规则](docs/rules.md) |
 | 哨兵底盘、云台、发射机构与自主决策 | [sentry.py](arena/sentry.py)、[sentry_gimbal.py](arena/sentry_gimbal.py)、[bt_engine.py](arena/bt_engine.py)、[sentry_bt.py](arena/sentry_bt.py)、[sentry_engage.py](arena/sentry_engage.py) | [自主决策](docs/sentry-autonomous-decision.md) · [验收报告](docs/SENTRY_REPORT.md) |
 | Odin1 激光雷达与零作弊导航 | [lidar.py](arena/lidar.py)、[arena/nav_*.py](arena/) 负责观测、定位、建图与房间接入，[navigation.py](arena/navigation.py) 负责导航 | [传感器边界与路线测试](docs/odin1-sentry-nav.md) |
@@ -75,7 +75,7 @@ sh start.sh --field ul3 --profile mixed --open
 - **Windows x64**　解压完整发行包到可写位置，双击 `start.cmd`。发行包内带 uv，第一次需联网下载独立 Python 3.12 和锁定的依赖。保留终端窗口，退出用 Ctrl+C。Windows 未在目标电脑上启动验证，切换系统会停止 Ubuntu 服务。
 - **其他安装**　安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)，在项目目录执行 `sh start.sh --open`。首次运行自动建立独立环境。Mac、Linux 和 Windows 的环境目录互相隔离。UC 使用带校验的静态缓存，缓存缺失时第一次进入 UC 需要访问 GitHub。
 
-第一名加入的操作手拥有房主权限，自动坐入红方 01。其余人从左上角选择空座，或选眼睛图标观战。保持浏览器前台焦点，选择英文键盘布局。
+第一名加入的操作手自动坐入红方 01。每位成员都能调试、重置和切换阵容。其余人从左上角选择空座，或选眼睛图标观战。保持浏览器前台焦点，选择英文键盘布局。
 
 | 操作 | 功能 |
 |---|---|
@@ -90,7 +90,7 @@ sh start.sh --field ul3 --profile mixed --open
 | C、U、F | 选择驾驶席、切换队内状态图层、全屏 |
 | G、F | 过洞步兵：供弹、发射。驾驶视角下 F 发射，非驾驶视角下 F 全屏 |
 | 方向键、Z、X | 过洞步兵：← → 转动云台 yaw，↑ ↓ 抬低头部，Z 缩头，X 伸头。伸头到位且无故障时才允许发射 |
-| P、R | 房主暂停或继续、开始或停止录制 |
+| P、R | 暂停或继续、开始或停止录制 |
 | 左上角场地菜单 | 切换场地、全场车型或自定义阵容。会重置全场并释放席位 |
 | 回放 | 回看、拖动时间轴、下载 JSON。退出后恢复录制现场。每个场地和车型组合在 recordings 中保留最近一段，下一段会覆盖该组合的旧录像 |
 
@@ -101,6 +101,8 @@ sh start.sh --field ul3 --profile mixed --open
 ![相机标定板](docs/screenshots/desktop-vision.png)
 
 ## 第二个房间和维护
+
+点击顶部房间名可新建、切换房间，查看房间数和调试锁。原链接进入 `default`，指定房间用 `/?room=design`，末尾可照常带 `#key=…`。同一服务默认最多 4 间，含默认房。每间房独立仿真，同一车型的调试锁由所有房间共享。见[一键试车与多房实测](docs/workflow-verification.md)。
 
 新安装的用户服务默认只接受本机连接。已配置密钥的房间请按[多人连接指南](docs/multiplayer-access.md)验证身份。使用 `deploy/peer.sh` 后还允许一台指定的私网工作站。地址授权保存在用户的运行目录，退出该用户的所有会话后失效。只在可信网络使用。以下命令在联想的项目目录运行。
 
@@ -118,7 +120,7 @@ sh start.sh --field ul3 --profile mixed --open
 
 ## 车型与画面
 
-- [样车配置](profiles/README.md) 使用 16.2 kg 和 24.2 kg 两套演示参数。四个独立弹簧滑动关节，球形接触近似全向轮。JSON 可调整车身质量、悬挂刚度、阻尼、速度、加速度和轮端扭矩上限。标准与重载样车共享外形，尚未实现任意 CAD 或固件的自动导入。
+- [样车配置](profiles/README.md) 使用 16.2 kg 和 24.2 kg 两套演示参数。四个独立弹簧滑动关节，球形接触近似全向轮。JSON 可调整车身质量、悬挂刚度、阻尼、速度、加速度和轮端扭矩上限。标准与重载样车共享外形。可[一键导入](deploy/vscode/README.md)符合标注规范的四轮 CAD 与实现驱动接口的 C/C++、WASM 或组合包。
 - [场地说明](fields/README.md) 包含来源、坐标和验收边界。UL 两张图由官方 CAD 转换，碰撞用分块近似。UL 3V3 可选地垫浮雕接触。UC 已用官方 STEP 抽查六个子件并修正两类坡面标高，使用第三方 2027 参考资产，去除额外封口和支架，能量机关在网页中旋转，物理碰撞模型仍保持初始姿态。软件渲染客户端会自动使用轻量 UC 画面，物理不变。
 - 普通车载相机垂直视场角 65°。操作手相机使用海康标定内参和居中裁切，两者的样车安装俯角均为 8°。首版使用 Three.js 0.180.0 和 [本地依赖](web/vendor/LICENSE)。未接入 UE5。Mac 测试截图采用无独显的软件渲染，截图中的 FPS 不代表联想的显卡。
 - 车载状态图层沿用现有 referee_task.c 的状态坐标和功率条布局。POWER 为样车驱动机械输出相对 80 W 的估算比例，标为 SIM。ESTOP 为 N/A。没有接入官方裁判系统。当前手感没有用实车日志校准。

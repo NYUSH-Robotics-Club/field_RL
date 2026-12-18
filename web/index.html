@@ -67,6 +67,7 @@
     </div>
     <div class="tele-head"><span id="carTag">观战</span><span id="carMode">待命</span></div>
     <div id="flashBadge" hidden></div>
+    <button id="lockBadge" hidden title="查看全服调试锁"></button>
     <div id="roundStatus" hidden></div>
     <div class="reading"><div><b id="speed">0.00</b><small>m/s</small></div><div class="yaw"><span>角速度</span><div><strong id="yaw">0.00</strong> rad/s</div></div></div>
     <div class="output"><svg><use href="#bolt"/></svg><span>驱动输出</span><div class="meter"><div id="power"></div></div><span id="pct">0%</span></div>
@@ -111,7 +112,10 @@
   <button id="field" aria-expanded="false" aria-controls="fieldList"><svg><use href="#map"/></svg><span id="fieldName">选择场地</span><svg class="arrow"><use href="#down"/></svg></button>
   <button id="seatBtn" aria-expanded="false" aria-controls="seats"><svg><use href="#seat"/></svg><span id="seatLabel">选择车辆</span><svg class="arrow"><use href="#down"/></svg></button>
   <div class="spacer"></div>
-  <div id="conn"><i></i><span>连接中</span></div>
+  <button id="roomBtn" aria-label="房间与调试锁" aria-haspopup="dialog" title="房间与调试锁">
+    <span id="conn"><i></i><span>连接中</span></span>
+    <b id="roomName">房间</b><small id="roomCap"></small><svg class="arrow"><use href="#down"/></svg>
+  </button>
   <div class="divider"></div>
   <button type="button" id="sensorsBtn" class="tool" title="传感器"><svg><use href="#sensor"/></svg><span>传感器</span></button>
   <button type="button" id="programBtn" class="tool" title="控制程序"><svg><use href="#program"/></svg><span>控制程序</span></button>
@@ -161,7 +165,7 @@
   <button id="sourceMesh" hidden>UC 原始显示网格 <small id="sourceLabel">关闭</small></button>
   <h2 class="rule">本席车辆</h2>
   <button id="controlsEntry">导入运动定义 <small id="vehicleName">标准样车</small></button>
-  <button id="robotEntry">刷写与回滚 <small>CAD 车辆 / 程序</small></button>
+  <button id="robotEntry">刷写、调参与回滚 <small>任选席位</small></button>
   <h2 class="rule">全场车型</h2>
   <button data-profile="mixed" hidden>混编战队 <small>默认阵容</small></button>
   <button data-profile="cross" hidden>过洞步兵 <small>四轮独立驱动</small></button>
@@ -184,6 +188,23 @@
   <button id="spectate"><svg><use href="#eye"/></svg>离席观战</button>
   <p id="seatNote">空闲席位可直接驾驶。点击眼睛图标可观战指定车辆。</p>
 </section>
+<dialog id="roomDialog" class="lab-modal" aria-labelledby="roomsTitle">
+  <div><h2 id="roomsTitle">房间与调试锁</h2><button aria-label="关闭" data-close><svg><use href="#close"/></svg></button></div>
+  <div class="room-heading"><strong>仿真房间</strong><span id="roomCount"></span></div>
+  <section id="roomList" aria-label="选择房间"></section>
+  <form id="roomForm">
+    <label>房间 ID<input id="newRoom" maxlength="32" placeholder="留空自动分配" autocomplete="off"></label>
+    <label>场地<select id="newField"><option value="ul1">UL 1V1</option><option value="ul3">UL 3V3</option><option value="uc">UC</option></select></label>
+    <label>车型<select id="newProfile"></select></label>
+    <button id="createRoom" class="primary" disabled>创建并加入</button>
+  </form>
+  <output id="roomMessage" role="status"></output>
+  <div class="room-heading"><strong>全服模型调试锁</strong><span id="debugIdentity"></span></div>
+  <section id="lockList" aria-label="模型调试锁"></section>
+  <button id="lockAcquire"></button>
+  <output id="lockMessage" role="status"></output>
+  <p>刷写或调参会自动锁定目标车型。锁在本服务器的所有房间生效，不影响其他车型。切换房间会断开本页并释放所持的锁。</p>
+</dialog>
 <dialog id="invite" aria-labelledby="inviteTitle">
   <div><h2 id="inviteTitle">复制邀请链接</h2><button aria-label="关闭" data-close><svg><use href="#close"/></svg></button></div>
   <p>按 Ctrl+C 或 ⌘C 复制。链接含房间密钥，请仅发送给队员。</p>
@@ -206,10 +227,10 @@
    <dt>切换</dt><dd>C 选择驾驶席或观战，F 切换全屏</dd>
    <dt>传感器</dt><dd>查看场地点云、惯性读数或相机标定预览。控区页可查看进度、核对录像。</dd>
    <dt class="import-only">控制程序</dt><dd class="import-only">选择本席车辆，导入底盘 JSON、组合包或本地 .wasm。切换席位或窗口失焦后恢复标准驾驶。</dd>
-   <dt>主控</dt><dd>房主可在任意席位或观战时重置本局。多窗口时请在标有「房主」的窗口操作。P 暂停或继续，R 开始或结束录制。</dd>
+   <dt>房间调试</dt><dd>每位队员都可暂停、重置和修改阵容。P 暂停或继续，R 开始或结束录制。点顶部房间名切换房间或释放自己的调试锁，点场地菜单选择刷写、调参与回滚。</dd>
   </dl>
   <p>车载视角默认显示队内状态图层。未启用视觉打符按钮时，按 U 可切换图层。点击场地名称可查看或切换样车配置。</p>
-  <p>在场地菜单选择正赛计时或自由训练。UL 3V3 设红方高地、中央和蓝方高地三个控制区。小地图箭头表示车头方向。首个连接的客户端获得主控权。</p>
+  <p>在场地菜单选择正赛计时或自由训练。UL 3V3 设红方高地、中央和蓝方高地三个控制区。小地图箭头表示车头方向。</p>
   <p>正赛使用过洞步兵或哨兵车型时，UL 3V3 按控制度、攻击伤害、剩余血量判胜，UL 1V1 按步兵赛规则结算。UL 3V3 在场地菜单选择下局步兵性能，桌面按 J 兑换一组。自由训练只统计控区时长。UC 仅计时。</p>
   <p>UL 3V3 正赛中，步兵激活己方补给区后按 T 花 10 金买 10 发。仿真扩展允许阵亡后按 H 用己方金币跳过读条，每剩余 1 秒收 10 金，不足 1 秒向上取整。也可低速驶回己方补给区复活。两种视角均可操作。</p>
 </dialog>

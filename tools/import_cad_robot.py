@@ -259,13 +259,6 @@ def convert(source, options, controller=None):
                       spring_n_per_m=spring, damping_ns_per_m=suspension['damping_ns_per_m'])
     config = parse_vehicle(mechanical).as_dict()
     sha = {'source': package.digest(source.read_bytes()), 'model.glb': package.digest(glb)}
-    bundle = None
-    if controller is not None:
-        from tools.rmsim_cli import build
-        bundle = build(controller, vehicle=config if not controller.name.endswith('.rmcar.json') else None)
-        config = parse_vehicle({**bundle['vehicle'], **mechanical}).as_dict()
-        bundle['vehicle'] = config
-        sha['controller.rmcar.json'] = package.digest(package.canonical(bundle))
     plates = [dict(side=side, **_bounds(parts[key], origin)) for side in SIDES
               if (key := 'ARMOR_' + side.upper()) in parts]
     sensors = {}
@@ -276,7 +269,20 @@ def convert(source, options, controller=None):
     model = dict(schema='rm.cad.v1', id=robot_id, name=config['name'], drive=drive, **combine(total),
                  chassis=chassis, wheels=wheels, collision_boxes=[_bounds(frame, origin)],
                  armor=plates, sensors=sensors, suspension=suspension, vehicle=config, sha256=sha)
-    return model, glb, bundle
+    return bind(model, glb, controller) if controller is not None else (model, glb, None)
+
+
+def bind(model, glb, controller, *, units=(), includes=()):
+    """Keep CAD-derived mechanics when attaching a controller or prebuilt bundle."""
+    from tools.rmsim_cli import build
+    package.validate_package(model, glb)
+    config = model['vehicle']
+    bundle = build(controller, vehicle=config if not controller.name.endswith('.rmcar.json') else None,
+                   units=units, includes=includes)
+    mechanical = {k: config[k] for k in ('name', 'chassis_mass_kg', 'spring_n_per_m', 'damping_ns_per_m')}
+    bundle['vehicle'] = parse_vehicle({**bundle['vehicle'], **mechanical}).as_dict()
+    sha = {**model['sha256'], 'controller.rmcar.json': package.digest(package.canonical(bundle))}
+    return dict(model, vehicle=bundle['vehicle'], sha256=sha), glb, bundle
 
 
 def main(argv=None):

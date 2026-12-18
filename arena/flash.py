@@ -16,6 +16,7 @@ from . import cad_package
 from .cart import CartProfile, drive_target, parse_vehicle
 from .world import INSTALLED, profiles
 from .drive_abi import validate_abi
+from .debug_lock import model_key
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_WASM = 256 * 1024
@@ -101,9 +102,17 @@ def _unique(pairs):
     return values
 
 
-def decode_request(blob, rollback=False):
+def decode_object(blob):
     raw = json.loads(blob.decode('utf8'), object_pairs_hook=_unique)
-    return prepare(raw, rollback)
+    if type(raw) is not dict:
+        raise ValueError('需要 JSON 对象')
+    return raw
+
+
+def decode_request(blob, rollback=False):
+    raw = decode_object(blob)
+    metadata = {k: raw.pop(k) for k in ('debugger_id', 'model_key') if k in raw}
+    return dict(prepare(raw, rollback), **metadata)
 
 
 def prepare(raw, rollback=False):
@@ -215,9 +224,22 @@ class Flash:
         self.snapshot = (dict(profile=room.profile, seats=list(seats.values())), state, binaries)
 
     def apply(self, room, request):
-        seat, action = request['seat'], request['action']
+        seat = request['seat']
         if seat not in self.current:
             raise ValueError('无效驾驶席')
+        target = request.get('profile', self.current[seat].profile)
+        key = model_key(target)
+        if request.get('model_key', key) != key:
+            raise ValueError('目标车型已变更，请重新核对席位')
+        restore = None
+        if request['action'] == 'rollback' and self.history[seat]:
+            restore = model_key(self.history[seat][-1].profile)
+        actor = request.get('_actor', room.local_debugger)
+        with room.debug_locks.editing(key, actor, room.room_id, restore=restore):
+            return dict(self._apply(room, request), model_key=key)
+
+    def _apply(self, room, request):
+        seat, action = request['seat'], request['action']
         if (request.get('round', room.round_id) != room.round_id
                 or request.get('expected', room.vehicle_rev.get(seat)) != room.vehicle_rev.get(seat)):
             raise ValueError('房间已换局或席位版本已更新，请核对后重试')
@@ -245,6 +267,19 @@ class Flash:
             new = Revision(prev.profile, request['vehicle'], prev.wasm, prev.name)
 
         package = request.get('package')
+        if package and (cad_package.ROOT / package[0]['id']).exists():
+            # Registered CAD is immutable. A source-only save binds the new
+            # controller on this seat without replacing the shared package.
+            model, glb, _ = cad_package.read_package(package[0]['id'])
+
+            def physical(spec):
+                return {k: v for k, v in spec.items() if k not in ('vehicle', 'sha256')}
+
+            if glb != package[1] or physical(model) != physical(package[0]):
+                raise ValueError('车型 ID 已占用，几何或质量变更请使用新 ID')
+            override = request['vehicle'] if request['vehicle'] != model['vehicle'] else None
+            new = Revision(new.profile, override, new.wasm, new.name)
+            package = None
         if new.profile != prev.profile or recovering:
             lineup = list(world.seat_profiles)
             lineup[seat] = new.profile

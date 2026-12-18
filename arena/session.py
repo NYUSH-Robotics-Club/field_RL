@@ -13,6 +13,7 @@ import threading
 import time
 from .world import World, PERIOD, FIELDS, STOP, lineup
 from .flash import Flash, Revision
+from .debug_lock import Debugger, DebugLocks, model_key
 from .league import AMMO_LOT, duration
 from .rmul import infantry
 from .rune import rune_display
@@ -52,6 +53,10 @@ class Room:
         self.vehicle_edits = {}
         self.vehicle_rev = {}
         self.flash = Flash()
+        self.room_id = 'default'
+        self.debug_locks = DebugLocks()
+        self.debuggers = {}
+        self.local_debugger = Debugger('offline', 'local')
         self.serial = 0
         self.loading = first
         self.members = {}
@@ -416,9 +421,13 @@ class Room:
                     result.set_exception(exc)
             return
         if op == "_join":
+            self.debuggers[uid] = msg.get('_actor') or Debugger(uid, uid)
             self.members[uid] = -1
             return
         if op == "_quit":
+            actor = self.debuggers.pop(uid, None)
+            if actor:
+                self.debug_locks.disconnect(actor)
             old_seat = self.members.get(uid, -1)
             if old_seat >= 0:
                 self.vision_seats.discard(old_seat)
@@ -435,7 +444,7 @@ class Room:
         if uid not in self.members:
             return
         if not self.world:
-            if op == 'reset' and self.fault and uid == next(iter(self.members)):
+            if op == 'reset' and self.fault:
                 self.pending = self.initial_field
             return
         if op == 'navigation':
@@ -521,17 +530,19 @@ class Room:
             cfg = None if raw is None else parse_vehicle(raw)
             if when - self.vehicle_edits.get(uid, -10.) < .6:
                 raise ValueError('请稍后再切换底盘')
-            self.vehicle_edits[uid] = when
-            self.clear_inputs(uid)
-            self.world.set_vehicle(i, cfg)
-            self.navigation.cancel(uid)
-            self.serial += 1
-            self.vehicle_rev[i] = self.serial
-            self.flash.current[i] = Revision(self.world.seat_profiles[i], cfg.as_dict() if cfg else None)
-            self.flash.revisions.pop(i, None)
-            self.flash.history[i].clear()
-            self.flash.refresh(self)
-            self.restore_archive()
+            key = model_key(self.world.seat_profiles[i])
+            with self.debug_locks.editing(key, self.debuggers[uid], self.room_id):
+                self.vehicle_edits[uid] = when
+                self.clear_inputs(uid)
+                self.world.set_vehicle(i, cfg)
+                self.navigation.cancel(uid)
+                self.serial += 1
+                self.vehicle_rev[i] = self.serial
+                self.flash.current[i] = Revision(self.world.seat_profiles[i], cfg.as_dict() if cfg else None)
+                self.flash.revisions.pop(i, None)
+                self.flash.history[i].clear()
+                self.flash.refresh(self)
+                self.restore_archive()
             return
         if op == 'input':
             if self.members[uid] >= 0 and self.cursor is None and not self.paused:
@@ -558,8 +569,6 @@ class Room:
                     py, pp = self.step_deltas.get(uid, (0., 0.))
                     self.step_deltas[uid] = (max(-0.5, min(0.5, py + ys)), max(-0.5, min(0.5, pp + ps)))
             return
-        if uid != next(iter(self.members)):
-            raise ValueError('仅房主可操作')
         value = msg.get('value') is True
         if op in ('targetMode', 'revive', 'heatMode'):
             if not self.free or self.cursor is not None or self.pending is not None:
@@ -738,7 +747,8 @@ class Room:
             # Invalid physics/telemetry (including NaN) cannot be serialized.
             # Keep the last good snapshot and the reset channel available.
             payload = json.loads(self.packet)
-            payload.update(seq=self.seq, error=self.fault, paused=True, loading=self.loading, hz=0)
+            payload.update(seq=self.seq, error=self.fault, paused=True, loading=self.loading, hz=0,
+                           debugLocks=self.debug_locks.status())
             payload.pop('navigation', None)
             self.packet = json.dumps(payload, ensure_ascii=False, separators=(',',':'))
             return
@@ -759,7 +769,8 @@ class Room:
         drivers = {s:uid for uid,s in self.members.items() if s>=0}
         payload = dict(frame, targetMode=frame.get('targetMode', 'static'),
                        heatMode=frame.get('heatMode', 'standard'),
-                       type='state', profiles=self.flash.catalog, flash=self.flash.snapshot[1], chassis=getattr(self.world, 'chassis', None),
+                       type='state', room=self.room_id, debugLocks=self.debug_locks.status(),
+                       profiles=self.flash.catalog, flash=self.flash.snapshot[1], chassis=getattr(self.world, 'chassis', None),
                        seatProfiles=self.world.seat_profiles if self.world else [],
                        chassisByProfile=self.world.chassis_by_profile if self.world else {},
                        vehicleRev=self.vehicle_rev, vehicles=self.world.vehicles if self.world else {},
@@ -822,16 +833,30 @@ class Room:
                         self.fail("场地初始化失败，请重置本局")
                     last = freq = broadcast = time.monotonic()
                     ticks = 0
+                # Block on the command queue, not a polling loop. HTTP flash,
+                # a new driver and the shutdown sentinel all wake this thread.
+                first = None
+                if self.room_id != 'default' and not self.members and not self.navigation.driver:
+                    self.hz = 0
+                    self.publish()
+                    first = self.queue.get()
+                    if self.stop.is_set():
+                        if first[1].get('type') == '_flash':
+                            first[1]['result'].cancel()
+                        break
+                    last = freq = time.monotonic()
+                    broadcast = last - FRAME_PERIOD
+                    ticks = 0
                 previous_round = self.round_id
-                for _ in range(128):
+                for index in range(128):
                     try:
-                        uid, msg, when = self.queue.get_nowait()
+                        uid, msg, when = first if first and index == 0 else self.queue.get_nowait()
                     except queue.Empty:
                         break
                     try:
                         self.command(uid, msg, when)
                     except (ValueError, OverflowError, TypeError) as e:
-                        if msg.get('type') == 'reset' and uid == next(iter(self.members), None):
+                        if msg.get('type') == 'reset':
                             self.fail("本局重置失败，请重试或检查服务器日志")
                         else:
                             self.errors.put((uid,str(e)))

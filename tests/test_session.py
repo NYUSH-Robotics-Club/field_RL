@@ -227,8 +227,9 @@ class NetworkTest(unittest.IsolatedAsyncioTestCase):
         await expect(two,lambda m:m.get('cars') and m['cars'][0]['driver']==a['id'])
         await two.send_json(dict(type='seat',i=0))
         await expect(two,lambda m:m['type']=='error')
+        previous = self.room.round_id
         await two.send_json(dict(type='reset'))
-        await expect(two,lambda m:m['type']=='error')
+        await expect(two,lambda m:m.get('roundId',0)>previous)
         await two.send_json(dict(type='seat',i=3))
         await expect(one,lambda m:m['cars'][3]['driver']==b['id'])
         await one.send_json(dict(type='record',value=True))

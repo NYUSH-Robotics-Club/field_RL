@@ -2,6 +2,30 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "RM-Sim: One-Click Real→Sim & Live Tune (Watch)",
+      "detail": "哨兵 CAD 与 C++ 示例。自检、按需启动本机调试房间、加锁、刷写、打开浏览器并监听保存",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-Linux/bin/python",
+      "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
+      "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
+      "args": [
+        "-u", "tools/rmsim_cli.py", "quickstart", "profiles/control/comfort.cpp",
+        "--cad", "local-models/sentry.glb", "--manifest", "profiles/cad-import-example.json",
+        "--id", "sentry-live", "--url", "http://127.0.0.1:18765",
+        "--auto-start", "--watch", "--open"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "runOptions": { "instanceLimit": 1 },
+      "presentation": { "panel": "dedicated", "reveal": "always" },
+      "problemMatcher": {
+        "owner": "rmsim", "source": "WASM", "fileLocation": "absolute",
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+):\\s*(?:fatal )?(error|warning):\\s*(.*)$",
+          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+        }
+      }
+    },
+    {
       "label": "Build Controller Firmware (WASM / Bundle)",
       "detail": "编译控制器或验证已有程序包，默认写入 results/",
       "type": "process",
@@ -113,7 +137,7 @@
       "command": "${workspaceFolder}/.venv-Linux/bin/python",
       "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
       "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
-      "args": ["tools/rmsim_cli.py", "tune", "--url", "${input:room}", "--seat", "${input:seat}", "--mass", "${input:mass}", "--spring", "${input:spring}", "--damping", "${input:damping}"],
+      "args": ["tools/rmsim_cli.py", "tune", "--url", "${input:room}", "--seat", "${input:seat}", "--debugger", "${input:debugger}", "--mass", "${input:mass}", "--spring", "${input:spring}", "--damping", "${input:damping}"],
       "options": { "cwd": "${workspaceFolder}", "env": { "RMSIM_KEY": "${input:key}" } },
       "problemMatcher": []
     },
@@ -124,7 +148,18 @@
       "command": "${workspaceFolder}/.venv-Linux/bin/python",
       "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
       "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
-      "args": ["tools/rmsim_cli.py", "rollback", "--url", "${input:room}", "--seat", "${input:seat}"],
+      "args": ["tools/rmsim_cli.py", "rollback", "--url", "${input:room}", "--seat", "${input:seat}", "--debugger", "${input:debugger}"],
+      "options": { "cwd": "${workspaceFolder}", "env": { "RMSIM_KEY": "${input:key}" } },
+      "problemMatcher": []
+    },
+    {
+      "label": "Release Model Debug Lock",
+      "detail": "结束监听后，释放当前驾驶席车型的调试锁",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-Linux/bin/python",
+      "osx": { "command": "${workspaceFolder}/.venv-Darwin/bin/python" },
+      "windows": { "command": "${workspaceFolder}/.venv-Windows/Scripts/python.exe" },
+      "args": ["tools/rmsim_cli.py", "unlock", "--url", "${input:room}", "--seat", "${input:seat}", "--debugger", "${input:debugger}"],
       "options": { "cwd": "${workspaceFolder}", "env": { "RMSIM_KEY": "${input:key}" } },
       "problemMatcher": []
     },
@@ -167,6 +202,7 @@
     { "id": "room", "type": "promptString", "description": "确认房间 URL，默认使用独立调试端口", "default": "http://127.0.0.1:18765" },
     { "id": "seat", "type": "promptString", "description": "驾驶席索引，从 0 开始", "default": "0" },
     { "id": "key", "type": "promptString", "description": "房间密钥，无密钥房间留空回车", "password": true },
+    { "id": "debugger", "type": "promptString", "description": "本机调试者 ID。联动监听任务时填其输出的 lock.debugger_id，自动分配请留空" },
     { "id": "mass", "type": "promptString", "description": "车身质量 kg，默认值仅供标准样车参考", "default": "14" },
     { "id": "spring", "type": "promptString", "description": "单角刚度 N/m", "default": "3400" },
     { "id": "damping", "type": "promptString", "description": "单角阻尼 N·s/m", "default": "116" },
