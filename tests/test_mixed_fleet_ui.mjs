@@ -12,7 +12,7 @@ test('focused and controlled seats do not inherit the primary chassis',()=>{
   assert.equal(seatProfile(s,3),'sentry');
   assert.equal(seatChassis(s,1),chassisByProfile.cross);
   assert.equal(seatChassis(s,2),null);
-  assert.equal(vehicleName(s,5),'重载样车');
+  assert.equal(vehicleName(s,5),'重装');
   s.cars=[{profile:'sample'}];
   assert.equal(vehicleName(s,0),'标准样车');
   assert.equal(seatProfile({profile:'sample'},1),'sample');
@@ -95,7 +95,7 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
           Arena.prototype.draw=draw;
           draw.apply(this,args);
           resolve(this.cars.map(o=>o.getObjectByName('Fork1')?'sentry':
-            o.getObjectByName('Turret_lift')?'cross':o.cost>0?o.profile:null));
+            o.getObjectByName('Turret_lift')?'cross':o.getObjectByName('DetachHead')?'heavy':o.cost>0?o.profile:null));
         };
       });
     });
@@ -113,7 +113,7 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
     assert.equal(config.id,'hikvision');
     assert.deepEqual(config.mount,{translation_m:[0,0,0],rpy_deg:[0,0,0]});
   }
-  assert.deepEqual(assets.sort(),['/fields/ul3.glb','/local-models/cross.glb','/local-models/sentry.glb']);
+  assert.deepEqual(assets.sort(),['/fields/ul3.glb','/local-models/cross.glb','/local-models/heavy.glb','/local-models/sentry.glb']);
   await page.mouse.move(950,480);
   await page.mouse.wheel(0,260);
   await click('#field');
@@ -145,11 +145,15 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
   assert.ok(inputs.some(m=>m.posture==='retract')&&inputs.some(m=>m.posture==='extend'));
   await hud('过洞步兵',75,true);
   assert.equal(state.navigation.mode,'autonomous');
-  await seat(5,'蓝方 03 · 重载样车');
-  await press('m');await q('#vehicleDialog').waitFor();await press('Escape');
+  await seat(5,'蓝方 03 · 重装');
+  await press('m');await q('#sentryPanel').waitFor();
+  await q('#headState').filter({hasText:'未装头'}).waitFor();
+  await press('h');await q('#headState').filter({hasText:'抓取中'}).waitFor();
+  assert.equal(state.cars[2].drive.arm.state,'STOWED');
+  await press('m');await press('k');await q('#vehicleDialog').waitFor();await press('Escape');
   inputs.length=0;
   await press('z');await press('w');
-  await hud('重载样车',50,false);
+  await hud('重装',100,false);
   assert.ok(inputs.some(m=>m.f===1));
   assert.ok(inputs.every(m=>!m.posture&&!m.feed&&!m.fire));
   assert.equal(state.navigation.mode,'autonomous');
@@ -228,7 +232,7 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
     await toggle(0);
     await seat(9,'蓝方 05 · 过洞步兵');
     await toggle(9);
-    await seat(7,'蓝方 03 · 重载样车');
+    await seat(7,'蓝方 03 · 重装');
     const count=runeSwitches.length;
     await q('#visionBtn').waitFor({state:'hidden'});
     await press('u');

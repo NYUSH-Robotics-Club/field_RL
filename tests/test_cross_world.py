@@ -216,8 +216,8 @@ class CrossWorld(unittest.TestCase):
                 r.publish()
                 s=json.loads(r.packet)
                 self.assertEqual(s['profile'],name)
-                self.assertEqual(bool(s['chassis']),name=='cross')
-                self.assertEqual('drive' in s['cars'][0],name=='cross')
+                self.assertEqual(bool(s['chassis']),name in ('cross', 'heavy'))
+                self.assertEqual('drive' in s['cars'][0],name in ('cross', 'heavy'))
                 if name=='cross':
                     self.assertEqual(s['chassis']['order'],list(cross.WHEELS))
 

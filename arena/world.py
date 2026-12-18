@@ -1,8 +1,9 @@
 """Physics for a shared driving practice session. No device connections."""
+from dataclasses import replace
 import math
 import mujoco as mj
 import numpy as np
-from . import cross, sentry, cad_package, custom_robot, cross_motion
+from . import cross, heavy, sentry, cad_package, custom_robot, cross_motion
 from .cross_referee import Referee
 from .league import League, duration
 from .rune import PowerRune
@@ -14,6 +15,8 @@ INSTALLED = cross.ROOM_PROFILES + (('sentry',) if sentry.INSTALLED else ())
 PROFILES = INSTALLED + (('mixed',) if len(INSTALLED) >= 2 else ())
 PRESET = tuple(p for p in ('sentry', 'cross', 'heavy', 'sample') if p in INSTALLED)[:3]
 CAD = {'cross': (cross, cross.CrossCart), 'sentry': (sentry, sentry.SentryCart)}
+if heavy.INSTALLED:
+    CAD['heavy'] = (heavy, heavy.HeavyCart)
 FIELDS = ('ul3', 'ul1', 'uc')
 PERIOD = .002
 STOP = (0., 0., 0., False, True)
@@ -149,12 +152,13 @@ class World:
                 car = cls(self.model, i, cfg, shooter, gimbal, team=self.teams[i])
                 if p not in self.chassis_by_profile:
                     self.chassis_by_profile[p] = car.info(cfg)
-                suspension = cfg['suspension']
-                self.cad_defaults[i] = dict(
-                    chassis_mass_kg=float(self.model.body_mass[car.body_id]),
-                    spring_n_per_m=suspension['stiffness'], damping_ns_per_m=suspension['damping'],
-                    max_linear_mps=sentry.MAX_LINEAR if p == 'sentry' else cross_motion.MAX_LINEAR,
-                    max_angular_radps=sentry.MAX_ANGULAR if p == 'sentry' else cross_motion.MAX_TURN)
+                if p != 'heavy':
+                    suspension = cfg['suspension']
+                    self.cad_defaults[i] = dict(
+                        chassis_mass_kg=float(self.model.body_mass[car.body_id]),
+                        spring_n_per_m=suspension['stiffness'], damping_ns_per_m=suspension['damping'],
+                        max_linear_mps=sentry.MAX_LINEAR if p == 'sentry' else cross_motion.MAX_LINEAR,
+                        max_angular_radps=sentry.MAX_ANGULAR if p == 'sentry' else cross_motion.MAX_TURN)
             elif p in self.packages:
                 car = custom_robot.CustomCart(self.model, i, cfg, team=self.teams[i])
                 self.chassis_by_profile[p] = car.info()
@@ -163,17 +167,21 @@ class World:
                 car = Cart(self.model, i, cfg, team=self.teams[i])
             car.profile = p
             self.carts.append(car)
+        self.heavies = [c for c in self.carts if isinstance(c, heavy.HeavyCart)]
         self.chassis = self.chassis_by_profile.get(self.profile)
         self.referee = None
         self.rune = None
         rules = next((spec for _, spec, _ in self.configs.values() if spec), None)
+        heavy_rules = heavy.rules(self.configs['heavy'][0]) if self.heavies else None
+        rules = rules or heavy_rules
         if rules:
             self.referee = Referee(rules, free=free, relief=self.relief,
                                    on_buy_revive=lambda i: self.carts[i].enable())
             self.referee.bind_field(self.model)
-            self.specs = [self.configs[p][1] or passive_spec(p) for p in self.seat_profiles]
+            self.specs = [heavy_rules if p == 'heavy' and heavy_rules else self.configs[p][1] or passive_spec(p)
+                          for p in self.seat_profiles]
             self.limits = [float(s['robot']['chassis_power_limit_w']) for s in self.specs]
-            if self.field == 'uc':
+            if self.field == 'uc' and any(v[1] for v in self.configs.values()):
                 self.rune = PowerRune()
             for cart in self.carts:
                 cart.referee = self.referee
@@ -190,6 +198,16 @@ class World:
         if type(seat) is not int or not 0 <= seat < len(self.carts):
             raise ValueError("无效驾驶席")
         profile = self.seat_profiles[seat]
+        if isinstance(self.carts[seat], heavy.HeavyCart):
+            if definition is not None and not isinstance(definition, CartProfile):
+                raise ValueError("底盘定义无效")
+            self.carts[seat].set_vehicle(definition)
+            if definition is None:
+                self.vehicles.pop(str(seat), None)
+            else:
+                self.vehicles[str(seat)] = definition.as_dict()
+            mj.mj_forward(self.model, self.data)
+            return
         if profile in CAD:
             name = self.chassis_by_profile[profile]['name']
             raise ValueError(f"{name}使用独立的轮组模型。请先切换到标准样车或重载样车，再导入样车参数。")
@@ -322,9 +340,14 @@ class World:
             self.power_buffer_j = self.match.buffer if self.match else self.buffers.copy()
             self.power_w = [3.] * len(self.carts)
             self.power_limited = [False] * len(self.carts)
-            self.output = [3. / self.power_limit(i) for i in range(len(self.carts))]
             for i, cart in enumerate(self.carts):
+                if self.match and isinstance(cart, heavy.HeavyCart):
+                    seat = self.match.seats[i]
+                    seat.stats = replace(seat.stats, role='heavy', number=1, hp=400, watts=100,
+                                         allowance=0, heat=0, cooling=0, speed=0)
+                    seat.total_allowance = 0
                 self.referee.register(i, cart.projectile_type, self.specs[i])
+            self.output = [3. / self.power_limit(i) for i in range(len(self.carts))]
             if self.field == 'ul3':
                 self._update_supply(0)
         if self.rune is not None:
@@ -431,6 +454,8 @@ class World:
         launcher flags, so a vehicle without a turret drops them instead of
         receiving arguments it cannot take.
         """
+        if isinstance(car, heavy.HeavyCart) and len(control) == 8 and control[7] is True:
+            return control
         return control if getattr(car, 'gimbal', None) is not None else control[:7]
 
     def _limp_drive(self, car, control):
@@ -501,7 +526,11 @@ class World:
                 # Release changed free-joint positions and velocities after feedback.
                 # Rebuild derived state once for all launches, without integrating.
                 mj.mj_step1(self.model, data)
+            for car in self.heavies:
+                data.qfrc_applied[car.arm_v] = data.qfrc_bias[car.arm_v]
             mj.mj_step2(self.model, data)
+            for car in self.heavies:
+                car.constrain(data)
             for car in limping:
                 self._cap_limp_speed(car)
             if self.referee is not None:

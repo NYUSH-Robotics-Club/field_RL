@@ -288,7 +288,7 @@ class SentryRoom(unittest.IsolatedAsyncioTestCase):
             self.assertGreater(max(last['angle']), .1)
             switch('heavy')
             self.assertIsNone(room.archive)
-            self.assertIsNone(room.world.chassis)
+            self.assertEqual(room.world.chassis['name'], '重装')
             switch('sentry')
             room.replay(True)
             room.advance(2., 150)

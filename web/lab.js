@@ -182,6 +182,9 @@ function programs(api,url){
     }
     const shot={feed:!!raw.feed,fire:!!raw.fire,...turret};
     if(raw.brake)return {...halt,...shot};
+    if(car.drive?.arm&&output&&!idle){
+      return {...shot,f:output.f*limits[0],l:output.l*limits[0],r:output.r*limits[1],velocity_cmd:true};
+    }
     return {...(idle?blank:output||blank),...shot};
   }
   return {stop,disconnect,release,syncFlash,flashState,control,prepare,controller:()=>controllerName};

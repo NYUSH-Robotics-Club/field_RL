@@ -455,6 +455,14 @@ class Room:
             return
         if op in ('armorVision', 'armorAssist'):
             return self._armor_command(uid, msg)
+        if op == 'heavy_head':
+            seat = self.members[uid]
+            if (seat < 0 or self.cursor is not None or self.pending or self.paused
+                    or self.world.ended or not self.world.alive(seat)
+                    or not hasattr(self.world.carts[seat], 'heavy_head')):
+                raise ValueError('请在驾驶重装时操作机械臂')
+            self.world.carts[seat].heavy_head(msg.get('action', 'toggle'))
+            return
         if op == 'vision':
             seat = self.members[uid]
             if seat < 0:
@@ -549,6 +557,14 @@ class Room:
                 seq = msg.get('inSeq')
                 if seq is not None and (type(seq) is not int or not 0 <= seq < 2**53):
                     raise ValueError('输入序号无效')
+                seat = self.members[uid]
+                if msg.get('velocity_cmd') is True and self.world.carts[seat] in self.world.heavies:
+                    # v1 controller output is already ramped, in SI units.
+                    axes = tuple(scalar(msg.get(k, 0), -limit, limit)
+                                 for k, limit in zip('flr', (5., 5., 12.)))
+                    self.controls[uid] = (when, (*axes, True, msg.get('brake') is True,
+                                                 False, False, True), 'chassis', seq)
+                    return
                 axes = tuple(scalar(msg.get(k,0)) for k in ('f','l','r'))
                 posture = msg.get('posture')
                 if posture not in (None, 'extend', 'retract'):

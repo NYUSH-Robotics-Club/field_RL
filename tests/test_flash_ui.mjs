@@ -220,7 +220,7 @@ test('second Chrome client debugs, creates and joins a room, sees global conflic
   await guest.click('#field');
   await guest.selectOption('#slots select[data-seat="0"]','heavy');
   await guest.click('#applyLineup');
-  await label(guest,'carTag','重载样车');
+  await label(guest,'carTag','重装');
   await guest.click('#field');await guest.click('[data-profile=sample]');await guest.click('#apply');
   await label(guest,'carTag','标准样车');
 

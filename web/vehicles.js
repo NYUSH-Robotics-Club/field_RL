@@ -14,7 +14,7 @@ export function roomQuery(loc=location){
   return result.toString()?'?'+result:'';
 }
 export const modelKey=profile=>profile.startsWith('custom:')?profile:'profile:'+profile;
-export const profileNames={sample:'标准样车',heavy:'重载样车',cross:'过洞步兵',sentry:'哨兵',mixed:'混编战队'};
+export const profileNames={sample:'标准样车',heavy:'重装',cross:'过洞步兵',sentry:'哨兵',mixed:'混编战队'};
 export const customProfile=profile=>profile?.startsWith('custom:')??false;
 export function profileName(s,profile){
   return profileNames[profile]||s?.chassisByProfile?.[profile]?.name||profile;
@@ -25,6 +25,7 @@ export function seatProfile(s,seat){
 export function seatChassis(s,seat){
   const profile=seatProfile(s,seat);
   if(customProfile(profile))return s?.chassisByProfile?.[profile]??null;
+  if(profile==='heavy')return s?.chassisByProfile?.heavy??(s?.profile==='heavy'?s.chassis:null);
   if(profile!=='sentry'&&profile!=='cross')return null;
   return s?.chassisByProfile?.[profile]??s?.chassis;
 }
@@ -61,7 +62,8 @@ function sentryTelemetry(api){
   }
   function update(s){
     const profile=seatProfile(s,api.getFocus()),custom=customProfile(profile);
-    root.hidden=profile!=='sentry'&&!custom;
+    const heavy=profile==='heavy'&&!!seatChassis(s,api.getFocus())?.arm;
+    root.hidden=profile!=='sentry'&&!custom&&!heavy;
     if(root.hidden&&!panel.hidden)expand(false);
     if(root.hidden||panel.hidden)return;
     const car=s.cars[api.getFocus()],chassis=seatChassis(s,api.getFocus());
@@ -71,8 +73,8 @@ function sentryTelemetry(api){
     const text=Number.isFinite(mass)?'整车 '+mass.toFixed(2)+' kg':'';
     if($('sentryMass').textContent!==text)$('sentryMass').textContent=text;
     rows.forEach((cells,i)=>{
-      const steer=custom?chassis.wheels[i].steer:i%2;
-      const type=steer?'舵轮':custom?'固定':'全向';
+      const steer=heavy?false:custom?chassis.wheels[i].steer:i%2;
+      const type=heavy?'麦轮':steer?'舵轮':custom?'固定':'全向';
       const label=cells[0].parentElement.querySelector('small');
       if(label.textContent!==type)label.textContent=type;
       wheelReadings(car?.drive,i,steer).forEach((value,j)=>{
@@ -80,7 +82,12 @@ function sentryTelemetry(api){
       });
     });
     const r=car?.referee,l=car?.drive?.launcher,j=car?.drive?.gimbal?.joints;
-    if(r&&l){
+    if(heavy&&car?.drive?.arm){
+      const arm=car.drive.arm;
+      const deg=Object.values(arm.joints).slice(0,4).map(v=>Math.round(v*180/Math.PI)+'°');
+      combatLine.textContent=$('headState').textContent+' · '+Math.round(arm.progress*100)+'%\n基座 / 肩 / 肘 / 腕  '+deg.join(' / ');
+      combatLine.hidden=false;
+    }else if(r&&l){
       const deg=v=>Number.isFinite(v)?(v*180/Math.PI).toFixed(1).replace(/^-0\.0$/,'0.0')+'°':'—';
       const summary=`血量 ${r.hp}/${r.max} · 弹量 ${r.ammo}/${r.ammo_max} · 热量 ${r.heat}/${r.heat_max}\n`+
         `初速 ${Number(l.launch_speed||0).toFixed(1)} m/s · 云台 Y ${deg(j?.yaw)} / P ${deg(j?.pitch)}`;
@@ -312,7 +319,7 @@ export function mountVehicles(api,program,panel){
     setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   };
   function describe(value,programName){
-    const label=seatProfile(api.getState(),seat)==='heavy'?'重载样车':'标准样车';
+    const label=seatProfile(api.getState(),seat)==='heavy'?'重装':'标准样车';
     $('vehicleTitle').textContent=value?.name||(value?'自定义底盘':label);
     $('vehicleDetails').textContent=value?
       '车身 '+value.chassis_mass_kg+' kg　弹簧 '+value.spring_n_per_m+' N/m　阻尼 '+value.damping_ns_per_m+' N·s/m\n'+
@@ -368,7 +375,7 @@ export function mountVehicles(api,program,panel){
   $('controlsEntry').onclick=open;
   $('controlsEntry').title='按 K 直接进入，保留当前控制程序';
   window.addEventListener('keydown',e=>{
-    const importKey=e.code==='KeyM'&&['sample','heavy'].includes(seatProfile(api.getState(),api.getFocus()))
+    const importKey=e.code==='KeyM'&&$('sentryDrive').hidden&&['sample','heavy'].includes(seatProfile(api.getState(),api.getFocus()))
       &&!document.querySelector('.menu:not([hidden])');
     if((e.code!=='KeyK'&&!importKey)||e.repeat||e.altKey||e.ctrlKey||e.metaKey||
        e.target.closest?.('input,textarea,select')||document.querySelector('dialog[open],body.operating'))return;
@@ -416,7 +423,7 @@ export function mountVehicles(api,program,panel){
   function tick(){
     const s=api.getState();
     telemetry.update(s);
-    if(ui.open&&(s?.loading||seat!==api.getSeat()||seatChassis(s,seat)))ui.close();
+    if(ui.open&&(s?.loading||seat!==api.getSeat()||(seatChassis(s,seat)&&seatProfile(s,seat)!=='heavy')))ui.close();
     if(!pending)return;
     if(!s||s.loading||api.getSeat()!==seat||performance.now()>pending.deadline){error('未收到当前席位的确认，请重新检查。');return}
     if((s.vehicleRev?.[seat]||0)===pending.old)return;

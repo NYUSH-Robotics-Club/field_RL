@@ -205,3 +205,7 @@ dialog dt{color:var(--accent)}
 }
 #performance [aria-pressed=true]{color:#9ff4db;background:#193e49}
 #track.videoBlocked::after{content:'裁判系统 · 图传暂停';position:absolute;inset:0;display:grid;place-items:center;color:#ffcf9e;background:#071320;pointer-events:none}
+#headControl{display:flex;align-items:center;gap:10px;padding:5px 10px 5px 5px;background:#0c1523f2;border:1px solid var(--line);border-radius:7px;pointer-events:auto;white-space:nowrap}
+#headButton{background:#17394b;color:#d5fcff;min-height:30px;padding:0 9px;border-radius:4px;font-weight:600}
+#headButton:hover:not(:disabled){background:#255568}
+#headState{color:var(--accent);font-weight:600}
