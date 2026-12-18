@@ -15,6 +15,7 @@ from .cart import Cart, CAMERA_FOV, parse_vehicle
 from .fiducials import MARKER_ASSET, led_geom_ids, marker, set_fiducial_lit
 from .heavy_arm import DURATION, LATCH, PICK, OVER, forward, solve, transfer, workspace, reachable
 from .heavy_vr import Teleop
+from .heavy_dock import Dock, ARM_SERVO, servo_constraints
 from .sentry import _inertial, _motor, _vec, SentryCart
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -305,16 +306,16 @@ def staging(spawns, profiles, field):
     return stages
 
 
-def constraints(i, spec):
+def constraints(i, spec, gimbal=True):
     """Only the engaged weld transmits payload weight and contact impulses."""
     arm = spec['arm']
     grip = np.array([0., arm['tool_reach_m'], -arm['tool_drop_m']])-arm['grip_offset_m']
     name = f'cart_{i}'
     return '<equality>'+''.join(
         f'<weld name="{name}_{key}" body1="{parent}" body2="{name}_DetachHead" '
-        f'relpose="{_vec(offset)} 1 0 0 0" active="false" solref=".004 1" solimp=".999 .999 .001"/>'
+        f'relpose="{_vec(offset)} 1 0 0 0" active="false" torquescale="3" {ARM_SERVO}/>'
         for key, parent, offset in [('latch', name, arm['dock_m']), ('grasp', name+'_Gripper', grip)]
-    )+'</equality>'
+    )+servo_constraints(name, arm, gimbal)+'</equality>'
 
 
 def _preloads(spec):
@@ -446,7 +447,7 @@ def build(spawns, spec=None, shooter=None, gimbal=None):
     seats = [(i, s, int(i >= len(spawns)//2)) for i, s in enumerate(spawns)]
     bodies, motors, contact, _ = build_parts(seats, spec, shooter, gimbal)
     return ''.join(bodies), (MARKER_ASSET + '<contact>' + ''.join(contact) + '</contact>'
-                             '<actuator>' + ''.join(motors) + '</actuator>' + ''.join(constraints(i, spec) for i, _, _ in seats))
+                             '<actuator>' + ''.join(motors) + '</actuator>' + ''.join(constraints(i, spec, bool(gimbal)) for i, _, _ in seats))
 
 
 class HeavyCart:
@@ -497,6 +498,7 @@ class HeavyCart:
         self.stock_inertia = model.body_inertia[self.body_ids].copy()
         self.slides = model.jnt_qposadr[slides]
         self.stock_refs = model.qpos_spring[self.slides].copy()
+        self.slide_v = model.jnt_dofadr[self.slide_ids]
         self.wheel_dofs = [int(model.jnt_dofadr[s])+k for s in slides for k in (1, 2, 3)]
         rows = []
         for w in spec['wheels']:
@@ -507,6 +509,7 @@ class HeavyCart:
         self.angles, self.wheel_rates = np.zeros(4), np.zeros(4)
         self.arm = deepcopy(spec['arm'])
         self.spec = dict(spec, arm=self.arm)
+        self.dock = Dock(self, name, bool(gimbal))
         joint = model.joint(name+'_arm_base_yaw')
         q, v = int(joint.qposadr[0]), int(joint.dofadr[0])
         self.arm_q, self.arm_v = slice(q, q+9), slice(v, v+9)
@@ -586,7 +589,9 @@ class HeavyCart:
         self.gyro_z = 0.
         self.hold_angles = None
         self.payload_velocity = np.zeros(3)
+        self.transfer_damping = 0.
         self.stage_delta = np.zeros(3)
+        self.dock.reset()
         self.phase = self.direction = 0
         self.at_stage = False
         self.hint = ''
@@ -690,6 +695,12 @@ class HeavyCart:
         self.stage_quat = np.empty(4)
         mj.mju_mulQuat(self.stage_quat, np.array([cos(yaw/2), 0., 0., sin(yaw/2)]),
                        np.array([cos(roll/2), sin(roll/2), 0., 0.]))
+        matrix = np.empty(9)
+        mj.mju_quat2Mat(matrix, self.stage_quat)
+        self.support_frame = matrix.reshape(3, 3)
+        self.support_normal = self.support_frame[:, 2]
+        foot = self.model.geom(f'cart_{self.index}_headBase')
+        self.foot = foot.pos, foot.size
         self.banked = bool(roll)
         if self.banked:
             # UC has thin overlapping collision sheets on the bank. A
@@ -734,8 +745,16 @@ class HeavyCart:
                     self.arm['workspace'] = workspace(self.arm)
                     self.vr.spec = self.arm['workspace']
         elif self.direction or self.vr.motion:
-            self.at_stage = self.at_stage and np.linalg.norm(self.local_stage-self.arm['stow_m']) <= .030
-        if self.at_stage:
+            # Judge departure by heading and footprint on the support,
+            # independently of pitch/roll under a cantilevered load.
+            r = self.support_frame.T @ rotation
+            local = self.support_frame.T @ (self.stage_xyz-q[:3])
+            self.at_stage = (r[2, 2] > .998 and r[0, 0] > 0 and abs(r[1, 0]) < .028 and
+                             np.linalg.norm(local-self.arm['stow_m']) <= .030 and
+                             np.linalg.norm(local-[-.54, .22, self.arm['stage_height_m']]) < .036)
+        if self.dock.blocked:
+            self.hint = '结合部未对准或接近过快，保持夹持'
+        elif self.at_stage:
             self.hint = ''
         if not self.head_mounted and self.shooter is not None:
             # Mechanical transport locks keep the gimbal and feeder indexed
@@ -754,6 +773,7 @@ class HeavyCart:
             self.camera.pos[:] = self.camera_offset if self.head_mounted else [.24, 0., .20]
         data.eq_active[self.latch] = self.head_mounted
         data.eq_active[self.grasp] = self.carrying
+        data.eq_active[self.dock.servos] = self.carrying
         if self.head_mounted or self.carrying:
             root.qpos[:3] = q[:3]+rotation @ self.head
             root.qpos[3:] = q[3:]
@@ -794,15 +814,21 @@ class HeavyCart:
 
     def stage_correction(self, tip):
         weight = max(0., 1.-dist(tip, self.vr.seat_tip('stow'))/.065)
-        return weight*self.stage_delta if self.at_stage and weight else None
+        return weight*weight*(3-2*weight)*self.stage_delta if self.at_stage and weight else None
 
     def prepare(self, data):
         # Prescribe joint positions before the contact solve. Supply the
         # derivative so moving masses contribute velocity-dependent forces.
         old, old_head = self.pose, self.head
         was_carrying = self.carrying
+        self.seat_ready = (was_carrying and (self.phase == LATCH-1 or self.vr.motion is not None)
+                           and self.dock.alignment(self, data))
+        self.dock.blocked = False
         if self.direction and not self.at_stage:
             self.hint = self.stage_hint
+        elif (self.direction > 0 and not self.vr.motion and self.phase == LATCH-1
+              and not self.seat_ready):
+            self.dock.blocked = True
         elif self.vr.motion and not self.disabled:
             self.vr.step(self)
         elif self.direction and not self.disabled:
@@ -810,16 +836,25 @@ class HeavyCart:
             if self.phase in (0, DURATION):
                 self.direction = 0
             self._pose()
-        if self.at_stage and (self.direction or self.vr.motion):
+        self.transfer_damping = 0.
+        if self.at_stage and self.pose is not old and (self.direction or self.vr.motion):
             # Compensate suspension deflection near the world-fixed pickup.
             # Fade out above the table, before the lateral transfer.
             delta = self.local_stage-self.arm['stow_m']
-            if self.banked:
-                # Bound the suspension correction on the banked floor.
-                error = delta-self.stage_delta
-                delta = self.stage_delta+error*min(.05, .008*self.dt/max(1e-9, np.linalg.norm(error)))
+            # As the sprung chassis pitches, raise the inclined lowest
+            # corner of the existing CAD sole clear of its support.
+            matrix = np.empty(9)
+            mj.mju_quat2Mat(matrix, data.qpos[self.qpos_adr+3:self.qpos_adr+7])
+            normal = self.support_normal @ matrix.reshape(3, 3)
+            pos, half = self.foot
+            delta[2] += (abs(normal) @ half-normal @ pos)/normal[2]
+            if not self.carrying:
+                # The unloaded tool need not follow a suspension rebound instantly.
+                delta = self.stage_delta + .08*(delta-self.stage_delta)
             self.stage_delta = delta
             tip = forward(self.arm, self.pose)
+            u = np.clip((.125-dist(tip, self.vr.seat_tip('stow')))/.075, 0., 1.)
+            self.transfer_damping = 1800.*u*u*(3.-2.*u)
             correction = self.stage_correction(tip)
             if correction is not None:
                 self.pose[:-2] = solve(self.arm, np.add(tip, correction))
@@ -829,7 +864,9 @@ class HeavyCart:
                                  if was_carrying and self.carrying else np.zeros(3))
         self.locate(data)
         data.qpos[self.arm_q] = self.pose
-        self.joint_rates = (self.pose-old)/self.dt
+        rates = (self.pose-old)/self.dt
+        self.joint_accel = (rates-self.joint_rates)/self.dt
+        self.joint_rates = rates
         data.qvel[self.arm_v] = self.joint_rates
         if self.shooter is not None:
             self._drive_chain(data)
@@ -849,6 +886,24 @@ class HeavyCart:
             qfrc[parked, 2] = weight
             if cross.NIP in self.ball_stage:
                 positions[self.ball_stage.index(cross.NIP), :3] = self._station(data, self.geometry['nip_x'])
+
+    def apply_transfer_brake(self):
+        # The load moves beyond the rear axle. Use the existing slide
+        # dampers only near pickup and use the parking brake on UC's bank.
+        # Install before step1 so passive force AND implicit derivative agree.
+        self.braked = self.banked and self.at_stage and bool(self.direction or self.vr.motion)
+        if self.braked:
+            self.saved_wheels = self.model.dof_damping[self.wheel_dofs]
+            self.model.dof_damping[self.wheel_dofs] = .3
+        if self.transfer_damping:
+            self.saved_slides = self.model.dof_damping[self.slide_v]
+            self.model.dof_damping[self.slide_v] += self.transfer_damping
+
+    def release_transfer_brake(self):
+        if self.braked:
+            self.model.dof_damping[self.wheel_dofs] = self.saved_wheels
+        if self.transfer_damping:
+            self.model.dof_damping[self.slide_v] = self.saved_slides
 
     def constrain(self, data):
         self.locate(data)
@@ -926,7 +981,9 @@ class HeavyCart:
         if self.shooter is not None:
             allowed = bool(mounted and not self.disabled)
             self._shoot(data, bool(feed) and allowed, bool(fire) and allowed)
-            return self._release(data) if allowed else False
+            if allowed and self._release(data):
+                self.dock.launch(self, data)
+                return True
         return False
 
     def telemetry(self, data):
@@ -940,7 +997,7 @@ class HeavyCart:
                    stage_quat=self.stage_quat.tolist(), stage_local=self.local_stage.tolist(),
                    at_stage=bool(self.at_stage), hint=self.hint, **self.vr.telemetry(self))
         state = dict(angle=self.angles.round(6).tolist(), travel=data.qpos[self.slides].round(6).tolist(),
-                     rpm=(self.wheel_rates*(30/pi)).round(3).tolist(), arm=arm,
+                     rpm=(self.wheel_rates*(30/pi)).round(3).tolist(), arm=arm, dock_load=self.dock.telemetry(self),
                      ethercat=dict(status=self.controller.clock.status, ticks=self.controller.clock.ticks))
         if self.shooter is not None:
             state['shooter'] = self.shooter.state()

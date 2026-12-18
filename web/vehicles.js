@@ -72,6 +72,16 @@ export function heavyStatus(car){
   return {vr:'VR · '+link+' · '+workspace,latch,module:launcher?'42 mm · '+gate:'未安装发射机构'};
 }
 
+export function dockSummary(load){
+  if(!load||load.status==='UNMOUNTED')return '结合部 · 未接合';
+  if(load.status==='MISALIGNED')return '结合部 · 对位超差，保持夹持';
+  const n=v=>v.toFixed(1);
+  if(load.status==='CARRYING')return '夹持 '+n(load.grip_n)+' N · 力矩 '+n(load.grip_nm)+' N·m';
+  const state=load.status==='HIGH_LOAD'?'结合部高载':'结合部';
+  return state+' 轴向'+n(load.axial_n)+'N 剪切'+n(load.shear_n)+'N 弯矩'+
+    n(load.bending_nm)+'N·m 峰值'+n(load.peak_bending_nm);
+}
+
 function sentryTelemetry(api){
   const root=$('sentryDrive'),panel=$('sentryPanel'),toggle=$('sentryToggle');
   const rows=corners.map((corner,i)=>{
@@ -119,6 +129,7 @@ function sentryTelemetry(api){
         '末端 XYZ  '+pos+' m',
         '基座 / 肩 / 调平 / 回转 / 肘 / 腕 / 工具  '+deg.join(' / '),
         (arm.gripper_closed?'夹爪闭合':'夹爪张开')+' · '+status.latch+(arm.dock_aligned?' · 已对准':''),
+        dockSummary(car.drive.dock_load),
         status.module+(l?' · 弹量 '+l.ammo+'/'+l.ammo_max+' · 热量 '+r?.heat+'/'+r?.heat_max:''),
         ...(j?['云台 Y '+angle(j.yaw)+' / P '+angle(j.pitch)+' · 初速 '+Number(l?.launch_speed??0).toFixed(1)+' m/s']:[]),
         'I 工作区 · L 点动开关 · 方向键 XY · PgUp/Dn Z',

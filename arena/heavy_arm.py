@@ -67,6 +67,9 @@ def transfer(arm, elapsed):
     t = max(0., min(t1-t0, tick-t0))
     n = t1-t0
     u = (t*t/80 if t < 40 else n-40-(n-t)**2/80 if n-t < 40 else t-20)/(n-40)
+    if t0 == PICK and stow[2] < .3:
+        # Leave room for suspension compression in the floor pickup speed budget.
+        u = u*(.51+u*(.98-.49*u))
     grip = tuple(x+(y-x)*u for x, y in zip(p, q))
     head = (arm['stow_m'] if tick <= PICK else arm['dock_m'] if tick >= LATCH else
             tuple(v-d for v, d in zip(grip, arm['grip_offset_m'])))
