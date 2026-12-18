@@ -3,26 +3,35 @@ import asyncio
 import os
 import json
 from itertools import product
-from math import acos, atan2, dist, hypot
+from math import acos, atan2, cos, dist, hypot, pi, sin
 from pathlib import Path
 import struct
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 import numpy as np
 
 from arena import heavy
 from arena.heavy_arm import forward, project, solve, workspace
-from arena.heavy_vr import decode
+from arena.heavy_vr import decode, relative_angles
 from arena.session import Room
 from arena.world import World, STOP
 from server import application
-from tools.vr_heavy_bridge import replay_packet
+from tools.vr_heavy_bridge import gained, mapper_packet, replay_packet, run
 
 CAPTURE = Path(os.environ.get('HEAVY_VR_CAPTURE', ''))
 I = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+
+
+def hand(pitch, yaw):
+    c, s = cos(yaw), sin(yaw)
+    u, v = cos(pitch), sin(pitch)
+    return [[c, -s*u, s*v], [s, c*u, -c*v], [0, v, u]]
 
 
 def records():
@@ -81,6 +90,93 @@ class HeavyVR(unittest.TestCase):
             self.assertLessEqual(max(q), j['max_rad'])
             self.assertLessEqual(max(abs(np.diff(q)))*500, j['max_velocity_rad_s'])
             self.assertLessEqual(max(abs(np.diff(q, n=2)))*250000, j['max_acceleration_rad_s2'])
+
+    def test_wrist_ik_and_clutch(self):
+        import mujoco as mj
+        q = solve(self.arm, self.start)
+        self.assertEqual(q, solve(self.arm, self.start, 0., 0.))
+        for i, sign in enumerate((-1., 1.)):
+            actual = solve(self.arm, self.start, sign*10, sign*10)
+            self.assertEqual(actual[:5], q[:5])
+            self.assertEqual(actual[5:], tuple(j['range_rad'][i] for j in self.arm['joints'][5:]))
+        for pitch in [pi/2-.001, pi/2, pi/2+.001]:
+            self.assertAlmostEqual(relative_angles(hand(pitch, .2), I, 0.)[1], .2)
+        self.assertAlmostEqual(relative_angles(hand(0, -3.1), I, 3.1)[1], 2*pi-3.1)
+        anchor = hand(-.3, .6)
+        rotated = (np.array(hand(.08, -.09)) @ anchor).tolist()
+        self.packet(self.start, rotation=anchor)
+        for _ in range(12):
+            self.packet(self.start, rotation=rotated)
+            self.step(10)
+        np.testing.assert_allclose(self.car.pose[5:7], np.add(q[5:], [.08, -.09]))
+        d = self.world.data
+        mj.mj_kinematics(self.world.model, d)
+        tool, base = d.body('cart_0_Gripper'), d.body('cart_0')
+        actual = tool.xpos-tool.xmat.reshape(3, 3)[:, 2]*self.arm['tool_drop_m']
+        arm = self.vr.telemetry(self.car)
+        self.assertTrue(arm['vr']['orientation'])
+        np.testing.assert_allclose(arm['ee_m'], base.xmat.reshape(3, 3).T @ (actual-base.xpos))
+        self.packet(self.start, following=False, clutch=False, gate_open=True, timestamp=0.)
+        self.assertFalse(self.vr.lost)
+        self.assertIsNone(self.vr.anchor)
+        saved = self.car.pose.copy()
+        self.packet(self.start, rotation=I)
+        self.step(20)
+        np.testing.assert_allclose(self.car.pose, saved)
+        self.packet(self.start, rotation=hand(-1., 1.))
+        self.step(76)
+        self.assertTrue(self.vr.lost)
+        stopped = self.car.pose.copy()
+        self.step(40)
+        np.testing.assert_array_equal(stopped, self.car.pose)
+        self.check_limits()
+
+    def test_orientation_rekeys_and_latches(self):
+        self.packet(self.start, rotation=I)
+        peak = 0.
+        for mode, closed, end_mode in [('stow', False, 'stow'), ('stow', True, 'carry'),
+                                       ('dock', True, 'carry'), ('dock', False, 'dock')]:
+            seat = self.vr.seat_tip(mode)
+            for _ in range(650):
+                self.packet(seat, closed, rotation=hand(.35, .6))
+                self.step(10, physics=True)
+                peak = max(peak, self.vr.motion.angles[1])
+                if (not self.vr.motion.remaining and dist(self.vr.motion.tip, seat) < 1e-9
+                        and self.vr.mode == end_mode and not self.vr.align):
+                    break
+            else:
+                self.fail((mode, closed, self.vr.mode))
+            self.assertEqual(self.vr.motion.angles, (0., 0.))
+        self.assertGreater(peak, .2)
+        self.assertTrue(self.car.head_mounted)
+        self.check_limits()
+
+    def test_reanchor_in_taper(self):
+        self.packet(self.start, rotation=I)
+        waypoint = self.vr.spec['paths']['stow'][1]
+        point = [.4*a+.6*b for a, b in zip(self.start, waypoint)]
+        for _ in range(40):
+            self.packet(point, rotation=hand(.2, .4))
+            self.step(10)
+        saved = self.car.pose.copy()
+        self.assertTrue(0. < self.vr.motion.angles[1] < .28)
+        self.packet(point, clutch=False)
+        for _ in range(12):
+            self.packet(self.start, rotation=hand(-.4, .2))
+            self.step(10)
+        np.testing.assert_allclose(self.car.pose, saved, atol=1e-10)
+        self.check_limits()
+
+    def test_responsive_reversals(self):
+        self.packet(self.start, rotation=I)
+        high = self.vr.spec['paths']['stow'][1]
+        for i in range(75):
+            outward = i%12 < 8
+            self.packet(high if outward else self.start, rotation=hand(.3, .6) if outward else hand(-.3, -.6))
+            self.step(10)
+            if i == 7:
+                self.assertGreater(dist(self.vr.motion.tip, self.start), .044)
+        self.check_limits()
 
     def test_recording(self):
         count = 0
@@ -291,6 +387,56 @@ class HeavyVR(unittest.TestCase):
 
 
 class HeavyEndpoint(unittest.IsolatedAsyncioTestCase):
+    def test_gain_and_mapper_age(self):
+        packet = dict(position=[.03, -.06, .09], scale=.3, rotation=I, following=True, receive_age_ms=12.)
+        np.testing.assert_allclose(gained(packet, mapper=True)['position'], [.1, -.2, .3])
+        self.assertIs(gained(packet), packet)
+        target = gained(dict(topic='teleop_target', data=packet), 2.)['data']
+        self.assertEqual(target['rotation'], I)
+        self.assertEqual(target['position'], [.06, -.12, .18])
+        rebased = mapper_packet(dict(packet, timestamp=0.), 4.)
+        self.assertAlmostEqual(decode(rebased, 0., rebased['timestamp']+.016)[4], .016, places=5)
+        with self.assertRaises(ValueError):
+            decode(mapper_packet(packet, 140.), 0.)
+
+    async def test_bridge_busy_expired_and_disconnect(self):
+        attempts, seen = [], []
+        async def simulator(request):
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            attempts.append(len(attempts))
+            await ws.send_json(dict(id='driver', debugToken='test'))
+            self.assertEqual(await ws.receive_json(), dict(type='seat', i=0))
+            if len(attempts) == 1:
+                await ws.send_json(dict(type='error', message='该驾驶席已有人'))
+            else:
+                car = dict(driver='driver', drive=dict(arm=dict(state='STOWED')))
+                await ws.send_json(dict(type='state', ready=True, cars=[car]))
+                seen.append((await ws.receive_json())['seq'])
+                await ws.send_json(dict(type='error', message='输入已过期'))
+                seen.append((await ws.receive_json())['seq'])
+                if len(attempts) == 3:
+                    self.assertFalse((await ws.receive_json())['enabled'])
+            await ws.close()
+            return ws
+
+        async def source(args, session):
+            for seq in range(2):
+                yield dict(seq=seq, position=[0., 0., 0.], rotation=I)
+                await asyncio.sleep(.02)
+            if len(attempts) == 2:
+                await asyncio.Event().wait()
+
+        app = web.Application()
+        app.router.add_get('/ws', simulator)
+        async with TestServer(app) as server, asyncio.timeout(5.):
+            args = SimpleNamespace(url=str(server.make_url('/')), room='test', seat=0, http=False,
+                                   replay=None, mapper=None, gain=None)
+            with patch('tools.vr_heavy_bridge.packets', source):
+                await run(args)
+        self.assertEqual(attempts, [0, 1, 2])
+        self.assertEqual(seen, [0, 1, 0, 1])
+
     async def test_driver_and_lease(self):
         with tempfile.TemporaryDirectory() as directory:
             room = Room('ul1', directory, profile='heavy')

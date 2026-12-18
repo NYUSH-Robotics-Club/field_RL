@@ -146,6 +146,18 @@ asyncio.run(main())
     const data=await page.evaluate(()=>window.rearLeftFrame);
     await writeFile('docs/screenshots/heavy/heavy-rear-left.png',Buffer.from(data.split(',')[1],'base64'));
   }
+  await page.keyboard.press('Shift+P');
+  await page.locator('#wristInset').waitFor();
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  assert.equal(await page.locator('#track canvas').count(),1);
+  await page.locator('#wristPip').click();
+  await page.locator('#wristInset').waitFor({state:'hidden'});
+  await page.locator('[data-camera="2"]').click();
+  await page.keyboard.press('v');
+  await page.locator('#wristView.selected').waitFor();
+  await capture('wrist');
+  await page.keyboard.press('v');
+  await page.locator('[data-camera="0"].selected').waitFor();
   assert.equal(arm.head_mounted,false);
   assert.deepEqual(arm.stage_world,[-5.412,3.74,.403]);
   const start=arm.head_pose_local;

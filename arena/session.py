@@ -498,13 +498,16 @@ class Room:
             if op == 'vr_arm':
                 if self.loading or self.fault or car.disabled:
                     raise ValueError('请等待重装驾驶席就绪')
-                if self.realtime and time.monotonic()-when > .15:
+                # Compare both source clocks at ingress. The watchdog charges
+                # queue time once, against the original monotonic receipt.
+                queued = time.monotonic()-when if self.realtime else 0.
+                if queued > .15:
                     raise ValueError('输入已过期')
                 actor = self.debuggers[uid]
                 lease = self.debug_locks.acquire('profile:heavy', actor, self.room_id)
                 if lease['acquired']:
                     self.arm_lease = uid
-                car.vr.accept(car, msg, when)
+                car.vr.accept(car, msg, when, time.time()-queued)
                 if msg.get('enabled') is False:
                     self.release_arm(uid)
             elif car.heavy_head(msg.get('action', 'toggle')):

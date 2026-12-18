@@ -1,6 +1,6 @@
-"""Simulation-only relative indexing for the level, keyed Heavy tool."""
+"""Simulation-only relative indexing for the Heavy tool."""
 from collections import deque
-from math import dist, isfinite
+from math import atan2, dist, hypot, isfinite, remainder, tau
 import time
 
 from .heavy_arm import offset, ABOVE, DURATION, LATCH, OVER, PICK, forward, project, project_cell, solve, transfer, waypoint
@@ -27,7 +27,23 @@ def rotation(rows):
         raise ValueError('无效旋转')
 
 
-def decode(message, now):
+def relative_angles(hand, anchor, previous_yaw):
+    """Extract pitch and twist about FLU +Z from C (hand @ anchor.T) C.T."""
+    # The first two FLU columns are RFU forward and negative right. Use
+    # both for yaw so vertical pointing does not introduce a half-turn.
+    def column(axis):
+        right, front, up = (sum(a*b for a, b in zip(row, axis)) for row in hand)
+        return front, -right, up
+
+    x, y, z = column(anchor[1])
+    rx, ry, _ = column(anchor[0])
+    yaw = previous_yaw
+    if hypot(y+rx, x-ry) > .02:  # twist is undefined upside down
+        yaw += remainder(atan2(y+rx, x-ry)-yaw, tau)
+    return atan2(z, hypot(x, y)), yaw
+
+
+def decode(message, now, received_wall=None):
     """Accept recorder envelopes, bare TeleopTarget, Mapper.snapshot and browser RFU."""
     p = message.get('data', message)
     if not isinstance(p, dict) or message.get('topic', 'teleop_target') != 'teleop_target':
@@ -45,7 +61,7 @@ def decode(message, now):
     if p.get('gate_open') is False:
         gate = False
     # Paused targets can retain an old pose. Never use that pose as an anchor.
-    if not gate and p.get('gate_open') is not True:
+    if not gate:
         return identity, seq, None, None, 0.
     calibrated = 'schema_version' in p
     if (p.get('tracking_valid', not calibrated) is not True or
@@ -63,12 +79,13 @@ def decode(message, now):
     if 'host_published_unix_ns' in p or 'timestamp' in p:
         stamp = (number(p['host_published_unix_ns'])/1e9 if 'host_published_unix_ns' in p
                  else number(p['timestamp']))
-        age = max(age, time.time()-stamp)
-        if stamp > time.time()+TIMEOUT:
+        wall = time.time() if received_wall is None else received_wall
+        age = max(age, wall-stamp)
+        if stamp > wall+TIMEOUT:
             raise ValueError('时间戳无效')
     elif calibrated and 'host_received_monotonic_ns' not in p:
         raise ValueError('缺少时间戳')
-    if not 0 <= age <= TIMEOUT or not gate:
+    if not 0 <= age <= TIMEOUT:
         raise ValueError('追踪过期')
     if calibrated or 'rotation' in p:
         rotation(p.get('rotation'))
@@ -79,7 +96,7 @@ def decode(message, now):
 
 
 class Motion:
-    """Speed-limited Cartesian reference followed by an 80 ms boxcar.
+    """Speed-limited Cartesian reference followed by a short boxcar.
 
     All samples of a moving average belong to one convex cell. Drain it to
     rest before crossing a portal, so smoothing cannot round a keep-out corner.
@@ -87,12 +104,53 @@ class Motion:
     def __init__(self, arm, tip, dt):
         self.arm = arm
         spec = arm['workspace']
+        self.dt = dt
         self.limit = dt*spec['tcp_speed_m_s']
         self.window = round(spec['smoothing_s']/dt)
         self.tip = self.ref = tuple(tip)
         self.history = deque([self.tip]*self.window, maxlen=self.window)
         self.cell = None
         self.remaining = 0
+        self.angles = self.angle_ref = (0., 0.)
+        self.rotations = deque([self.angles]*self.window, maxlen=self.window)
+        self.rotating = 0
+        self.q = solve(arm, self.ref)
+
+    def rotate(self, goal):
+        # Independently rate-limit before filtering. With no new target the
+        # filter drains in the same watchdog budget as Cartesian motion.
+        if goal is not None and goal != self.angle_ref:
+            step = 1.1*self.dt
+            self.angle_ref = tuple(b if abs(b-a) <= step else a+(step if b>a else -step)
+                                   for a, b in zip(self.angle_ref, goal))
+            self.rotating = self.window
+        if self.rotating:
+            self.rotations.append(self.angle_ref)
+            self.rotating -= 1
+            self.angles = (tuple(sum(axis)/self.window for axis in zip(*self.rotations))
+                           if self.rotating else self.angle_ref)
+
+    def in_box(self, point):
+        box = self.arm['workspace']['cells']['stow'][0]
+        return dist(point, project_cell(box, point)) < 1e-9
+
+    def free_angles(self, offsets):
+        """Unloaded rise only. Leave space for the frame and the magazine."""
+        park = self.arm['park_grip_m']
+        travel = dist(self.ref, park)
+        # The low standby box has no spare clearance at its inboard edge.
+        if travel > 1e-9 and self.in_box(self.ref):
+            return (0., 0.)
+        # Tight rearward pitch allowance beside the chassis. Fade fully
+        # back to keyed before the first portal, even at maximum speed.
+        rise = min(1., max(0., (travel-.035)/.095))
+        fade = min(1., max(0., (.255-travel)/.115))
+        pitch, yaw = offsets
+        # Taper the bounds, not a held angle. Re-clutching anywhere in
+        # the taper must leave the stopping pose unchanged.
+        limit = fade*(.10+.18*rise)
+        return (max(-fade*(.025+.075*rise), min(fade*(.10+.05*rise), pitch)),
+                max(-limit, min(limit, yaw)))
 
     def advance(self, mode, goal):
         end = self.ref
@@ -111,9 +169,18 @@ class Motion:
         if distance > 1e-10:
             # Reserve velocity for the moving suspension reference at pickup.
             stow = self.arm['workspace']['paths']['stow'][-1]
-            reserve = min(1., .4+max(0., dist(self.ref, stow)-.05)*10)
-            k = min(1., reserve*self.limit/distance)
-            self.ref = tuple(a+k*(b-a) for a, b in zip(self.ref, end))
+            speed = .09+max(0., dist(self.ref, stow)-.05)*3.
+            k = min(1., self.limit/distance, speed*self.dt/distance)
+            # Cartesian reach varies sharply with swivel and elbow angle.
+            # Budget for a complete reversal within the filter window.
+            while True:
+                candidate = tuple(a+k*(b-a) for a, b in zip(self.ref, end))
+                q = solve(self.arm, candidate)
+                peak = max(abs(a-b) for a, b in zip(q, self.q))
+                if peak <= 2.1*self.dt:
+                    break
+                k *= 2.*self.dt/peak
+            self.ref, self.q = candidate, q
             self.remaining = self.window
         if self.remaining:
             self.history.append(self.ref)
@@ -136,9 +203,12 @@ class Teleop:
         self.coast = deque()
         self.returning = 0
         self.age = 0.
+        self.orientation = None
+        self.offsets = (0., 0.)
+        self.relative_yaw = 0.
 
     def hold(self, lost=False):
-        self.anchor = self.align = self.reason = None
+        self.anchor = self.align = self.reason = self.orientation = None
         self.lost = self.rearm = lost
         if self.motion:
             self.target = self.motion.ref
@@ -152,8 +222,10 @@ class Teleop:
     def watchdog(self, now):
         if self.last is not None and now-self.last > TIMEOUT:
             self.hold(True)
+        elif self.last is not None:
+            self.age = max(self.age, now-self.last)
 
-    def accept(self, car, message, now):
+    def accept(self, car, message, now, received_wall=None):
         if message.get('enabled') is False:
             self.exit()
             return
@@ -161,7 +233,7 @@ class Teleop:
             return
         self.watchdog(now)
         try:
-            identity, seq, hand, closed, age = decode(message, now)
+            identity, seq, hand, closed, age = decode(message, now, received_wall)
         except (ValueError, TypeError, KeyError, OverflowError):
             self.hold(True)
             return
@@ -169,6 +241,8 @@ class Teleop:
             self.hold(True)
             self.seq = None
         if seq is not None and self.seq is not None and seq <= self.seq:
+            if hand is None and seq == self.seq and self.anchor:
+                self.hold()  # A paused mapper can freeze its pose counter.
             return
         self.identity, self.seq = identity, seq
         if hand is None:
@@ -194,6 +268,17 @@ class Teleop:
                 self.closed = self.clamp >= .5
             self.returning = car.direction = 0
             self.anchor = hand, self.motion.ref
+        matrix = message.get('data', message).get('rotation')
+        if matrix is not None:
+            if self.orientation is None:
+                self.orientation = matrix, self.motion.angle_ref
+                self.relative_yaw = 0.
+            anchor, base = self.orientation
+            pitch, self.relative_yaw = relative_angles(matrix, anchor, self.relative_yaw)
+            self.offsets = base[0]+pitch, base[1]+self.relative_yaw
+        else:
+            self.orientation = None
+            self.offsets = (0., 0.)
         origin, tcp = self.anchor
         raw = tuple(t+h-o for t, h, o in zip(tcp, hand, origin))
         self.target, self.reason = project(self.arm, self.mode, raw)
@@ -248,8 +333,20 @@ class Teleop:
             self.closed = carrying
         elif active:
             goal = self.seat_tip(self.align) if self.align else self.target
-        m.advance(self.mode, goal)
-        seated = goal is not None and not m.remaining and dist(m.tip, goal) < 1e-9
+        # Before traversing the low box, centre at the park portal. Keep
+        # the rigid weld keyed throughout capture, carry and clock handoff.
+        park = self.arm['park_grip_m']
+        low = goal is not None and dist(goal, park) > 1e-9 and m.in_box(goal)
+        centring = low and (m.rotating or any(m.angles)) and dist(m.ref, park) < 1e-9
+        m.advance(self.mode, None if centring else goal)
+        if goal is None:
+            m.rotate(None)
+        elif carrying or self.returning or self.align or low:
+            m.rotate((0., 0.))
+        else:
+            m.rotate(m.free_angles(self.offsets))
+        seated = (goal is not None and not m.remaining and not m.rotating
+                  and dist(m.tip, goal) < 1e-9)
         # Close only after centring on the p42 grip. Keep it seated until the jaws
         # finish closing, and lock it before beginning to open.
         desired = float(carrying or (self.closed and (not self.align or seated)))
@@ -280,7 +377,7 @@ class Teleop:
             return
         head = (tuple(v-d for v, d in zip(m.tip, offset(self.arm))) if carrying
                 else self.arm[self.mode+'_m'])
-        car.set_pose(solve(self.arm, m.tip), head, self.clamp)
+        car.set_pose(solve(self.arm, m.tip, *m.angles), head, self.clamp)
 
     def telemetry(self, car):
         tip = forward(self.arm, car.pose)
@@ -297,10 +394,14 @@ class Teleop:
         reference = self.seat_tip('stow')
         delta = car.stage_correction(reference)
         pickup = reference if delta is None else tuple(x+d for x, d in zip(reference, delta))
-        return dict(ee_m=tip, stow_tip=pickup, stow_reference=reference,
+        pitch, yaw = self.motion.angles if manual else (0., 0.)
+        return dict(wrist_pitch_offset=pitch, tool_yaw_offset=yaw,
+                    reference_m=self.motion.ref if manual else tip,
+                    ee_m=tip, stow_tip=pickup, stow_reference=reference,
                     dock_tip=self.seat_tip('dock'), target_m=target,
                     workspace_mode=mode, workspace_clamped=bool(self.reason), clamp_reason=self.reason,
                     dock_aligned=dist(tip, self.seat_tip('dock')) <= self.spec['capture_m'],
                     holding_head=mode=='carry', gripper_closed=car.clamp >= .5,
-                    vr=dict(connected=self.last is not None and not self.lost,
+                    vr=dict(orientation=self.orientation is not None,
+                            connected=self.last is not None and not self.lost,
                             clutch=self.anchor is not None, tracking_lost=self.lost))

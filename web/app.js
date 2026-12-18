@@ -247,7 +247,21 @@ function seats(s){
   $('spectate').hidden=watching()||mine<0;
   set('seatNote',watching()?'选择一台车切换录像视角。':'点击空闲席位驾驶。点击眼睛图标离席并观战指定车辆。');
 }
-function camera(n){runeView?.close(false);arena.setView(n);all('[data-camera]').forEach(el=>el.classList.toggle('selected',+el.dataset.camera===n))}
+const hasWrist=()=>!!state?.cars[focus]?.drive?.arm?.stow_tip;
+function wristControls(){
+  const enabled=hasWrist();
+  $('wristView').hidden=!enabled;
+  $('wristPip').hidden=!enabled||arena.view!==0;
+  $('wristPip').setAttribute('aria-pressed',String(!!arena.wristPip));
+  $('wristInset').hidden=$('wristPip').hidden||!arena.wristPip;
+}
+$('wristPip').onclick=()=>{arena.wristPip=!arena.wristPip;wristControls()};
+function camera(n){
+  if(n===3&&!hasWrist())n=0;
+  runeView?.close(false);arena.setView(n);
+  all('[data-camera]').forEach(el=>el.classList.toggle('selected',+el.dataset.camera===n));
+  wristControls();
+}
 all('[data-camera]').forEach(el=>el.onclick=()=>camera(+el.dataset.camera));
 function cockpit(on){
   if(on===operating||on&&(!loaded||!state?.ready||state.loading||!online()))return;
@@ -323,14 +337,16 @@ for(const button of all('[data-choice]'))button.onclick=()=>{
 };
 // A virtual RFU hand shares the VR clutch, watchdog, IK and latch path.
 let jog=null,showArm=false;
-const jogKeys=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown'];
+const jogKeys=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown','BracketRight','BracketLeft','Comma','Period'];
 function stopJog(){
   if(jog)send('vr_arm',{enabled:false});
   jog=null;
 }
 function jogPacket(){
   const [x,y,z]=jog.delta;
-  send('vr_arm',{position:[-y,x,z],clutch:true,gripper:jog.closed,tracking_valid:true});
+  const [p,a]=jog.angles,c=Math.cos(a),s=Math.sin(a),u=Math.cos(p),v=Math.sin(p);
+  const rotation=jog.centre?undefined:[[c,-s*u,s*v],[s,c*u,-c*v],[0,v,u]];
+  send('vr_arm',{position:[-y,x,z],rotation,clutch:true,gripper:jog.closed,tracking_valid:true});
 }
 function armKey(e){
   if(!active()||blocked()||operating||focus!==mine)return false;
@@ -345,7 +361,7 @@ function armKey(e){
     if(jog)stopJog();
     else{
       showArm=true;
-      jog={keys:new Set(),delta:[0,0,0],origin:arm.ee_m,closed:arm.gripper_closed};
+      jog={keys:new Set(),angles:[0,0],delta:[0,0,0],origin:arm.reference_m??arm.ee_m,closed:arm.gripper_closed};
       send('vr_arm',{clutch:false});jogPacket();
     }
     return true;
@@ -357,7 +373,7 @@ function armKey(e){
   }else if(e.code==='Digit0'){
     if(arm.holding_head){toast('请先放稳模块并松爪');return true}
     const park=(state.chassisByProfile?.heavy??state.chassis).arm.park_grip_m;
-    jog.closed=false;
+    jog.closed=false;jog.centre=true;jog.angles.fill(0);
     jog.delta=park.map((v,i)=>v-jog.origin[i]);
   }else if(e.code==='Digit1'||e.code==='Digit2'){
     if(!arm.at_stage){toast('请先开到己方装配区取放位置');return true}
@@ -373,7 +389,12 @@ setInterval(()=>{
   }
   for(const key of jog.keys){
     const i=jogKeys.indexOf(key);
-    jog.delta[i>>1]+=i%2?-.004:.004;
+    if(i<6)jog.delta[i>>1]+=i%2?-.004:.004;
+    else{
+      if(jog.centre){jog.centre=false;jogPacket()}
+      const axis=(i-6)>>1,limit=axis ? .28 : .15;
+      jog.angles[axis]=Math.max(-limit,Math.min(limit,jog.angles[axis]+(i%2?-.025:.025)));
+    }
   }
   jogPacket();
 },40);
@@ -417,10 +438,10 @@ window.addEventListener('keydown',e=>{
   if(e.code==='KeyO'&&!blocked()){e.preventDefault();cockpit(!operating);return}
   if(operating&&['KeyC','KeyV','Slash'].includes(e.code))return;
   switch(e.code){
-    case 'KeyV':camera((arena.view+1)%3);break;
+    case 'KeyV':camera((arena.view+1)%(hasWrist()?4:3));break;
     case 'KeyC':$('seatBtn').click();break;
     case 'KeyF':$('fullscreen').click();break;
-    case 'KeyP':$('pauseBtn').click();break;
+    case 'KeyP':(e.shiftKey&&!$('wristPip').hidden?$('wristPip'):$('pauseBtn')).click();break;
     case 'KeyR':$('record').click();break;
     case 'Slash':$('helpBtn').click();break;
   }
@@ -512,6 +533,8 @@ function hud(s){
   $('navHint').hidden=seatProfile(s,0)!=='sentry'||$('navigation').hidden;
   const own=s.cars[mine]?.referee;
   const arm=car.drive?.arm;
+  if(arena.view===3&&!hasWrist())camera(0);
+  else wristControls();
   $('headControl').hidden=!arm;
   if(arm){
     set('headState',armLabels[arm.state]);

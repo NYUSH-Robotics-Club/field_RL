@@ -898,8 +898,8 @@ class HeavyCart:
     @property
     def servicing(self):
         if self.vr.motion:
-            return bool(self.vr.anchor or self.vr.returning or
-                        dist(self.vr.motion.tip, self.arm['park_grip_m']) > .001)
+            return bool(self.vr.anchor or self.vr.returning or self.vr.motion.rotating or
+                        any(self.vr.motion.angles) or dist(self.vr.motion.tip, self.arm['park_grip_m']) > .001)
         return (self.direction < 0 or (self.direction > 0 and self.phase < LATCH+1390))
 
     def _pose(self):
@@ -927,6 +927,10 @@ class HeavyCart:
         tip = q[:3]+r @ forward(self.arm, a)
         self.grip_error = R.T @ (tip-h[:3])-self.dock.grip
         ex, ey, ez = abs(self.grip_error)
+        # The bar is keyed to a level flange. Never take ownership from
+        # a tilted hand even if the TCP happens to be inside the ring.
+        if abs(a[4]+a[5]) > .001:
+            return False
         yaw = a[0]+a[3]+a[6]+self.arm['tool_index_rad']
         axis = R.T @ r @ np.array([cos(yaw), sin(yaw), 0.])
         # 45 mm straight half-span, TCP biased 14 mm toward the muzzle.

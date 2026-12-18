@@ -132,6 +132,7 @@ function sentryTelemetry(api){
         dockSummary(car.drive.dock_load),
         status.module+(l?' · 弹量 '+l.ammo+'/'+l.ammo_max+' · 热量 '+r?.heat+'/'+r?.heat_max:''),
         ...(j?['云台 Y '+angle(j.yaw)+' / P '+angle(j.pitch)+' · 初速 '+Number(l?.launch_speed??0).toFixed(1)+' m/s']:[]),
+        ...(arm.vr?.orientation?['腕俯仰 [ ] '+angle(arm.wrist_pitch_offset)+' · 偏航 , . '+angle(arm.tool_yaw_offset)]:[]),
         'I 工作区 · L 点动开关 · 方向键 XY · PgUp/Dn Z',
         '1 取放点 · 2 安装面 · Enter 夹爪 · H 自动'
       ];

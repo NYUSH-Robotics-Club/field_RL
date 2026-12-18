@@ -776,6 +776,7 @@ function prepareArticulated(asset,chassis,software){
 function armOverlay(base,arm){
   const root=add(base,new T.Group());
   root.name='HeavyWorkspace';
+  base.workspaceOverlay=root;
   const line=new T.LineBasicMaterial({color:cyan,transparent:true,opacity:.32,depthWrite:false});
   const nominal=arm.workspace.paths.stow.at(-1);
   function wire(cells){
@@ -834,6 +835,19 @@ function mountArm(base,parents,arm){
     parents[j.node]=pivot;
     return {pivot,axis:new V(...j.axis),key:j.name};
   });
+  // J6 and J7 share an origin. Aim along gripper +X at the p42 grip
+  // centre, preserving the hand's roll through the entire joint chain.
+  const mount=arm.workspace?.wrist_camera;
+  const eye=base.wristCamera=new T.PerspectiveCamera(mount?.vertical_fov_deg??78,1,.002,3);
+  eye.name='HeavyWristCamera';
+  eye.position.fromArray(mount?.position_m??[-.036,.009,-.081]);
+  eye.up.copy(Z);
+  eye.lookAt(0,0,-arm.tool_drop_m);
+  parents.Gripper.add(eye);
+  const ring=base.wristRing=make(base,new T.TorusGeometry(.006,.00038,8,48),
+    new T.MeshBasicMaterial({transparent:true,depthTest:false,depthWrite:false}));
+  ring.renderOrder=100;
+  ring.visible=false;
   const head=parents.DetachHead=add(base,new T.Group(),...arm.stow_m);
   const inv=new T.Quaternion(),orientation=new T.Quaternion();
   const a=parents.JawA=add(pivot,new T.Group(),...arm.jaw_pivots_m.JawA);
@@ -843,6 +857,12 @@ function mountArm(base,parents,arm){
     for(const [i,{pivot,axis,key}] of joints.entries()){
       const end=to?.joints[key]??arm.standby_rad[i];
       pivot.quaternion.setFromAxisAngle(axis,lerp(from?.joints[key]??end,end,t)+(pivot===parents.Gripper?arm.tool_index_rad:0));
+    }
+    if(to?.stow_tip&&to.dock_tip&&to.ee_m){
+      const distance=p=>Math.hypot(...p.map((x,i)=>x-to.ee_m[i]));
+      const aim=distance(to.stow_tip)<distance(to.dock_tip)?to.stow_tip:to.dock_tip;
+      ring.position.fromArray(aim);
+      ring.material.color.set(distance(aim)<=arm.workspace.capture_m?0x52ff94:0xffbd63);
     }
     const p=to?.head_pose_local??arm.stow_m,q=from?.head_pose_local??p;
     head.position.set(lerp(q[0],p[0],t),lerp(q[1],p[1],t),lerp(q[2],p[2],t));
@@ -1173,7 +1193,7 @@ export class Arena{
     this.sourceMesh=false;this.operatorLens=null;this.view=0;this.resetEye();
     let drag;
     canvas.onpointerdown=e=>{if(e.button!==0)return;drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)};
-    canvas.onpointermove=e=>{if(!drag||this.view===2||this.operatorLens)return;
+    canvas.onpointermove=e=>{if(!drag||this.view>=2||this.operatorLens)return;
       this.orbit-=(e.clientX-drag[0])*.006;
       this.pitch=T.MathUtils.clamp(this.pitch+(e.clientY-drag[1])*.005,-.35,.94);drag=[e.clientX,e.clientY]};
     canvas.onlostpointercapture=()=>drag=null;
@@ -1437,7 +1457,7 @@ export class Arena{
       if(!obj.setLevel){if(obj.visible)budget-=obj.cost;continue}
       const {fullCost,liteCost}=costs(obj);
       if(!obj.visible||low){
-        obj.setLevel(obj.profile==='heavy'&&this.view===0&&obj===focus?'full':obj.profile==='sentry'&&this.view===0&&obj===focus?'mid':'lite');
+        obj.setLevel(obj.profile==='heavy'&&(this.view===0||this.view===3)&&obj===focus?'full':obj.profile==='sentry'&&this.view===0&&obj===focus?'mid':'lite');
         continue;
       }
       if(obj===focus){obj.setLevel('full');budget-=fullCost;continue}
@@ -1460,6 +1480,38 @@ export class Arena{
       }else if((operator||i<2)&&budget>=midCost-liteCost){
         obj.setLevel('mid');budget-=midCost-liteCost;
       }else obj.setLevel('lite');
+    }
+  }
+  drawWrist(focus,inset){
+    const eye=focus.wristCamera,renderer=this.render;
+    const {clientWidth:w,clientHeight:h}=renderer.domElement;
+    const width=inset?Math.min(360,Math.round(w*.32),Math.round(h*.58)):w;
+    const height=inset?Math.round(width*9/16):h;
+    if(!width||!height)return;
+    if(eye.aspect!==width/height){
+      eye.aspect=width/height;
+      eye.updateProjectionMatrix();
+    }
+    // No second context or render target. Auto-clear is confined to the
+    // scissor. Keep the large workspace marker out of the macro view.
+    const overlay=focus.workspaceOverlay,visible=overlay?.visible;
+    if(overlay)overlay.visible=false;
+    focus.wristRing.visible=!!focus.currDrive?.arm?.stow_tip;
+    try{
+      if(inset){
+        renderer.setViewport(w-width-16,16,width,height);
+        renderer.setScissor(w-width-16,16,width,height);
+        renderer.setScissorTest(true);
+      }
+      renderer.render(this.scene,eye);
+    }finally{
+      if(inset){
+        renderer.setScissorTest(false);
+        renderer.setViewport(0,0,w,h);
+        renderer.setScissor(0,0,w,h);
+      }
+      focus.wristRing.visible=false;
+      if(overlay)overlay.visible=visible;
     }
   }
   draw(state,index,dt){
@@ -1514,6 +1566,11 @@ export class Arena{
     }
     const fov=this.view===2?40:this.view===1?62:57;
     this.hall.visible=this.view!==2;
+    if(this.view===3&&focus.wristCamera){
+      this.selectDetail(focus,focus.wristCamera);
+      this.drawWrist(focus,false);
+      return;
+    }
     let far=150;
     if(this.view===2){
       const field=fields[this.field];
@@ -1553,5 +1610,6 @@ export class Arena{
     if(this.view===1&&this.calibratedLens)this.operatorProjection();
     if(this.cross||this.sentry||this.heavy)this.selectDetail(focus,cam);
     this.render.render(this.scene,cam);
+    if(this.wristPip&&this.view===0&&focus.wristCamera)this.drawWrist(focus,true);
   }
 }

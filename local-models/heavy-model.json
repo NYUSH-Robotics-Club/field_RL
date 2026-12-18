@@ -1119,8 +1119,12 @@
       ],
       "ground_clearance_margin_m": 0.03,
       "capture_m": 0.006,
-      "tcp_speed_m_s": 0.18,
-      "smoothing_s": 0.08,
+      "tcp_speed_m_s": 0.4,
+      "smoothing_s": 0.06,
+      "wrist_camera": {
+        "position_m": [-0.036, 0.009, -0.081],
+        "vertical_fov_deg": 78
+      },
       "cells": {
         "stow": [
           {
