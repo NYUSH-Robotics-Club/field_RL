@@ -14,7 +14,7 @@ import numpy as np
 from . import cross_gimbal
 from .fiducials import MARKER_ASSET, cross_markers, led_geom_ids, set_fiducial_lit
 from .cart import CAMERA_POS, CAMERA_PITCH, CAMERA_FOV, PROFILES
-from .cross_motion import WHEELS, MAX_EFFORT, SOURCE_REVISION
+from .cross_motion import DEFAULT_LIMITS, WHEELS, MAX_EFFORT, SOURCE_REVISION
 from .cross_vision import RuneVisionTracker
 
 LOCAL = Path(__file__).resolve().parents[1] / 'local-models'
@@ -535,15 +535,6 @@ def build(spawns, spec, shooter=None, gimbal=None):
                              '<actuator>' + ''.join(motors) + '</actuator>')
 
 
-def turret_axes(forward, left, theta, velocity_cmd):
-    """Rotate FLU translation once. Diagonal keys can exceed an EtherCAT
-    channel after rotation. SI velocity commands retain their scale."""
-    c, s = cos(theta), sin(theta)
-    x, y = forward*c - left*s, forward*s + left*c
-    norm = 1. if velocity_cmd else max(1., hypot(x, y))
-    return x/norm, y/norm
-
-
 class CrossCart:
     def armor_vision(self, team, **options):
         from .armor_vision import ArmorVisionSystem
@@ -753,7 +744,11 @@ class CrossCart:
         if turret_drive and (forward or left):
             _, _, yaw_q = self.gimbal_actuators['yaw']
             theta = float(data.qpos[yaw_q])
-            forward, left = turret_axes(forward, left, theta, velocity_cmd)
+            c, s = cos(theta), sin(theta)
+            forward, left = forward*c - left*s, forward*s + left*c
+            if not velocity_cmd and self.drive_limits != DEFAULT_LIMITS:
+                norm = max(1., hypot(forward, left))
+                forward, left = forward / norm, left / norm
         rates = data.actuator_velocity[self.motors]
         self.angles += self.dt*rates
         if velocity_cmd:

@@ -42,11 +42,13 @@ docs/screenshots/heavy/heavy-firing.png
 docs/screenshots/heavy/heavy-mounted.png
 docs/screenshots/heavy/heavy-operator.png
 docs/screenshots/heavy/heavy-rear-left.png
+docs/screenshots/heavy/heavy-rotation.png
 docs/screenshots/heavy/heavy-stowed.png
 docs/screenshots/heavy/heavy-vr.jpg
 docs/screenshots/heavy/heavy-workspace.png
 docs/screenshots/heavy/heavy-wrist-grasp.png
 docs/screenshots/heavy/heavy-wrist-pip.png
+docs/screenshots/heavy/heavy-wrist.png
 docs/sim-real-sim-guide.md
 docs/sim2real-audit.md
 docs/verification/workflow-v2/debug-http.json
@@ -81,6 +83,7 @@ tests/test_flash_ui.mjs
 tests/test_heavy_42mm_launcher.py
 tests/test_heavy_cad_and_arm.py
 tests/test_heavy_dock_loads.py
+tests/test_heavy_modes.py
 tests/test_heavy_ui.mjs
 tests/test_heavy_vr_arm.py
 tests/test_heavy_workbench.py

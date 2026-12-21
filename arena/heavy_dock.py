@@ -4,27 +4,19 @@ from math import atan2, degrees, hypot, radians, remainder, sin, pi
 import mujoco as mj
 import numpy as np
 
-from .heavy_arm import GRASP_PITCH, ry
-
-# p286 is keyed by the opposed p9/p267 guide faces, 100 mm apart.
+# p25 is keyed by the opposed p280/p333 guide faces, 100 mm apart.
 INDEX_RAD = 0.
 SPAN_M = .100
 RIM_M = .085
 ARM_SERVO = 'solref=".004 1" solimp=".9999 .9999 .001"'
 
 
-def grasp_relpose(arm):
-    """Level head in pitched J7 coordinates, coincident at p72."""
-    angle = -GRASP_PITCH
-    origin = arm['tcp_m'] - ry(angle) @ arm['grip_offset_m']
-    return [*origin, np.cos(angle/2), 0., sin(angle/2), 0.]
-
-
 def servo_constraints(name, arm, gimbal):
-    # No added bodies. Motor prescription reactions are solved WITH the grasp
+    # Seven motors, index table and the two passive linkage reactions are solved WITH the grasp
     # weld. Otherwise the arm can fall under the load during mj_step2 even
     # though the controller restores its joint trajectory after integration.
     joints = [j['name'] for j in arm['joints']]
+    joints.extend(['arm_base_yaw', 'arm_coupler', 'arm_rocker'])
     if gimbal:
         joints.extend(['gimbal_yaw', 'gimbal_pitch'])
     return ''.join(f'<joint name="{name}_hold{i}" joint1="{name}_{joint}" '
@@ -45,8 +37,7 @@ class Dock:
         self.pitch = np.array([-.025, 0., .23813981443])
         self.origin = np.array(car.arm['dock_m'])
         start = m.equality(name+'_hold0').id
-        self.driven = len(car.arm['joints'])
-        self.servos = slice(start, start+self.driven+(2 if gimbal else 0))
+        self.servos = slice(start, start+(12 if gimbal else 10))
         self.generalized = np.zeros(m.nv)
         self.reset()
 
@@ -62,7 +53,7 @@ class Dock:
         self.recoil = self.applied = None
 
     def pose(self, car, data):
-        """p286 lower datum in the rotating pitch frame and its relative twist."""
+        """p25 lower datum in the rotating pitch frame and its relative twist."""
         yaw, pitch = data.qpos[car.brake_angles] if car.gimbal else (0., 0.)
         dy, dp = data.qvel[car.gimbal_dofs] if car.gimbal else (0., 0.)
         q = np.empty(4)
@@ -112,9 +103,14 @@ class Dock:
             # the same reference as the arm trajectory, before the force solve.
             ids = data.efc_id[:data.ne]
             mask = (ids >= self.servos.start) & (ids < self.servos.stop)
-            targets = np.zeros(self.servos.stop-self.servos.start)
-            targets[:self.driven] = car.joint_accel[:self.driven]
+            targets = car.joint_accel.copy()
+            targets[10:] = 0.
             data.efc_aref[:data.ne][mask] = targets[ids[mask]-self.servos.start]
+            if car.carrying:
+                # Relative rotation about the handle is commanded. Do not
+                # damp it as an angular tracking error in the moving weld.
+                rows = np.flatnonzero(ids == car.grasp)[3:]
+                data.efc_aref[rows] += data.efc_vel[rows]*data.efc_KBIP[rows, 1]
         if self.recoil is not None:
             force, point, remaining = self.recoil
             share = min(remaining, car.dt)

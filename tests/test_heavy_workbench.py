@@ -82,8 +82,8 @@ class WorkbenchTests(unittest.TestCase):
             w.step([STOP]*6)
             for c in w.heavies:
                 self.assertEqual(c.phase, tick+1)
-                self.assertLess(abs(c.joint_rates[:8]).max(), 3.)
-                self.assertLess(abs(c.joint_accel[:8]).max(), 90.)
+                self.assertLess(abs(c.joint_rates[:7]).max(), 3.)
+                self.assertLess(abs(c.joint_accel[:7]).max(), 90.)
         for c in w.heavies:
             self.assertTrue(c.head_mounted)
             self.assertLess(c.dock.wrist_peak[1], 1.5)
@@ -154,6 +154,7 @@ class WorkbenchTests(unittest.TestCase):
         self.check_shot(world, 200)
 
     def mount_vr(self, world, car):
+        car.set_control_mode("vr_arm")
         vr = car.vr
         start = car.arm['park_grip_m']
         pickup, dock = vr.seat_tip('stow'), vr.seat_tip('dock')
@@ -170,7 +171,12 @@ class WorkbenchTests(unittest.TestCase):
             else:
                 self.fail((mode,vr.mode,target,vr.motion.tip))
         self.assertTrue(car.head_mounted)
-        vr.exit()
+        car.set_control_mode("kb_mouse")
+        for _ in range(200):
+            if not car.arm_homing:
+                break
+            world.step([STOP]*6)
+        self.assertFalse(car.drive_locked)
 
     def check_shot(self, world, count):
         # Bring a live opposing Sentry into the unobstructed west lane.

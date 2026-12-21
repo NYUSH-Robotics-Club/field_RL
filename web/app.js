@@ -3,7 +3,7 @@ import {Arena,fields,teams} from './arena.js';
 import {updateCross,matchStatus} from './cross.js';
 import {mountMatchShop,updateTeamUI} from './team-ui.js';
 import {mountLab,startControlLoop} from './lab.js';
-import {dockSummary,heavyHint,profileNames,profileName,customProfile,vehicleName,seatProfile,seatChassis,roomKey,roomQuery} from './vehicles.js';
+import {heavyHint,profileNames,profileName,customProfile,vehicleName,seatProfile,seatChassis,roomKey,roomQuery} from './vehicles.js';
 import {mountRooms,roomLink} from './rooms.js';
 import {mountNavigation} from './navigation.js';
 import {mountOperator} from './operator.js';
@@ -45,10 +45,14 @@ const label=car=>(car.team?'蓝':'红')+'方 '+String(1+car.i%(state.cars.length
 const online=()=>socket?.readyState===WebSocket.OPEN&&id!=null;
 const watching=()=>state?.mode==='replay';
 const active=()=>online()&&state?.ready&&loaded&&!state.loading&&!state.paused&&!state.error&&!state.ended&&!watching()&&mine!==-1&&waitingSeat===-1&&!document.hidden;
+const activeArm=()=>triggerSeat()?.drive?.arm;
+const locked=()=>activeArm()?.drive_locked===true;
 function send(type,props={}){
+  if(locked()&&['input','exchange','buyAmmo','heavy_head','armorAssist','vision'].includes(type))return false;
+  if(type==='vr_arm'&&activeArm()?.control_mode!=='vr_arm')return false;
   if(!online())return false;
   // Avoid queuing a seat switch behind stale input. Keep room for release.
-  if(socket.bufferedAmount>=32768&&['input','ping','seat','vr_arm','heavy_arm_manual'].includes(type))return false;
+  if(socket.bufferedAmount>=32768&&['input','ping','seat','vr_arm'].includes(type))return false;
   if(type==='input')props={...props,inSeq:++inSeq};
   try{socket.send(JSON.stringify({type,...props}));return true}
   catch{return false}
@@ -81,7 +85,7 @@ function triggerHeavy(){
   }
 }
 function control(force=false){
-  if(!active()&&!force)return;
+  if(locked()||!active()&&!force)return;
   const k=code=>Number(held.has(code));
   const motion={f:k('KeyW')-k('KeyS'),l:k('KeyA')-k('KeyD'),r:k('KeyQ')-k('KeyE'),
     boost:held.has('ShiftLeft')||held.has('ShiftRight'),brake:held.has('Space')};
@@ -100,7 +104,7 @@ function control(force=false){
     // Turret: yaw positive turns counter-clockwise, pitch positive raises the muzzle.
     // Z and X are the posture keys of the firmware (C and V are taken by the room).
     yaw,pitch,yaw_step,pitch_step,
-    frame:'turret',
+    frame:operating&&armed?'turret':'chassis',
     posture:seatProfile(state,mine)==='cross'?(held.has('KeyZ')?'retract':held.has('KeyX')?'extend':null):null};
   if(send('input',lab?.control(inputs,force)??inputs)){mouseYawStep=0;mousePitchStep=0}
 }
@@ -119,6 +123,7 @@ function release(keepModule=false){
   held.clear();keyPaint();if(mine>=0)control(true);
 }
 function press(code,down){
+  if(locked()&&down)return;
   if(down&&(active()||waitingSeat>=0))held.add(code);else held.delete(code);
   keyPaint();control();
 }
@@ -264,6 +269,7 @@ function camera(n){
 }
 all('[data-camera]').forEach(el=>el.onclick=()=>camera(+el.dataset.camera));
 function cockpit(on){
+  if(on&&locked())return;
   if(on===operating||on&&(!loaded||!state?.ready||state.loading||!online()))return;
   menus();releasePointer();
   if(on){
@@ -336,24 +342,20 @@ for(const button of all('[data-choice]'))button.onclick=()=>{
   send('performance',{seat:mine,chassis,launcher});
 };
 // A virtual RFU hand shares the VR clutch, watchdog, IK and latch path.
-let jog=null,showArm=false,pendingJog=false;
-const jogKeys=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown','BracketRight','BracketLeft','Comma','Period'];
+let jog=null,showArm=false;
+const jogKeys=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown','BracketRight','BracketLeft','Comma','Period','Quote','Semicolon'];
 function stopJog(){
-  pendingJog=false;
   if(jog)send('vr_arm',{enabled:false});
   jog=null;
 }
 function jogPacket(){
   const [x,y,z]=jog.delta;
-  const [p,a]=jog.angles,c=Math.cos(a),s=Math.sin(a),u=Math.cos(p),v=Math.sin(p);
-  const rotation=jog.centre?undefined:[[c,-s*u,s*v],[s,c*u,-c*v],[0,v,u]];
-  send('vr_arm',{position:[-y,x,z],rotation,clutch:true,gripper:jog.closed,tracking_valid:true});
-}
-function startJog(arm){
-  pendingJog=false;
-  showArm=true;
-  jog={keys:new Set(),angles:[0,0],delta:[0,0,0],origin:arm.reference_m??arm.ee_m,closed:arm.gripper_closed};
-  send('vr_arm',{clutch:false});jogPacket();
+  const [p,a,r]=jog.angles,c=Math.cos(a),s=Math.sin(a),u=Math.cos(p),v=Math.sin(p);
+  const l=Math.cos(r),m=Math.sin(r);
+  // RFU yaw about Up, elevation about Right, roll about Forward.
+  const rotation=jog.centre?undefined:[[c*l-s*v*m,-s*u,c*m+s*v*l],
+    [s*l+c*v*m,c*u,s*m-c*v*l],[-u*m,v,u*l]];
+  send('vr_arm',{position:[-y,x,z],rotation,centre:!!jog.centre,clutch:true,gripper:jog.closed,tracking_valid:true});
 }
 function armKey(e){
   if(!active()||blocked()||operating||focus!==mine)return false;
@@ -365,10 +367,13 @@ function armKey(e){
   }
   if(e.code==='KeyL'){
     if(e.repeat)return true;
-    if(jog||pendingJog)stopJog();
-    else if(arm.manual){
-      armCommand('exit');pendingJog=true;toast('机械臂归位后进入点动');
-    }else startJog(arm);
+    if(arm.control_mode!=='vr_arm'){toast('请按 Y 切换到 VR 控臂模式');return true}
+    if(jog)stopJog();
+    else{
+      showArm=true;
+      jog={keys:new Set(),angles:[0,0,0],delta:[0,0,0],origin:arm.reference_m??arm.ee_m,closed:arm.gripper_closed};
+      send('vr_arm',{clutch:false});jogPacket();
+    }
     return true;
   }
   if(!jog)return false;
@@ -389,7 +394,7 @@ function armKey(e){
 }
 setInterval(()=>{
   if(!jog)return;
-  if(!active()||blocked()||operating||focus!==mine||!state.cars[mine]?.drive?.arm||state.cars[mine].referee?.dead){
+  if(!active()||blocked()||operating||focus!==mine||activeArm()?.control_mode!=='vr_arm'||state.cars[mine].referee?.dead){
     stopJog();return;
   }
   for(const key of jog.keys){
@@ -397,7 +402,7 @@ setInterval(()=>{
     if(i<6)jog.delta[i>>1]+=i%2?-.004:.004;
     else{
       if(jog.centre){jog.centre=false;jogPacket()}
-      const axis=(i-6)>>1,limit=axis ? .28 : .15;
+      const axis=(i-6)>>1,limit=axis===1?Math.PI:1.4;
       jog.angles[axis]=Math.max(-limit,Math.min(limit,jog.angles[axis]+(i%2?-.025:.025)));
     }
   }
@@ -410,10 +415,14 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();navigation.stop();return;
   }
   if(e.code==='Escape'){if(operating)cockpit(false);menus();return}
-  if(e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]'))return;
-  if(e.target.closest?.('#armAxes')&&/^Key/.test(e.code))e.target.blur();
-  else if(e.target.closest?.('input,select,textarea'))return;
+  if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest?.('input,select,textarea')||document.querySelector('dialog[open]'))return;
+  if(e.code==='KeyY'&&!blocked()&&activeArm()){
+    e.preventDefault();if(!e.repeat)$('heavySwitch').click();return;
+  }
   if(armKey(e)){e.preventDefault();return}
+  if(locked()&&[...axes,'KeyH','KeyJ','KeyT','KeyF','KeyO','KeyU'].includes(e.code)){
+    e.preventDefault();return;
+  }
   const armed=operatorArmed();
   if((armed?axes:motionKeys).includes(e.code)&&
      (!['KeyZ','KeyX'].includes(e.code)||seatProfile(state,mine)==='cross')&&!blocked()){
@@ -460,7 +469,7 @@ function lockRefused(){
 }
 document.addEventListener('pointerlockerror',lockRefused);
 trackEl.addEventListener('mousedown',e=>{
-  if(!operating||!operatorArmed()||!active()||blocked())return;
+  if(locked()||!operating||!operatorArmed()||!active()||blocked())return;
   if(e.button===0&&state.cars[mine]?.drive?.arm){
     triggerHeavy();mouseLeft=true;control();
   }
@@ -480,7 +489,7 @@ window.addEventListener('mouseup',e=>{
   else if(e.button===2&&mouseRight){mouseRight=false;control()}
 });
 window.addEventListener('mousemove',e=>{
-  if(!operating||!operatorArmed()||!active())return;
+  if(locked()||!operating||!operatorArmed()||!active())return;
   if(document.pointerLockElement!==trackEl&&!mouseDrag)return;
   mouseYawStep=clamp(mouseYawStep-e.movementX*.0028,-.5,.5);
   mousePitchStep=clamp(mousePitchStep-e.movementY*.0028,-.5,.5);
@@ -534,91 +543,14 @@ function icon(id,href,text){
 const armLabels={CARRYING:'夹持中',STOWED:'未装头',PICKING:'抓取中',LIFTING:'举升对位中',DOCKING:'举升对位中',
   MOUNTED:'已锁紧装头',DETACHING:'拆卸归位中'};
 $('headButton').onclick=()=>{stopJog();send('heavy_head',{action:'toggle'})};
-const manualLabels={joint:'关节调节',demo:'巡检中',standby:'待机位',exported:'CAD 导出位',
-  pick:'抓取预览',dock:'对接预览',exit:'归位中'};
-const axisNames=['J0 底座回转','J1 肩俯仰','J2 肘俯仰','J3 大臂滚转','J4 肘摆','J5 前臂滚转','J6 四连杆','J7 腕俯仰','夹爪闭合'];
-const degrees=v=>Number.isFinite(v)?(v*180/Math.PI).toFixed(1)+'°':'—';
-const xyz=(v,k)=>v?.map(n=>(n*k).toFixed(1)).join(' / ')+' mm';
-function armCommand(action,props={}){
-  if(!active()||focus!==mine||!state.cars[mine]?.drive?.arm||state.cars[mine].referee?.dead)return;
-  stopJog();
-  if(!send('heavy_arm_manual',{seat:mine,action,...props}))toast('连接繁忙，请重试');
-}
-const armSliders=axisNames.map((name,axis)=>{
-  const row=document.createElement('label'),slider=document.createElement('input'),out=document.createElement('output');
-  slider.type='range';slider.step='any';slider.setAttribute('aria-label',name);
-  slider.id='armAxis'+axis;out.htmlFor.add(slider.id);
-  row.append(name,slider,out);$('armAxes').append(row);
-  let last=-Infinity;
-  const submit=()=>armCommand('joint',{axis,value:slider.valueAsNumber/(axis===8?100:1)});
-  slider.oninput=()=>{
-    const now=performance.now();
-    if(now-last>=32){last=now;submit()}
-  };
-  slider.onchange=submit;
-  slider.onpointerup=()=>slider.blur();
-  return {slider,out};
-});
-function expandArm(on){
-  $('armPanel').hidden=!on;
-  $('armToggle').setAttribute('aria-expanded',String(on));
-  if(on){
-    if(!$('sentryPanel').hidden)$('sentryToggle').click();
-    updateArmPanel(state.cars[focus]);
-  }
-}
-$('armToggle').onclick=()=>expandArm($('armPanel').hidden);
-$('armClose').onclick=()=>expandArm(false);
-$('armHead').onclick=()=>$('headButton').click();
-$('armWire').onclick=()=>{showArm=!showArm};
-$('armWrist').onclick=()=>camera(arena.view===3?0:3);
-$('armPip').onclick=()=>{
-  if(arena.view!==0){camera(0);arena.wristPip=true;wristControls()}
-  else $('wristPip').click();
+$('heavySwitch').onclick=()=>{
+  if(!active()||mine!==focus||!activeArm())return;
+  if(activeArm().holding_head){toast('请先放下或锁紧模块后再切回键鼠模式');return}
+  $('notice').classList.remove('on');
+  release();
+  send('heavy_control_mode',{mode:'toggle'});
 };
-for(const b of all('[data-arm]'))b.onclick=()=>armCommand(b.dataset.arm);
-function updateArmPanel(car){
-  const arm=car?.drive?.arm;
-  if(!arm||focus!==mine||watching()||!$('sentryPanel').hidden){
-    if(!$('armPanel').hidden)expandArm(false);
-    return;
-  }
-  if($('armPanel').hidden)return;
-  const joints=seatChassis(state,focus).arm.joints;
-  const reason=!active()||car.referee?.dead?'驾驶席不可用':
-    arm.holding_head?'夹持中，请先按 H 完成装拆':
-    arm.manual_mode==='exit'?'正在归位，请稍候':
-    !['STOWED','MOUNTED'].includes(arm.state)?'自动装拆中，请等待完成':
-    arm.head_mounted?'模块已锁紧，请先按 H 拆头后调试':
-    arm.vr?.clutch?'请先松开 VR 离合器或按 L 结束点动':'';
-  set('armMode',manualLabels[arm.manual_mode]??(arm.vr?.clutch?'点动':armLabels[arm.state]));
-  set('armStatus',[armLabels[arm.state],arm.head_mounted?'已锁紧':'未锁紧',arm.holding_head?'夹持中':'空爪',
-    arm.at_stage?'在装配区':'离开装配区'].join(' · '));
-  set('armTCP',xyz(arm.ee_m,1000));
-  set('armError',xyz(arm.grip_error_mm,1));
-  set('armLinkage','连杆 '+degrees(arm.coupler_rad)+' / 摇杆 '+degrees(arm.rocker_rad));
-  set('armLoad',dockSummary(car.drive.dock_load));
-  set('armHint',reason||arm.hint||(arm.manual?'手动驻车 · 预览不取件，归位后可驾驶':'拖动即驻车调试 · 夹爪 0% 张开，100% 闭合'));
-  armSliders.forEach(({slider,out},i)=>{
-    const j=joints[i],v=j?arm.joints[j.name]:arm.clamp;
-    if(slider.min===''){
-      slider.min=j?.range_rad[0]??0;
-      slider.max=j?.range_rad[1]??100;
-    }
-    slider.disabled=!!reason;
-    if(!slider.matches(':active')&&document.activeElement!==slider)slider.value=j?v:v*100;
-    out.value=j?degrees(v):Math.round(v*100)+'%';
-    slider.setAttribute('aria-valuetext',out.value);
-  });
-  for(const b of all('[data-arm]')){
-    b.disabled=!!reason||(b.dataset.arm==='exit'&&!arm.manual);
-    b.setAttribute('aria-pressed',String(b.dataset.arm===arm.manual_mode));
-  }
-  $('armHead').disabled=$('headButton').disabled;
-  $('armWire').setAttribute('aria-pressed',String(showArm));
-  $('armWrist').setAttribute('aria-pressed',String(arena.view===3));
-  $('armPip').setAttribute('aria-pressed',String(arena.view===0&&arena.wristPip));
-}
+let lastHeavyMode;
 function hud(s){
   const car=s.cars[focus]||s.cars[0], replay=watching(),rec=s.mode==='record',end=s.ended;
   const navLabel=navigation.update(s,mine,admin);
@@ -627,19 +559,31 @@ function hud(s){
   const arm=car.drive?.arm;
   if(arena.view===3&&!hasWrist())camera(0);
   else wristControls();
+  $('heavyMode').hidden=!arm;
+  $('operatorBtn').disabled=!!locked();
+  const drivingMode=s.cars[mine]?.drive?.arm?.control_mode;
+  if(lastHeavyMode!==drivingMode){
+    lastHeavyMode=drivingMode;
+    if(drivingMode!=='vr_arm')jog=null;
+    if(drivingMode){release();if(locked()&&operating)cockpit(false)}
+  }
+  if(arm){
+    const vr=arm.control_mode==='vr_arm';
+    $('heavySwitch').setAttribute('aria-pressed',String(vr));
+    $('heavySwitch').disabled=focus!==mine||!active()||own?.dead||(!vr&&arm.drive_locked);
+    set('heavyBadge',vr?'VR 控臂模式 · 仅机械臂可操作，底盘/云台/发射已锁定':
+      arm.arm_homing?'机械臂归位中 · 底盘/云台/发射已锁定':arm.drive_locked?'H 自动装拆中 · 等待归位':'键鼠控车模式 · 机械臂已归位');
+  }
   $('headControl').hidden=!arm;
   if(arm){
-    $('armToggle').hidden=focus!==mine||replay;
-    set('headState',manualLabels[arm.manual_mode]??armLabels[arm.state]);
-    $('headButton').disabled=focus!==mine||!active()||own?.dead||!['STOWED','MOUNTED','CARRYING'].includes(arm.state);
+    set('headState',armLabels[arm.state]);
+    $('headButton').disabled=arm.drive_locked||focus!==mine||!active()||own?.dead||!['STOWED','MOUNTED','CARRYING'].includes(arm.state);
   }
-  if(pendingJog&&active()&&focus===mine&&arm&&!own?.dead&&!arm.manual)startJog(arm);
-  updateArmPanel(car);
-  updateShop(!replay&&!s.free&&s.field==='ul3'?own:null,active());
+  updateShop(!locked()&&!replay&&!s.free&&s.field==='ul3'?own:null,active());
   $('track').classList.toggle('videoBlocked',!!(arena.view===1&&car.referee?.video_blocked));
   $('roundOptions').hidden=replay||own?.coins==null||own.role==='sentry';
   if(!$('roundOptions').hidden){
-    $('exchange').disabled=!own.can_exchange||s.paused||end;
+    $('exchange').disabled=locked()||!own.can_exchange||s.paused||end;
     set('exchangeLabel','J · 10 金币 / '+(own.role==='heavy'?1:10)+' 发');
     $('performance').hidden=own.role!=='infantry';
     const choice=s.nextPerformance?.[mine]?.join(' ')??'hp cooling';

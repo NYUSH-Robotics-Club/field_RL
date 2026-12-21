@@ -33,7 +33,7 @@ SLOT = web.RequestKey('room_slot', RoomSlot) if hasattr(web, 'RequestKey') else 
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger("rm-sim")
-ALLOWED = {"vr_arm", "heavy_head", "heavy_arm_manual", "lineup", "vision", "armorVision", "armorAssist", "profile", "input", "seat", "field",
+ALLOWED = {"heavy_control_mode", "vr_arm", "heavy_head", "lineup", "vision", "armorVision", "armorAssist", "profile", "input", "seat", "field",
            "pause", "reset", "record", "replay", "seek", "timing", "practiceBall", "navigation",
            "vehicle", "relief", "targetMode", "revive", "heatMode", "exchange", "performance",
            "buyAmmo", "buyRevive", "ping"}
@@ -167,7 +167,7 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
     async def hello(slot, uid):
         ws, _ = slot.clients[uid]
         await ws.send_json(dict(type='hello', id=uid, version=VERSION, admin=next(iter(slot.clients)) == uid,
-                                room=slot.id, debugToken=slot.actors[uid].secret))
+                                room=slot.id, heavyCompanion=bool(key), debugToken=slot.actors[uid].secret))
 
     async def auth(request):
         if len(request[SLOT].clients) >= 32:
@@ -213,7 +213,7 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
                     # or reset. Keep queue headroom for commands and joins/quits.
                     if payload['type'] != 'vr_arm' and len(msg.data.encode()) > 2048:
                         raise ValueError()
-                    if payload['type'] in ('input', 'ping', 'vr_arm', 'heavy_arm_manual'):
+                    if payload['type'] in ('input', 'ping', 'vr_arm'):
                         inputs += 1
                         if inputs > 160 or room.queue.qsize() >= 3900:
                             continue
@@ -226,6 +226,8 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
                         if type(payload.get('nonce')) is int:
                             await ws.send_json(dict(type='pong', nonce=payload['nonce']))
                         continue
+                    if not key and payload['type'] == 'vr_arm':
+                        payload.pop('driver', None)
                     room.queue.put_nowait((uid, payload, now))
                 except (TypeError, ValueError, RecursionError, queue.Full):
                     commands += 1
@@ -261,6 +263,9 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
                             if key in car.get('drive', {})}
             for car in p['cars'] if car.get('profile') == 'heavy'
         }
+        for equipment in heavy_seats.values():
+            arm = equipment.get('arm', {})
+            equipment.update(control_mode=arm.get('control_mode'), arm_homing=arm.get('arm_homing'))
         return web.json_response(dict(ok=ok, room=slot.id, version=VERSION, field=p["field"], profile=p["profile"], loading=p["loading"],
                                       seatProfiles=p["seatProfiles"], chassisByProfile=p["chassisByProfile"], heavySeats=heavy_seats,
                                       powerRune=p.get("powerRune"), paused=p["paused"] or (slot.id != 'default' and slot.empty),
@@ -277,11 +282,14 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
         try:
             actor = debugger(request, {})
             raw = json.loads(await request.clone(client_max_size=8192).read())
-            if not isinstance(raw, dict) or raw.get('type', 'vr_arm') != 'vr_arm':
+            op = 'heavy_control_mode' if request.path == '/api/heavy-control-mode' else 'vr_arm'
+            if not isinstance(raw, dict) or raw.get('type', op) != op:
                 return denied('invalid_request', 400)
             if slot.room.queue.qsize() >= 3900 or slot.closing:
                 return denied('room_busy', 503)
-            raw['type'] = 'vr_arm'
+            if not key:
+                raw.pop('driver', None)
+            raw['type'] = op
             result = Future()
             command = dict(type='_vr_http', request=raw, result=result)
             slot.room.queue.put_nowait((actor.name, command, time.monotonic()))
@@ -558,6 +566,7 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
     app.router.add_get('/ws', ws_connect)
     app.router.add_get('/api/auth', auth)
     app.router.add_post('/api/vr-arm', vr_arm)
+    app.router.add_post('/api/heavy-control-mode', vr_arm)
     app.router.add_get('/api/status', status)
     app.router.add_get('/api/flash/status', flash_status)
     app.router.add_get('/api/flash/controller/{seat:[0-9]}', controller)

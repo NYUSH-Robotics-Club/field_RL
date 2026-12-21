@@ -687,7 +687,8 @@ class SentryCart:
         if turret_drive and (forward or left):
             _, _, yaw_q = self.gimbal_actuators['yaw']
             theta = float(data.qpos[yaw_q])
-            forward, left = cross.turret_axes(forward, left, theta, velocity_cmd)
+            c, s = cos(theta), sin(theta)
+            forward, left = forward * c - left * s, forward * s + left * c
         self._slew(forward, left, turn, boost, brake, velocity_cmd)
         for j, (x, y, ax, ay, radius, steer) in enumerate(self.wheels):
             if steer:

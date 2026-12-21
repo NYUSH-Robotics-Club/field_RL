@@ -122,7 +122,7 @@ class Status:
             self.next_log = now+2.
 
 
-async def monitor(ws, seat, driver, ready, status=None):
+async def monitor(ws, seat, driver, ready, status=None, companion=None):
     status = status or Status()
     async for frame in ws:
         if frame.type != aiohttp.WSMsgType.TEXT:
@@ -141,8 +141,21 @@ async def monitor(ws, seat, driver, ready, status=None):
         cars = msg['cars']
         if not 0 <= seat < len(cars) or not cars[seat].get('drive', {}).get('arm'):
             raise ValueError('Select a CAD Heavy seat')
-        if cars[seat]['driver'] == driver:
-            ready.set()
+        owner, arm = cars[seat]['driver'], cars[seat]['drive']['arm']
+        if companion is not None:
+            if owner and arm.get('control_mode') == 'vr_arm':
+                if ready.is_set() and companion['driver'] != owner:
+                    raise ConnectionError('Heavy driver changed')
+                companion.update(seat=seat, driver=owner)
+                ready.set()
+            elif ready.is_set():
+                raise ConnectionError('Heavy VR control ended')
+        elif owner == driver:
+            if arm.get('control_mode') == 'kb_mouse':
+                if not ready.is_set() and not arm.get('drive_locked'):
+                    await ws.send_json(dict(type='heavy_control_mode', mode='vr_arm'))
+            else:
+                ready.set()
         elif ready.is_set():
             raise ConnectionError('Driver seat changed')
     raise ConnectionError('Simulation disconnected')
@@ -185,8 +198,14 @@ async def stream(args, origin, query, client, source, ready, status):
         driver = hello['id']
         auth = {'X-Debugger-Id': driver, 'X-Debugger-Token': hello['debugToken']}
 
+        # A keyed room can delegate arm-only input without changing the
+        # browser seat owner. A standalone bridge owns a free seat itself.
+        companion = {} if hello.get('heavyCompanion') and not getattr(args, 'standalone', False) else None
+
         async def send(packet):
             msg = dict(packet, type='vr_arm')
+            if companion is not None:
+                msg.update(companion)
             if args.http:
                 async with client.post(origin+'/api/vr-arm', params=query, headers=auth,
                                        json=msg, allow_redirects=False, timeout=2.) as response:
@@ -198,9 +217,12 @@ async def stream(args, origin, query, client, source, ready, status):
                 await ws.send_json(msg)
 
         async with asyncio.TaskGroup() as group:
-            reader = group.create_task(monitor(ws, args.seat, driver, ready, status))
-            await ws.send_json(dict(type='seat', i=args.seat))
-            await asyncio.wait_for(ready.wait(), 10.)
+            reader = group.create_task(monitor(ws, args.seat, driver, ready, status, companion))
+            if companion is None:
+                await ws.send_json(dict(type='seat', i=args.seat))
+                await asyncio.wait_for(ready.wait(), 10.)
+            else:
+                await ready.wait()
             try:
                 async for packet in packets(args, source):
                     await send(gained(packet, args.gain, bool(args.mapper)))
@@ -216,6 +238,7 @@ def main():
     parser.add_argument('--url', default='http://127.0.0.1:8765')
     parser.add_argument('--room', default='default')
     parser.add_argument('--seat', type=int, required=True)
+    parser.add_argument('--standalone', action='store_true', help='Claim a free seat instead of following a browser driver')
     parser.add_argument('--http', action='store_true', help='POST with live WS driver token')
     parser.add_argument('--gain', type=float, help='RFU multiplier (default 1, mapper 1/scale)')
     parser.add_argument('--mapper-clock', action='store_true',

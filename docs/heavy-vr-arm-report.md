@@ -1,96 +1,65 @@
-# Heavy VR arm and head interface
+# Heavy 七轴机械臂与 VR 操作
 
-[The VR bridge](../tools/vr_heavy_bridge.py) and [arm controller](../arena/heavy_vr.py) share the automatic transfer's latch with the simulated 42 mm launcher and two-axis turret. This link controls the simulator only.
+在 UL3 混编中驾驶红方 03（席位 2）或蓝方 03（席位 5）。**点比分牌下方的模式按钮或按 Y**。高亮项为服务器确认的当前模式。观战者可看腕部视角，不能替驾驶员切换模式。
 
-## Operator controls
+![VR 控臂、关节读数和腕部画中画](screenshots/heavy/heavy-rotation.png)
 
-Select a CAD Heavy seat. In the default UL3 mixed lineup the zero-based Heavy seats are 2 and 5. Open **M** to see link state, the measured tool centre in vehicle FLU metres, all eight driven joint angles, jaw state and latch status. **O** shows the latch, VR link, clamp reason, ammunition, heat and module state in the operator HUD. Leave O before using **L** or **I**. **I** toggles the current operating volume. The sphere marks the projected command, amber for a clamp. The ring at the dock pickup point turns green within 6 mm.
+## 两种模式
 
-| Input | Result |
-|---|---|
-| **L** | Enter or leave keyboard indexing. Entry shows the wireframe. |
-| **↑ / ↓**, **← / →**, **PgUp / PgDn** | Jog forward/back, left/right and up/down. |
-| **[ / ]**, **, / .** | In L, lower/raise wrist pitch or yaw left/right. M shows the applied offsets in degrees. |
-| **V** | Cycle follow, onboard, field and **腕部视角** for a Heavy driver or spectator. Other profiles keep three views. |
-| **Shift+P** | In Heavy follow view, toggle the bottom-right **画中画** wrist inset in place of the map. P still pauses. |
-| **1**, **2** | Place the virtual hand target at the world pickup point or chassis mount. Wait for the actual tool to arrive. |
-| **0** | Retract the empty gripper to standby. Wait for it to stop before leaving indexing. |
-| **Enter** | Toggle the jaws. Close at pickup, then open at the destination. |
-| **H** | Use the reversible automatic sequence. If already carrying, finish the transfer away from the pickup seat. |
+| 模式 | 可用操作 | 联锁 |
+|---|---|---|
+| 键鼠控车（默认） | WASD、Q/E、Shift、Space、云台、O、J、供弹和发射，V、M 查看状态 | 拒绝 VR 数据和 L 点动。唯一自动动作是己方装配位的 H 装拆，装或拆各用 25 秒，期间占用底盘、云台和发射控制，收臂完成再放行 |
+| VR 控臂 | 手柄或 L 测试点动，V、Shift+P、I、M | 底盘制动，云台拒绝瞄准指令，装配时保持服务角。供弹、射击、换弹、O 和 H 均锁定 |
+| 切回键鼠，正在归位 | 可观察回程 | 立即断开手控，沿当前通道退回，等待七轴和夹爪停稳才可开车 |
+| 搬运中 | 把模块放回工作台或装到接收槽 | 仍在 VR 模式，拒绝切换并显示“请先放下或锁紧模块后再切回键鼠模式”。断流不松爪 |
 
-In UL3, start beside your own workbench. Press **L**, then **1**. When the tool reaches `stow_tip`, press **Enter** and wait for **夹持中**. Press **2**, wait for **已对准**, then press **Enter** to latch. The server confirms the installation with the referee on the same step. Press **0** to withdraw through the slot and return to standby, then **L**. An extended arm inhibits firing. In a match press **J** to exchange 10 gold for one round. Press **F** or use the left mouse button in **O** to fire.
+**无头显测试**　按 Y、L。方向键控制水平平移，PgUp / PgDn 控制高度。分号和单引号控制滚转，左右方括号控制俯仰，逗号和句号控制偏航。按 M 看 J1–J7、实际角度和载荷，I 显示工作区。松开角度键保持当前目标。按 0 收回空爪，L 退出点动。按 Y 退出 VR 也会自动归位。
 
-To return the head, drive back to the original workbench pose. Use **2**, close the jaws, use **1**, then open on the table and press **0** to retract. A release in transit retains the load. Re-engage and open again at the destination. The gripper stays closed on tracking loss while carrying. **H** can finish a partial transfer. A complete automatic stroke including withdrawal takes 27.6 seconds.
+**手动装头**　在装配区按 1 到工作台，Enter 夹紧橙色 p42，看到“夹持中”后按 2 到安装面。等“已对准”再按 Enter 锁紧，按 Y 收臂。拆卸时按相反顺序操作。中途松开扳机仍会保持夹持，到位后重新闭合再松开。正赛可按 J 用 10 金币换一发，在 O 中按左键或按 F 发射。自由训练初始 200 发。
 
-## Input contract
+## 七个电机和输出轴
 
-Use the existing room URL and key. The bridge claims a free seat through the normal WS seat request and waits for the server to report its driver ID. It cannot share an occupied seat. A browser driving that seat can send the same messages on its own socket. The server checks the current seat, vehicle, life state, simulation mode and server-wide `profile:heavy` debug lease on the simulation thread. The first VR command acquires the lease and subsequent commands renew it. An existing lease held by another debugger blocks VR control.
+[构建器](../tools/build_heavy.py)校验 AP214 摘要和拓扑，逐个取产品实例局部 Y 轴，与输出轴比较并检查轴线距离。下表是 **heavy.STEP 导出姿态**，车体 FLU 的 X 向前、Y 向左、Z 向上，支点单位 mm，正方向遵守右手定则。模型中的 `pivot_m` 和 `axis` 用父级坐标，`exported_pivot_m`、`exported_axis`、`motor_origin_m` 用导出 FLU。支点取轴线上便于建立运动链的一点。
 
-* WS uses `/ws?room=ROOM&key=KEY` and `type=vr_arm`. The size ceiling is 8 KiB for VR. Original non-VR messages retain their 2 KiB limit.
-* HTTP uses `POST /api/vr-arm?room=ROOM&key=KEY`, JSON and the live WS hello's `id` and `debugToken` in `X-Debugger-Id` and `X-Debugger-Token`. HTTP success acknowledges dispatch. Check `drive.arm` for motion and tracking state. Disconnecting invalidates the WS token.
-* The standard stream is `embodied.teleop_target/v1`, either flat or in a `{received_unix, topic, data}` recorder envelope. It carries `position` in calibrated right/forward/up metres, `rotation` as a 3×3 matrix, `gripper` (−1 open, +1 closed), `gate_open`, sequence, timing, tracking and calibration metadata. The bridge skips interleaved status records. Replay rebases clock fields while preserving source timing and position, rotation and grip values.
-* The virtual gripper exposes HTTP `/api/state` with `following`, `gate_open`, `count`, `receive_age_ms`, position, rotation and gripper. The bridge multiplies position by the gain before indexing. Relative FLU translation is (Δforward, −Δright, Δup) added to the current reference anchor. Legacy clients sending directly to the room retain their own scaling.
-* The first valid rotation after clutch engagement anchors the hand. For the RFU-to-FLU basis change C, the relative matrix is `C @ (R_hand @ R_anchor.T) @ C.T`. Elevation of its forward column drives pitch. Twist about +Z from both horizontal axes drives yaw. The controller unwraps yaw and holds the last value at the upside-down singularity. Positive pitch raises the forward axis and positive yaw turns left. Sending no rotation requests the original level pose.
-* Send fresh samples regularly, preferably at 50–90 Hz. For a local publisher, monotonic receive times share the simulation clock. Across hosts, supply source-side `receive_age_ms` and synchronize wall clocks for Unix timestamps. The ZMQ adapter measures age on the tracker host. A paused sample may retain an old pose. Repeated sequence numbers do not refresh the watchdog.
-* A rising clutch anchors the hand to the tool's stopping point. Release discards the anchor. Bad tracking, an all-zero raw Quest position, an invalid matrix or calibration change inhibits following. The missing-stream watchdog stops advancing the reference after 90 ms so its 60 ms smoothing window drains by 150 ms. Recovery requires release and a fresh engagement. Send `{"type":"vr_arm","enabled":false}` to exit. Taking over during H slows the transfer clock to rest over 40 ms. On return, the controller rejoins the original path at rest.
-* Telemetry under `drive.arm` includes `ee_m`, `reference_m`, `target_m`, `wrist_pitch_offset` and `tool_yaw_offset` (applied radians), `workspace_mode`, `workspace_clamped`, `clamp_reason`, `dock_aligned`, `holding_head`, `gripper_closed`, `head_mounted`, `head_pose_local`, `head_world`, `stage_world`, `stage_quat`, `stage_local`, `stow_tip`, `dock_tip`, `at_stage`, `hint`, `joints` and `vr.{connected,clutch,tracking_lost,orientation}`. The legacy `progress` field describes the automatic clock.
+| 轴与 STEP 产品路径 | 驱动关系 | 支点 xyz | FLU 单位向量 | 仿真关节范围 rad |
+|---|---|---|---|---|
+| J1 DM-J10010L p316 | ArmBase → ArmLower | −190, −137, 100.140 | −0.05680, −0.99839, 0 | −0.40 … 2.85 |
+| J2 8009 p160 → p293 | ArmLower → ArmUpper | −4.806, −125.351, 53.683 | −0.05680, −0.99839, 0 | −2.48 … 1.00 |
+| J3 DM4340P p131/247 | ArmUpper → UpperRoll | 39.557, −127.875, 58.985 | 0.99135, −0.05640, 0.11847 | −2.00 … 4.40 |
+| J4 DM4340 p315/257 | UpperRoll → Forearm | 179.338, −135.828, 75.689 | −0.11828, 0.00673, 0.99296 | −2.40 … 2.40 |
+| J5 DM4310 p195/0 | Forearm → ForearmRoll | 173.630, −35.994, 74.735 | −0.05660, 0.99831, −0.01351 | −3.40 … 3.20 |
+| J6 DM4310 p282/0 | ForearmRoll → WristCrank | 170.234, 23.904, 73.925 | −0.99840, −0.05658, 0.00155 | 0.35 … 2.85 |
+| J7 DM4310 p253/0 | ArmWrist → Gripper | 166.555, 88.794, 73.047 | 0.00124, −0.04930, −0.99878 | −3.10 … 3.10 |
 
-A minimal calibrated browser sequence is shown below. Repeat the engaged samples while following. Supply a new hand anchor after repositioning.
+**范围的含义**　STEP 给出装配位置，无法从单个静态模型确定编码器零点、线缆行程、每个机械硬止挡或实车安全区。表内是模型允许的关节范围，只有部分组合可用。需由设计方提供限位资料并逐轴标定。J2 的电机原点为 (−84.613, −162.427, 73.244) mm，29 齿等径带轮把运动传到平行的 p293 轴。J3 独立旋转，任何关节均不使用另一关节的负值代替。
 
-```jsonl
-{"type":"vr_arm","clutch":false}
-{"type":"vr_arm","position":[0.1,0.2,0.3],"clutch":true,"tracking_valid":true,"trigger":false}
-{"type":"vr_arm","position":[0.1,0.25,0.3],"clutch":true,"tracking_valid":true,"trigger":false}
-{"type":"vr_arm","clutch":false}
-```
+另有 p39 驱动的底座转台，轴为 +Z，通过 (−190, −137, 14.140) mm。求解器按位置协调转台，限幅 ±2.9 rad，在 `turntable_rad` 单列。锁定转台后七个电机各有独立广义坐标，导出姿态下 TCP 位姿雅可比秩为 6。六维末端任务有冗余解。两指和四连杆从动件不计入这七轴。
 
-The bridge reads `RM_ROOM_KEY` from the environment. Choose one source and optionally add `--http` for authenticated POST delivery. These examples assume a disposable simulator at the URL supplied in `SIM`.
+J6 通过 p228 的 32 mm 曲柄、p50 的 69.089 mm 连杆和 65 mm 机架驱动 ArmWrist。模型用 p50 孔位推算摇杆销偏移 (5.249, 36.228) mm，实际摇杆连接仍需核实。四杆按导出闭合分支求解，曲柄角与输出角不同。J7 过固定 −π/2 绕 X 的法兰后沿工具轴旋转。J4、J5 轴线保留 0.4 mm 错位。
+
+## 手柄跟随与净空
+
+[解析逆解](../arena/heavy_arm.py)沿安全路径选择前臂方位和仰角，解肩肘三角形、上臂扭转和摆转，再分解腕部。手柄 RFU 位移映射为 (Δ前, −Δ右, Δ上)。位置参考投影到待机小盒和相连的直线段。换段前先在交点停稳。待机 TCP 为 (205, −365, 40) mm。
+
+[控制器](../arena/heavy_vr.py)在离合接通后首个有效姿态记录手柄与当前工具方向。设 C 把 RFU 变到 FLU，方向目标为
+`C @ R_hand @ R_anchor.T @ C.T @ R_tool_anchor`。按当前前臂姿态求出 J5、四杆输出和 J7，连续展开 J5/J7 并限幅。无新旋转时保持已有目标。手柄角与电机角的对应关系随前臂姿态变化。J5 和 J6 改变工具指向，J7 绕工具轴转动。腕部绕机构自身轴旋转，TCP 有 105.29 mm 杠杆，转腕时实际爪尖会走弧线。查看 `ee_m` 与 `reference_m` 的差别。
+
+- 空载待机和第一段可连续转腕。以通道基准角为中心，J5 最大偏移 ±0.85 rad。J6 下界取基准与 1.48 的较小值，上界取 2.58 与基准加 0.85 的较小值。J7 绝对范围 ±3.10 rad，不能无限转圈。各轴还受总限位约束。
+- 已装头时令 `m = min(0.85, 0.19 + 8 max(0, |z − 0.267| − 0.060))`，z 为参考高度（m）。靠近枪口时 J5 和 J6 的正向增量上限为 m，J5 负向限为 −m。达到边界会显示腕部限幅。进入狭窄通道、抓放、搬运和归位时按 p42 姿态对准。持物运动允许绕横杆按路径滚转至 −0.45 rad。
+- 500 Hz 更新，参考平移上限 0.40 m/s，转腕合成目标约 2.15 rad/s。用 60 ms 窗口平滑关节和路径，七轴限制 3 rad/s、90 rad/s²。跟踪丢失、校准变化或无效矩阵时保持，150 ms 断流保护后需松开再接通离合。
+- V 切到腕部视角。跟随视角按 Shift+P 看画中画。虚拟相机固定在 J7 后 Gripper 的 (−36, 9, −81) mm，朝向 TCP (−0.4, 0, −105.288) mm，垂直视场 78°。[网格扫描](../tools/heavy_wrist_audit.py)涵盖自动路径、待机盒及两条空载上升段，最近镜头中心距离为 12.33 mm。采样不能证明连续空间处处无碰撞。
+
+## 浏览器与桥接
+
+浏览器先选驾驶席。运行 [桥接程序](../tools/vr_heavy_bridge.py)时通过环境变量 `RM_ROOM_KEY` 提供同一个房间密钥。可提前启动，等驾驶员按 Y。默认带密钥的连接作为旁路输入源保留浏览器驾驶权。它读取当前驾驶员 ID，提交 `seat`、`driver`，只能发送臂指令。房间仍校验驾驶员、模式、存活状态、来源互斥和全局 `profile:heavy` 调试锁。切回键鼠或离席释放输入源。若要独占空席可用 `--standalone`，无密钥房间仅支持独占。
 
 ```sh
-PY=.venv-Darwin/bin/python
-"$PY" tools/vr_heavy_bridge.py --url "$SIM" --room default --seat 2 \
-  --replay "$HEAVY_VR_CAPTURE"
-"$PY" tools/vr_heavy_bridge.py --url "$SIM" --seat 2 --http --mapper http://127.0.0.1:8767/api/state
-"$PY" tools/vr_heavy_bridge.py --url "$SIM" --seat 2 --zmq tcp://127.0.0.1:8130
+python -m tools.vr_heavy_bridge --seat 2 --room default --zmq tcp://127.0.0.1:8130
 ```
 
-Prefer the local tracker hub. With no explicit source the bridge selects `--zmq tcp://127.0.0.1:8130` and needs optional `pyzmq`. It subscribes to multipart topic `teleop_target`. Generic upstream JSON sources can use `--udp PORT` on loopback or `--ws URL`. Replay requires no tracker.
+- 驾驶员 WS 发送 `{"type":"heavy_control_mode","mode":"toggle"}`，也可指定 `vr_arm` 或 `kb_mouse`。HTTP 对应 `POST /api/heavy-control-mode`，正文为 `{"mode":"vr_arm"}` 等。
+- 臂流使用 WS 的 `type=vr_arm` 或 `POST /api/vr-arm`。HTTP 需要当前 WS hello 的 `id` 和 `debugToken` 分别作为 `X-Debugger-Id` 与 `X-Debugger-Token`，并沿用同一房间和密钥。成功表示服务端受理，完成状态看遥测。
+- 支持标准 `embodied.teleop_target/v1`、录制信封、Mapper 和直接 RFU 包。直接包包含 `clutch`、`position`、可选 `rotation` 3×3、`gripper`。50–90 Hz 发送，跨机保留源时间并校时。序号重复不刷新看门狗。`--gain` 只影响位置。发送 `enabled=false` 释放输入源。
+- 查看 `drive.arm` 和鉴权后 `/api/status` 的 `heavySeats["2"].arm` 或 `heavySeats["5"].arm`。重点字段为 `control_mode`、`arm_homing`、`drive_locked`、`joints`、`wrist_rotation`、`wrist_roll_offset`、`wrist_pitch_offset`、`tool_yaw_offset`、`vr`、`clamp_reason` 和 `holding_head`。三个偏移为显示用欧拉角，跨 ±π 应使用矩阵或连续电机角。结合部六维力和力矩见同席的 `dock_load`。
 
-* Direct and replay inputs default to 1×. Try `--gain 1.25` for a shorter reach. Mapper input defaults to 1/scale, assuming 0.3 if absent, so 30 mm of mapped motion gives a 100 mm request at the usual setting. An explicit gain replaces this multiplier. Use `--gain 1` to keep the mapper output unchanged. Keep mapper scale constant during a clutch.
-* Verify that the mapper on port 8767 reports changing rotation matrices. If `orientation` is false, enable it in the mapper or choose direct ZMQ. The bridge leaves the matrix intact. Use `--mapper-clock` only with trustworthy `receive_age_ms` when the mapper clock differs. This option preserves the reported age, adds the HTTP round trip, then stamps the sample on the bridge clock. Synchronize bridge and simulator wall clocks.
-* Transient input expiry and arm warnings are rate-limited in the log. A busy seat or network disconnect triggers a new WS hello and seat request with 0.25–5 s backoff. An interrupted replay stops to avoid repeating a transfer. After a real disconnect or watchdog hold, release and re-engage the clutch. Paused frames never supply a pose anchor. The 150 ms freshness and driver lease checks remain in force.
-
-## Manual motion and clearance
-
-源文件 `底盘放大版-3.STEP` 的 SHA-256 为 `15bcecadf4f1da72b109514947a921fb3796ec3a5051980f4261f3d525336487`。 **实体路径尚未通过。** 原始 STEP 网格显示腕部自碰撞。当前轨迹只供仿真和排查，不能下发实车。
-
-八轴机械臂通过 J6 四连杆闭环驱动腕部。夹爪以 `GRASP_PITCH = −10°` 抓住 p72，向车内抬升，保持模块水平。10.4 s 抓稳，13.7 s 提起，18.6 s 到槽口，19.8 s 锁紧，27.6 s 收臂。
-
-During capture, transport and withdrawal the hand follows `rz(SERVICE) @ ry(GRASP_PITCH)`. The head stays level at `rz(SERVICE)`. The weld rotates the head by +10° in the hand frame and translates its origin to keep the same p72 TCP. The four-bar uses the exported J6 branch with a 70 mm fixed link, 33 mm crank, 69.260378 mm coupler and 39 mm rocker. The two passive joints are solved from the crank angle.
-
-The reference speed limit is 0.40 m/s, reduced to 0.09 m/s within 50 mm of pickup. A 60 ms moving average smooths the reference. The controller limits the predicted joint step to 2.1 rad/s before filtering. The suite checks driven joint speeds and accelerations against 3 rad/s and 90 rad/s². Use `reference_m` for relative commands and `ee_m` for the actual jaw centre. The 6 mm alignment ring indicates proximity. Closure, joint rates, residual orientation and pad position still gate acquisition.
-
-In unloaded motion, yaw adds to J6 and pitch subtracts from J7. At the park point, offsets are limited to −0.015…+0.020 rad pitch and ±0.040 rad yaw. On the rise they expand to −0.025…+0.030 and ±0.050 rad and return to zero by 255 mm of travel. Elsewhere in the low box, during alignment, under load and at automatic handoff the offsets are zero. Press **0** to retract before leaving indexing mode.
-
-## Eye-in-hand mount
-
-The virtual eye follows the Gripper downstream of J7. The lens centre is (−44, 5, −93) mm relative to J7. It aims at the TCP (−0.4, −4, −117.288283) mm with a vertical field of view of 78°, near plane 2 mm and far plane 3 m. The operator and perception cameras remain separate.
-
-Run `.venv-Darwin/bin/python -B -m tools.heavy_wrist_audit`. Both UL3 seats are sampled every 50 ms during transfer, at 21 positions on each unloaded rise with nine angle pairs and two jaw states, and at 27 points in the park box with both jaw states. The table gives optical-centre distances to reduced meshes in mm.
-
-| Surface | Transfer | Manual rises | Standby box |
-|---|---:|---:|---:|
-| Frame | 17.854 | 14.878 | 32.597 |
-| ArmWrist | 64.086 | 64.097 | 69.242 |
-| JawB | 18.634 | 18.634 | 18.634 |
-| DetachHead | 12.032 | 117.971 | 336.736 |
-| PitchCradle | 35.620 | 149.934 | 342.338 |
-| Workbench | 72.721 | 69.750 | 67.064 |
-
-A 5 mm radius envelope leaves 7.032 mm at the closest sample. This check excludes brackets, cables and flex. The [raw STEP path audit](HEAVY_REPORT.md#路径限制) separately detects internal wrist intersections.
-
-## Coupling loads
-
-整车估算 22.825886 kg，四轮各 0.504070 kg，可拆件 1.862431 kg。p228 连接处底垫随 DetachHead 移动。若将其固定，p286 抽出 10 mm 即重叠 17,818.693 mm³。按 1350 kg/m³ 复合材料估算，改用 1120、1350、2700 kg/m³ 时分别为 178.18、214.77、429.54 g。重合的 p265 J1-J2侧板-2 去重一次（−74.909 g）。夹爪两套舵机各 54 g，按实体体积在壳体与舵盘间分摊，消除重复计重（−108 g）。p166、p69 沿 Y 修正 +0.150633 mm。
-
-Press **M** for the active load. During transport, the p72 reaction peaks at 18.857 N and 0.501 N·m. At the dock, the largest simulated wall impact gives 239.715 N of shear and 20.472 N·m of bending. See [mass properties, five load cases and test results](HEAVY_REPORT.md). The rigid grasp, 6 mm alignment assistance and 65 mm suspension compensation use simulator state. Physical slip and real headset tracking remain unverified.
+[实测与仿真假设](HEAVY_REPORT.md) · [腕部视角](screenshots/heavy/heavy-wrist.png) · [腕部画中画](screenshots/heavy/heavy-wrist-pip.png) · [握把近景](screenshots/heavy/heavy-wrist-grasp.png) · [夹持载荷](screenshots/heavy/heavy-vr.jpg) · [联锁及桥接测试](../tests/test_heavy_modes.py)

@@ -211,38 +211,18 @@ dialog dt{color:var(--accent)}
 }
 #performance [aria-pressed=true]{color:#9ff4db;background:#193e49}
 #track.videoBlocked::after{content:'裁判系统 · 图传暂停';position:absolute;inset:0;display:grid;place-items:center;color:#ffcf9e;background:#071320;pointer-events:none}
-#headControl{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:5px;width:max-content;max-width:calc(100vw - 2 * var(--gap));background:#0c1523f2;border:1px solid var(--line);border-radius:7px;pointer-events:auto;white-space:nowrap}
+#headControl{display:flex;align-items:center;gap:10px;padding:5px 10px 5px 5px;background:#0c1523f2;border:1px solid var(--line);border-radius:7px;pointer-events:auto;white-space:nowrap}
 #headButton{background:#17394b;color:#d5fcff;min-height:30px;padding:0 9px;border-radius:4px;font-weight:600}
 #headButton:hover:not(:disabled){background:#255568}
 #headState{color:var(--accent);font-weight:600}
 
-#armToggle,#armPanel button{min-height:29px;padding:0 7px;background:#8abfe714;border:1px solid var(--line)}
-#armToggle,#armPanel [data-arm=demo],#armPanel button[aria-pressed=true]{color:var(--accent);background:#163544}
-#armToggle:hover,#armPanel button:hover:not(:disabled){background:#255568}
-#surface:has(#armPanel:not([hidden])) :is(#telemetry,#keys){display:none}
-#surface #armPanel{
-  bottom:var(--gap);left:var(--gap);width:min(332px,calc(100% - 2 * var(--gap)));
-  max-height:calc(100% - 2 * var(--gap));overflow:auto;overscroll-behavior:contain;
-  padding:0 13px 12px;pointer-events:auto;z-index:2;font-size:12px;line-height:1.5;
-  scrollbar-width:thin;background:#0c1523f5
-}
-.arm-title{display:flex;align-items:center;gap:8px;position:sticky;top:0;background:#0c1523;padding:10px 0 7px;z-index:1}
-.arm-title strong{font-size:14px}
-#armMode,#armAxes output{color:var(--accent)}
-#armClose{margin-left:auto}
-#armStatus,#armLoad,#armPanel dt{color:var(--muted)}
-#armPanel dl{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;margin:8px 0}
-#armPanel dd{margin:0;text-align:right}
-#armAxes{border-block:1px solid var(--line);margin:9px 0;padding:6px 0}
-#armAxes label{display:grid;grid-template-columns:81px 1fr 51px;align-items:center;gap:6px;min-height:28px}
-#armAxes input{width:100%;min-width:0;accent-color:var(--accent);margin:0;touch-action:none}
-#armAxes output{text-align:right}
-.arm-buttons,.arm-views{display:grid;grid-template-columns:repeat(2,1fr);gap:5px}
-#armHead{width:100%;margin:5px 0}
-.arm-views{grid-template-columns:repeat(3,1fr);font-size:11px}
-#armPanel .arm-views button{padding:0 2px;white-space:normal}
-#armHint{color:#ffd396;margin-top:8px}
-@media(max-width:760px){
-  #surface #armPanel{bottom:8px;max-height:55%;width:min(332px,calc(100% - 2 * var(--gap)))}
-  #surface:has(#armPanel:not([hidden])) #radar{display:none}
-}
+#heavyMode{position:absolute;z-index:3;top:66px;left:50%;transform:translateX(-50%);display:grid;justify-items:center;gap:5px;pointer-events:none}
+#heavySwitch{pointer-events:auto;display:flex;align-items:center;gap:5px;padding:4px 9px 4px 4px;border:1px solid #70deda70;border-radius:9px;background:#091625f5;color:#b6cbdd;box-shadow:0 4px 16px #0004}
+#heavySwitch span{padding:6px 12px;font-weight:650;border-radius:5px;white-space:nowrap}
+#heavySwitch[aria-pressed=false] span:first-child{background:#83deff;color:#08233b}
+#heavySwitch[aria-pressed=true] span:nth-child(2){background:#6deacb;color:#092921}
+#heavySwitch:hover:enabled{border-color:#affff0}
+#heavyBadge{border-radius:5px;background:#081625e8;color:#e1f5ff;padding:4px 10px;font-size:12px;white-space:nowrap}
+#heavySwitch[aria-pressed=true]+#heavyBadge{color:#8ef3d5}
+#surface:has(#heavyMode:not([hidden])) #notice{top:150px}
+@media(max-width:1150px){#heavyMode{top:122px}#surface:has(#heavyMode:not([hidden])) #notice{top:208px}#heavyBadge{white-space:normal;width:min(86vw,300px);text-align:center}}

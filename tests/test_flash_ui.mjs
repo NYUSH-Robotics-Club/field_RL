@@ -539,8 +539,10 @@ test('live UL3 mixed built-ins run both EtherCAT tiers in Chrome without replaci
   assert.equal(tuned.model_key,'profile:heavy');
   inputs.length=0;
   await page.keyboard.down('w');
-  await until(()=>inputs.some(m=>m.velocity&&Math.abs(m.f-.55)<1e-5));
-  // A tuned Worker still sends SI targets, but transfer holds the brakes.
+  // The H interlock suppresses even a tuned Worker's SI targets.
+  const lockedAt=state.t;
+  await until(()=>state.t>lockedAt+.3);
+  assert.ok(inputs.every(m=>!m.f&&!m.l&&!m.r&&!m.fire&&!m.feed));
   assert.equal(arm().state,'PICKING');
   assert.ok(state.cars[2].v<.05);
   await page.keyboard.up('w');

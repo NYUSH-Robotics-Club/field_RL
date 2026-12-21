@@ -375,7 +375,7 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   await waitText('seatLabel','红方 02');await click('#seatBtn');
   assert.ok(await q('#navigation').isVisible());
   await page.keyboard.press('Escape');
-  assert.ok(inputs.some(msg=>msg.f===1&&msg.frame==='turret'));
+  assert.ok(inputs.some(msg=>msg.f===1&&msg.frame==='chassis'));
   assert.ok(inputs.some(msg=>msg.brake&&msg.frame==='turret'));
   let previous=0;
   for(const {f,l,r,boost,brake,frame,inSeq,...rest} of inputs){
@@ -643,15 +643,8 @@ test('Heavy CAD shares LOD buffers, interpolates the mechanism and releases each
   const eye=car.wristCamera,gripper=car.getObjectByName('Gripper').parent;
   assert.equal(eye.parent,gripper);
   vec(eye.position,new V(...arm.workspace.wrist_camera.position_m));
-  assert.equal(arm.joints.length,8);
-  near(spec.chassis.mass_kg,22.82588624541);
-  near(spec.groups.DetachHead.mass_kg,1.86243141834);
-  const rocker=car.getObjectByName('ArmWrist').parent;
-  const coupler=car.getObjectByName('WristCoupler').parent;
-  vec(rocker.localToWorld(new V(0,arm.four_bar.rocker_m,0)),
-    coupler.localToWorld(new V(arm.four_bar.coupler_m,0,0)));
   const before=eye.getWorldDirection(new V());
-  const rotated={...drive,arm:{...drive.arm,joints:{...joints,arm_j6:1.2,arm_j7:-1.2}}};
+  const rotated={...drive,arm:{...drive.arm,joints:{...joints,arm_tool_yaw:joints.arm_tool_yaw+.6}}};
   car.syncDrive(spec.chassis.hubs,rotated);
   const direction=eye.getWorldDirection(new V());
   assert.ok(direction.distanceTo(before)>.1);
@@ -673,10 +666,10 @@ test('Heavy CAD shares LOD buffers, interpolates the mechanism and releases each
   const head=car.getObjectByName('DetachHead').parent;
   vec(head.position,new V(...arm.stow_m));
   const pose={...drive,angle:[1,0,0,0],travel:[.01,0,0,0],arm:{
-    joints:{...joints,arm_base_yaw:.1},clamp:1,head_pose_local:arm.dock_m}};
+    joints,turntable_rad:.1,clamp:1,head_pose_local:arm.dock_m}};
   car.syncDrive(spec.chassis.hubs,pose,.5,drive);
   vec(head.position,new V(...arm.stow_m).lerp(new V(...arm.dock_m),.5));
-  near(car.getObjectByName('ArmBase').parent.rotation.z,(.1+joints.arm_base_yaw)/2);
+  near(car.getObjectByName('ArmBase').parent.rotation.z,(.1+arm.turntable.standby_rad)/2);
   near(car.getObjectByName('JawB').parent.rotation.x,-arm.finger_angle_rad/2);
   near(car.getObjectByName('Wheel0').parent.position.z,wheels[0].hub_m[2]+.005);
   near(car.getObjectByName('Wheel0').rotation.y,.5);
@@ -702,16 +695,6 @@ test('Heavy CAD shares LOD buffers, interpolates the mechanism and releases each
     .add(pp).applyQuaternion(yaw.quaternion));
   vec(new V(1,0,0).applyQuaternion(head.quaternion),
     new V(1,0,0).applyQuaternion(pitch.quaternion).applyQuaternion(yaw.quaternion));
-  // Follow ignores the service angle before latch, then follows yaw without pitch.
-  state.paused=true;
-  for(const mounted of [false,true]){
-    drive.arm.head_mounted=mounted;
-    drive.gimbal={joints:{yaw:mounted?Math.PI/2:arm.service_yaw_rad,pitch:.25}};
-    arena.update(state);draw();
-    const direction=arena.camera.getWorldDirection(new V());
-    direction.z=0;
-    vec(direction.normalize(),mounted?new V(0,1,0):new V(1,0,0));
-  }
   arena.setView(2);draw();
   for(const part of asset.parts)for(const other of arena.cars)
     assert.equal(other.getObjectByName(part.part).geometry,part.lite);

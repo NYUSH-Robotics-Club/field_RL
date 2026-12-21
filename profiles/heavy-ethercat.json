@@ -1,8 +1,8 @@
 {
   "name": "重装",
-  "chassis_mass_kg": 22.82588624541,
-  "spring_n_per_m": 5569,
-  "damping_ns_per_m": 174,
+  "chassis_mass_kg": 22.9539120694,
+  "spring_n_per_m": 5600,
+  "damping_ns_per_m": 175,
   "max_linear_mps": 1.6,
   "max_angular_radps": 2.2,
   "linear_accel_mps2": 2.4,

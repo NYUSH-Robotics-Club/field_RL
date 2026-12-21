@@ -4,10 +4,12 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createRequire} from 'node:module';
 import {createInterface} from 'node:readline';
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import test from 'node:test';
 
-test('Heavy CAD pickup, dock and return in Chrome',{skip:!process.env.OPERATOR_PYTHON,timeout:260000},async t=>{
+test('Heavy CAD pickup, dock and return in Chrome',{skip:!process.env.OPERATOR_PYTHON,timeout:220000},async t=>{
   const server=spawn(process.env.OPERATOR_PYTHON,['-c',`
 import asyncio, sys, tempfile
 from aiohttp.test_utils import TestServer
@@ -15,7 +17,7 @@ from arena.session import Room
 from server import application
 async def main():
     with tempfile.TemporaryDirectory() as folder:
-        async with TestServer(application(Room('ul3',folder,profile='mixed'))) as server:
+        async with TestServer(application(Room('ul3',folder,profile='mixed'),key='heavy-test')) as server:
             print(server.make_url('/'),flush=True)
             await asyncio.to_thread(sys.stdin.read,1)
 asyncio.run(main())
@@ -60,7 +62,7 @@ asyncio.run(main())
       await page.screenshot({path:dir+'/heavy-'+name+'.png'});
     }
   };
-  await page.goto(url);
+  await page.goto(url+'#key=heavy-test');
   async function seat(){
     await page.locator('#seatBtn').click();
     await page.locator('#cars .row:nth-child(3) button:first-child').click();
@@ -111,6 +113,64 @@ asyncio.run(main())
   await seat();
   await status('未装头');
   await frameHeavy();
+  const mode=page.locator('#heavySwitch');
+  assert.equal(arm.control_mode,'kb_mouse');
+  await page.keyboard.press('l');
+  await page.locator('#notice').filter({hasText:'按 Y 切换'}).waitFor();
+  assert.equal(arm.vr.clutch,false);
+  // Run the CLI against a real keyed Chrome session. Its companion connection
+  // must wait for the mode switch and never claim the browser's driving seat.
+  const owner=car.driver;
+  const folder=await mkdtemp(join(tmpdir(),'heavy-bridge-'));
+  const replay=join(folder,'motion.jsonl');
+  await writeFile(replay,Array.from({length:60},(_,seq)=>{
+    const a=Math.min(.45,seq*.025),c=Math.cos(a),s=Math.sin(a);
+    return JSON.stringify({received_unix:seq/60,topic:'teleop_target',data:{
+      seq,timestamp:seq/60,clutch:true,position:[0,0,0],rotation:[[c,-s,0],[s,c,0],[0,0,1]]}});
+  }).join('\n'));
+  const bridge=spawn(process.env.OPERATOR_PYTHON,
+    ['tools/vr_heavy_bridge.py','--url',url,'--seat','2','--replay',replay],
+    {cwd:new URL('../',import.meta.url),env:{...process.env,RM_ROOM_KEY:'heavy-test'},stdio:'inherit'});
+  const bridgeDone=once(bridge,'exit');
+  t.after(async()=>{if(bridge.exitCode===null)bridge.kill();await bridgeDone;await rm(folder,{recursive:true})});
+  await mode.click();
+  await until(()=>arm.vr.clutch&&arm.tool_yaw_offset>.2,8000);
+  assert.equal(car.driver,owner);
+  assert.equal((await bridgeDone)[0],0);
+  await until(()=>!arm.vr.connected);
+  await page.keyboard.press('y');
+  await until(()=>arm.control_mode==='kb_mouse'&&!arm.arm_homing);
+  assert.equal(car.driver,owner);
+  await mode.click();
+  await until(()=>arm.control_mode==='vr_arm');
+  await page.locator('#heavyBadge').filter({hasText:'仅机械臂可操作'}).waitFor();
+  await page.keyboard.down('w');
+  for(const key of ['q','Shift','Space','f','g','j','o'])await page.keyboard.press(key);
+  await page.mouse.click(800,500);
+  await page.keyboard.up('w');
+  assert.equal(await page.locator('#operatorHud').isVisible(),false);
+  assert.equal(car.drive.gimbal.shooter_allowed,false);
+  await page.keyboard.press('l');
+  await until(()=>arm.vr.clutch);
+  const initialPose=Object.values(arm.joints);
+  for(const [key,axis] of [['Period','tool_yaw_offset'],['BracketRight','wrist_pitch_offset'],['Quote','wrist_roll_offset']]){
+    await page.keyboard.down(key);
+    await until(()=>Math.abs(arm[axis])>.17,4500);
+    await page.keyboard.up(key);
+  }
+  await page.keyboard.press('m');
+  await page.keyboard.press('Shift+P');
+  await page.waitForTimeout(350);
+  await page.locator('#notice.on').waitFor({state:'hidden'});
+  await page.waitForTimeout(350);
+  await capture('rotation');
+  await page.keyboard.press('Shift+P');
+  await page.keyboard.press('m');
+  await page.keyboard.press('y');
+  await until(()=>arm.control_mode==='kb_mouse'&&arm.arm_homing);
+  await until(()=>!arm.arm_homing);
+  assert.ok(Object.values(arm.joints).every((v,i)=>Math.abs(v-initialPose[i])<1e-6));
+  assert.equal(arm.vr.clutch,false);
   const panel=page.locator('#sentryCombat');
   await page.keyboard.press('f');
   await page.locator('#notice').filter({hasText:'未装头：请先在装配区按 H 装头'}).waitFor();
@@ -150,6 +210,7 @@ asyncio.run(main())
   await page.locator('#wristInset').waitFor();
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   assert.equal(await page.locator('#track canvas').count(),1);
+  await capture('wrist-pip');
   await page.locator('#wristPip').click();
   await page.locator('#wristInset').waitFor({state:'hidden'});
   await page.locator('[data-camera="2"]').click();
@@ -158,24 +219,6 @@ asyncio.run(main())
   await capture('wrist');
   await page.keyboard.press('v');
   await page.locator('[data-camera="0"].selected').waitFor();
-  await page.locator('#armToggle').click();
-  assert.equal(await page.locator('#armAxes input[type=range]').count(),9);
-  await page.locator('#armTCP').filter({hasText:'mm'}).waitFor();
-  await page.locator('#armLinkage').filter({hasText:'°'}).waitFor();
-  const crank=page.locator('#armAxis6');
-  assert.equal(await crank.getAttribute('min'),'0.4');
-  assert.equal(await crank.getAttribute('max'),'2.85');
-  await crank.fill('1.8');
-  await until(()=>arm.manual&&Math.abs(arm.joints.arm_j6-1.8)<.001,5000);
-  assert.ok([arm.coupler_rad,arm.rocker_rad].every(Number.isFinite));
-  await page.locator('#armAxis8').fill('75');
-  await until(()=>Math.abs(arm.clamp-.75)<.001,5000);
-  await page.locator('[data-arm=demo]').click();
-  await until(()=>arm.manual_mode==='demo'&&arm.clamp<.1,5000);
-  await page.locator('[data-arm=exit]').click();
-  await until(()=>!arm.manual,5000);
-  await page.locator('#armClose').click();
-  await page.locator('#armPanel').waitFor({state:'hidden'});
   assert.equal(arm.head_mounted,false);
   assert.deepEqual(arm.stage_world,[-5.412,3.74,.403]);
   const start=arm.head_pose_local;
@@ -183,7 +226,7 @@ asyncio.run(main())
   await status('抓取中');
   await status('举升对位中');
   await page.waitForFunction(()=>document.querySelector('#headButton').disabled);
-  await until(()=>arm.progress>=.49);
+  await until(()=>arm.progress>=.60);
   assert.equal(arm.clamp,1);
   assert.ok(arm.head_pose_local[2]>start[2]+.01);
   if(process.env.HEAVY_SCREENSHOTS){
@@ -237,6 +280,8 @@ asyncio.run(main())
   assert.equal(errors.pop(),tooFar);
   assert.equal(arm.state,'STOWED');
   assert.deepEqual(arm.head_world,arm.stage_world);
+  await page.keyboard.press('y');
+  await until(()=>arm.control_mode==='vr_arm');
   // Keyboard fallback runs through the same WS input and VR telemetry.
   await page.keyboard.press('m');
   await panel.filter({hasText:'未连接'}).waitFor();
@@ -260,6 +305,8 @@ asyncio.run(main())
   await page.keyboard.press('i');
   await page.keyboard.press('l');
   await panel.filter({hasText:'未连接'}).waitFor();
+  await mode.click();
+  await until(()=>arm.control_mode==='kb_mouse'&&!arm.arm_homing);
   // In practice the physical latch is the only outstanding gate at spawn.
   await page.keyboard.press('m');
   for(const selector of ['#field','[data-timing=free]','#apply'])await page.locator(selector).click();
@@ -268,8 +315,11 @@ asyncio.run(main())
   await page.locator('#headButton:enabled').waitFor();
   await page.keyboard.press('m');
   await panel.filter({hasText:'未装头禁射 · 弹量 200/200'}).waitFor();
+  await until(()=>arm.at_stage&&!arm.drive_locked);
   await page.keyboard.press('h');
-  await status('已锁紧装头');
+  await until(()=>arm.state==='PICKING',5000);
+  await until(()=>arm.state==='MOUNTED');
+  await until(()=>arm.progress===1);
   await panel.filter({hasText:'42 mm · 已解锁'}).waitFor();
   await panel.filter({hasText:/结合部.*轴向.*剪切.*弯矩.*峰值/}).waitFor();
   if(process.env.HEAVY_SCREENSHOTS)await frameHeavy();
@@ -298,19 +348,29 @@ asyncio.run(main())
   await page.locator('#operatorHud').waitFor({state:'hidden'});
   // The keyboard sends the same RFU stream as the VR bridge. Return the
   // module to the table without using the automatic trajectory.
+  await mode.click();
+  await until(()=>arm.control_mode==='vr_arm');
   await page.keyboard.press('l');
   await until(()=>arm.vr.clutch);
   await page.keyboard.press('2');
   await until(()=>arm.dock_aligned);
   await page.keyboard.press('Enter');
   await until(()=>arm.holding_head);
+  await page.keyboard.press('y');
+  await page.locator('#notice').filter({hasText:'请先放下或锁紧模块'}).waitFor();
+  assert.equal(arm.control_mode,'vr_arm');
   await until(()=>car.drive.dock_load?.grip_n>14);
   if(process.env.HEAVY_SCREENSHOTS){
     await frameHeavy();
+    await page.locator('#notice.on').waitFor({state:'hidden'});
     await page.keyboard.press('m');
     await panel.filter({hasText:'夹持中'}).waitFor();
     await page.screenshot({path:'docs/screenshots/heavy/heavy-vr.jpg',quality:92});
     await page.keyboard.press('m');
+    await page.locator('#wristView').click();
+    await page.waitForTimeout(250);
+    await capture('wrist-grasp');
+    await page.locator('[data-camera="0"]').click();
   }
   await page.keyboard.press('1');
   await until(()=>Math.hypot(...arm.ee_m.map((x,i)=>x-arm.stow_tip[i]))<.005);

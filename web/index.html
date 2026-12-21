@@ -63,7 +63,6 @@
       <div id="headControl" hidden>
         <button id="headButton" aria-keyshortcuts="H">机械臂装头 / 拆头 (H)</button>
         <span id="headState" role="status"></span>
-        <button id="armToggle" aria-expanded="false" aria-controls="armPanel">机械臂调试台</button>
       </div>
       <button id="sentryToggle" aria-expanded="false" aria-controls="sentryPanel" aria-keyshortcuts="M">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M4 16l5-3m11 3-5-3"/></svg>
@@ -77,29 +76,13 @@
     <div class="reading"><div><b id="speed">0.00</b><small>m/s</small></div><div class="yaw"><span>角速度</span><div><strong id="yaw">0.00</strong> rad/s</div></div></div>
     <div class="output"><svg><use href="#bolt"/></svg><span>驱动输出</span><div class="meter"><div id="power"></div></div><span id="pct">0%</span></div>
   </div>
-  <aside id="armPanel" class="slab" aria-label="重装机械臂调试台" hidden>
-    <div class="arm-title"><strong>机械臂调试台</strong><span id="armMode"></span><button id="armClose">收起</button></div>
-    <div id="armStatus"></div>
-    <dl>
-      <dt>TCP · XYZ</dt><dd id="armTCP"></dd>
-      <dt>抓取误差</dt><dd id="armError"></dd>
-      <dt>J6 四连杆</dt><dd id="armLinkage"></dd>
-    </dl>
-    <div id="armLoad"></div>
-    <div id="armAxes"></div>
-    <div class="arm-buttons">
-      <button data-arm="standby">待机位</button><button data-arm="exported">CAD 导出位</button>
-      <button data-arm="pick">工作台抓取位</button><button data-arm="dock">云台对接位</button>
-      <button data-arm="demo">8 轴巡检演示</button><button data-arm="exit">退出手动 / 归位</button>
-    </div>
-    <button id="armHead">装头 / 拆头 (H)</button>
-    <div class="arm-views">
-      <button id="armWire">工作区线框 (I)</button><button id="armWrist">腕部视角 (V)</button>
-      <button id="armPip">画中画 (Shift+P)</button>
-    </div>
-    <div id="armHint" role="status"></div>
-  </aside>
   <div id="radar" class="slab"><div class="map-caption"><strong id="scoreMetric">场地概览</strong><span id="count"></span></div><canvas id="mini" width="480" height="300"></canvas></div>
+  <div id="heavyMode" hidden>
+    <button id="heavySwitch" aria-pressed="false" aria-keyshortcuts="Y" title="切换重装控制模式 (Y)">
+      <span>键鼠控车</span><span>VR 控臂</span><kbd>Y</kbd>
+    </button>
+    <div id="heavyBadge" role="status"></div>
+  </div>
   <div id="wristInset" hidden><span>腕部 · 6 mm</span></div>
   <div id="views" role="group" aria-label="相机视角"><button id="operatorBtn" title="选手端视角 (O)">操作手 <kbd>O</kbd></button><button data-camera="1">车载</button><button class="selected" data-camera="0">跟随</button><button data-camera="2">全场</button>
     <button id="wristView" data-camera="3" title="腕部视角 (V)" hidden>腕部视角</button>
@@ -248,7 +231,8 @@
    <dt class="nav-only" hidden>地面导航</dt><dd class="nav-only" hidden>UL 3V3 红方 01 驾驶员按 C 选择 Odin1 导航模式。哨兵房主换车或观战后仍可按 C 管理红方 01。驾驶红方 01 时按移动键或空格即可接管。</dd>
    <dt>操作手</dt><dd>O 进入或离开固定车载视角，Esc 返回。RMUC 云台驾驶席按 U 切换视觉打符，哨兵仅记录开关状态。其他席位按 U 叠加队内状态。F 切换全屏。</dd>
    <dt>装甲视觉</dt><dd>操作手视角按 N 开关检测框和 200 毫秒预测标记。驾驶哨兵或过洞步兵时，J 只切换辅瞄状态，暂不控制云台。</dd>
-   <dt>驾驶</dt><dd>W / S 前进后退　A / D 左右平移。跟随与操作手视角均以云台朝向为前方，重装未装头时以底盘为准。</dd>
+   <dt>重装</dt><dd>Y 切换键鼠控车与 VR 控臂。键鼠模式按 H 自动装拆。VR 模式按 L 点动，方向键和 PgUp / PgDn 平移，分号与单引号滚转，[ ] 俯仰，逗号与句号偏航。V 切腕部视角，Shift+P 开画中画，I 看工作区，M 看关节。放稳或锁紧模块后按 Y 归位。</dd>
+   <dt>驾驶</dt><dd>W / S 前进后退　A / D 左右平移</dd>
    <dt>转向</dt><dd>Q / E 车体向左或向右旋转</dd>
    <dt>速度</dt><dd>按住 Shift 加速，空格刹车</dd>
    <dt class="cross-only">发射</dt><dd class="cross-only">驾驶时按 G 供弹，按 F 发射。拨弹电机把弹丸送上弹链，摩擦轮转动即击发。判伤按 2027 赛季规则手册执行。</dd>
