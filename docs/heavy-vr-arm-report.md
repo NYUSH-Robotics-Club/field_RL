@@ -4,7 +4,7 @@
 
 ## Operator controls
 
-Select a CAD Heavy seat. In the default UL3 mixed lineup the zero-based Heavy seats are 2 and 5. Open **M** to see link state, the measured tool centre in vehicle FLU metres, all seven joint angles, jaw state and latch status. **O** shows the latch, VR link, clamp reason, ammunition, heat and module state in the operator HUD. Leave O before using **L** or **I**. **I** toggles the current operating volume. The sphere marks the projected command, amber for a clamp. The ring at the dock pickup point turns green within 6 mm.
+Select a CAD Heavy seat. In the default UL3 mixed lineup the zero-based Heavy seats are 2 and 5. Open **M** to see link state, the measured tool centre in vehicle FLU metres, all eight driven joint angles, jaw state and latch status. **O** shows the latch, VR link, clamp reason, ammunition, heat and module state in the operator HUD. Leave O before using **L** or **I**. **I** toggles the current operating volume. The sphere marks the projected command, amber for a clamp. The ring at the dock pickup point turns green within 6 mm.
 
 | Input | Result |
 |---|---|
@@ -20,7 +20,7 @@ Select a CAD Heavy seat. In the default UL3 mixed lineup the zero-based Heavy se
 
 In UL3, start beside your own workbench. Press **L**, then **1**. When the tool reaches `stow_tip`, press **Enter** and wait for **夹持中**. Press **2**, wait for **已对准**, then press **Enter** to latch. The server confirms the installation with the referee on the same step. Press **0** to withdraw through the slot and return to standby, then **L**. An extended arm inhibits firing. In a match press **J** to exchange 10 gold for one round. Press **F** or use the left mouse button in **O** to fire.
 
-To return the head, drive back to the original workbench pose. Use **2**, close the jaws, use **1**, then open on the table and press **0** to retract. A release in transit retains the load. Re-engage and open again at the destination. The gripper stays closed on tracking loss while carrying. **H** can finish a partial transfer. A complete automatic stroke including withdrawal takes 25 seconds.
+To return the head, drive back to the original workbench pose. Use **2**, close the jaws, use **1**, then open on the table and press **0** to retract. A release in transit retains the load. Re-engage and open again at the destination. The gripper stays closed on tracking loss while carrying. **H** can finish a partial transfer. A complete automatic stroke including withdrawal takes 27.6 seconds.
 
 ## Input contract
 
@@ -62,60 +62,35 @@ Prefer the local tracker hub. With no explicit source the bridge selects `--zmq 
 
 ## Manual motion and clearance
 
-The manual reference tops out at 0.40 m/s. It slows to 0.09 m/s within 50 mm of pickup to leave suspension compensation room. The controller estimates joint travel for each 2 ms reference step and reduces the step above 2.1 rad/s. A 60 ms moving average limits acceleration on reversals. The test suite measures the resulting joints against 3 rad/s and 90 rad/s². The automatic H timing is unchanged.
+源文件 `底盘放大版-3.STEP` 的 SHA-256 为 `15bcecadf4f1da72b109514947a921fb3796ec3a5051980f4261f3d525336487`。 **实体路径尚未通过。** 原始 STEP 网格显示腕部自碰撞。当前轨迹只供仿真和排查，不能下发实车。
 
-A 500 Hz reference-only sweep from the first to the last waypoint of each route in UL1 and UL3 reached 0.40 m/s. The largest joint speed and acceleration across these six nominal sweeps were 2.024 rad/s and 67.64 rad/s² rounded up. These measurements exclude physical suspension motion and simultaneous hand rotation. The VR tests separately check the simulated round trip, wrist and direction reversals.
+八轴机械臂通过 J6 四连杆闭环驱动腕部。夹爪以 `GRASP_PITCH = −10°` 抓住 p72，向车内抬升，保持模块水平。10.4 s 抓稳，13.7 s 提起，18.6 s 到槽口，19.8 s 锁紧，27.6 s 收臂。
 
-`solve(arm, grip)` keeps the original level, keyed pose. With offsets, J6 rotates about the flange on that same curve. `reference_m` is the stopping reference and `ee_m` is the physical jaw centre, displaced by pitch on the 105.3 mm lever. Use the reference for relative commands. The 6 mm ring uses the actual TCP and nearest seat. Green indicates proximity. Finger closure, pose and velocity checks still govern ownership.
+During capture, transport and withdrawal the hand follows `rz(SERVICE) @ ry(GRASP_PITCH)`. The head stays level at `rz(SERVICE)`. The weld rotates the head by +10° in the hand frame and translates its origin to keep the same p72 TCP. The four-bar uses the exported J6 branch with a 70 mm fixed link, 33 mm crank, 69.260378 mm coupler and 39 mm rocker. The two passive joints are solved from the crank angle.
 
-A retracted jaw can intersect the frame at −0.15 rad pitch in the reduced mesh. The park envelope therefore allows −0.025…+0.10 rad pitch and ±0.10 rad yaw. During the unloaded rise it expands to −0.10…+0.15 and ±0.28 rad respectively. Offsets slew at up to 1.1 rad/s before filtering. They taper to zero by 255 mm of reference travel from park, before the crossing and receiver. The low box away from park, automatic handoff, latch alignment and rigidly welded carry all use keyed orientation. Return to park and centre with **0** before exiting L. The [existing clearance survey](HEAVY_REPORT.md) and the frame proximity below leave little room for widening the transfer corridors.
+The reference speed limit is 0.40 m/s, reduced to 0.09 m/s within 50 mm of pickup. A 60 ms moving average smooths the reference. The controller limits the predicted joint step to 2.1 rad/s before filtering. The suite checks driven joint speeds and accelerations against 3 rad/s and 90 rad/s². Use `reference_m` for relative commands and `ee_m` for the actual jaw centre. The 6 mm alignment ring indicates proximity. Closure, joint rates, residual orientation and pad position still gate acquisition.
+
+In unloaded motion, yaw adds to J6 and pitch subtracts from J7. At the park point, offsets are limited to −0.015…+0.020 rad pitch and ±0.040 rad yaw. On the rise they expand to −0.025…+0.030 and ±0.050 rad and return to zero by 255 mm of travel. Elsewhere in the low box, during alignment, under load and at automatic handoff the offsets are zero. Press **0** to retract before leaving indexing mode.
 
 ## Eye-in-hand mount
 
-Attach a short drop bracket to the aft face of the **rotating Gripper housing after J7**, above the finger pivots. Offset the lens 9 mm left of centre to clear the chassis at the inboard corner of the jog box. A centred lens left only 3.59 mm at one corner. The J6 and J7 origins coincide. In gripper-local FLU, +X follows the p42 bar toward the muzzle, +Y points left and +Z points up when level. An attachment upstream of J7 would lose tool yaw.
+The virtual eye follows the Gripper downstream of J7. The lens centre is (−44, 5, −93) mm relative to J7. It aims at the TCP (−0.4, −4, −117.288283) mm with a vertical field of view of 78°, near plane 2 mm and far plane 3 m. The operator and perception cameras remain separate.
 
-| Dimension | Recommended optical geometry |
-|---|---|
-| Lens centre relative to the common origin | **(−36, +9, −81) mm** |
-| Lens centre relative to the grip TCP | **(−36, +9, +24.3) mm** |
-| Aim and working distance | (0, 0, −105.3) mm, 44.36 mm from lens |
-| Local pitch, yaw, roll | **−33.22°, −14.04°, 0°** |
-| Rectified field of view | **78° vertical**, 110.43° horizontal at 16∶9 |
-| Browser rendering | 2 mm near plane, 3 m far plane, same WebGL renderer with scissor for PiP |
+Run `.venv-Darwin/bin/python -B -m tools.heavy_wrist_audit`. Both UL3 seats are sampled every 50 ms during transfer, at 21 positions on each unloaded rise with nine angle pairs and two jaw states, and at 27 points in the park box with both jaw states. The table gives optical-centre distances to reduced meshes in mm.
 
-[Eye-in-hand at pickup](screenshots/heavy/heavy-wrist-grasp.png) · [Follow view with wrist PiP](screenshots/heavy/heavy-wrist-pip.png)
-
-The aim passes between the two pads. The eye and jaws inherit the same interpolated seven joints. Both wrist views draw a 6 mm radius target ring even with the workspace hidden. The existing operator and simulated sensor cameras remain separate.
-
-Run `.venv-Darwin/bin/python -m tools.heavy_wrist_audit` for [lens-to-triangle distances](../tools/heavy_wrist_audit.py). The nominal red UL3 workbench sweep samples H every 50 ms, then 21 positions on each unloaded rise with nine pitch/yaw combinations and both jaw states. The low standby box is sampled on a 3 × 3 × 3 grid with the tool keyed, both jaw states and the head in either seat. The audit uses the MuJoCo bench mesh and reduced `heavy.glb` meshes for the robot. In the 756 sampled rise configurations, no gripper or jaw edge crossed a frame, receiver or detached-head triangle. Values are minimum distances from the optical centre in mm.
-
-| Surface | H stroke | Manual rises | Standby box |
+| Surface | Transfer | Manual rises | Standby box |
 |---|---:|---:|---:|
-| Frame | 14.934 | 10.843 | 8.299 |
-| Forearm (ArmUpper) | 12.997 | 21.702 | 58.474 |
-| ArmWrist | 56.946 | 56.946 | 57.278 |
-| Nearest jaw | 12.601 | 12.601 | 12.601 |
-| DetachHead including p42 | 19.710 | 57.451 | 199.826 |
-| PitchCradle including magazine | 43.742 | 109.940 | 206.949 |
-| Workbench | 100.338 | 88.406 | 102.959 |
+| Frame | 17.854 | 14.878 | 32.597 |
+| ArmWrist | 64.086 | 64.097 | 69.242 |
+| JawB | 18.634 | 18.634 | 18.634 |
+| DetachHead | 12.032 | 117.971 | 336.736 |
+| PitchCradle | 35.620 | 149.934 | 342.338 |
+| Workbench | 72.721 | 69.750 | 67.064 |
 
-A 5 mm radius lens envelope leaves 3.299 mm at the tightest sample. Prefer a remote sensor board with a miniature close-focus head. Confirm the full bracket, fasteners, cable bend radius, suspension travel and swept clearances against the full STEP assembly before fabrication. Sampling omits intermediate poses, arbitrary parking errors and dynamic flex. Reduced link triangles also overlap around the wrist assembly even in the original keyed pose. Resolve those interfaces against the source CAD. The lens survey alone cannot certify the installation.
-
-Strain-relieve the lead on the housing, leave separate service loops for J7 and J6, then clip it along the outboard forearm and upper arm, away from jaw pivots and magazine guides. Allow slack at swivel, elbow and shoulder. Check both hard stops for cable twist. A secondary wide overview can mount on a fixed gantry above and outboard of the shoulder, aimed across the table and receiver. Survey that bracket separately.
+A 5 mm radius envelope leaves 7.032 mm at the closest sample. This check excludes brackets, cables and flex. The [raw STEP path audit](HEAVY_REPORT.md#路径限制) separately detects internal wrist intersections.
 
 ## Coupling loads
 
-按 **M** 查看 p42 夹持载荷或锁紧后的结合部读数。去除左后轮外侧悬空的 p80 后，整车估算 22.95391206940 kg。黑色模块及握把共 1.65227524052 kg，重心相对 p25 底面为 (40.062, −5.314, 57.730) mm。白色弹舱、设备舱及桁架留在云台。夹持峰值为 18.694 N、0.629 N·m。[五类工况与结构建议](HEAVY_REPORT.md#装头连接结合部受力分析与实车结构建议)列出静载、入槽、行驶冲击、云台和发射的实测仿真反力。撞墙的剪切及弯矩峰值分别达 289.833 N 和 24.946 N·m。
+整车估算 22.825886 kg，四轮各 0.504070 kg，可拆件 1.862431 kg。p228 连接处底垫随 DetachHead 移动。若将其固定，p286 抽出 10 mm 即重叠 17,818.693 mm³。按 1350 kg/m³ 复合材料估算，改用 1120、1350、2700 kg/m³ 时分别为 178.18、214.77、429.54 g。重合的 p265 J1-J2侧板-2 去重一次（−74.909 g）。夹爪两套舵机各 54 g，按实体体积在壳体与舵盘间分摊，消除重复计重（−108 g）。p166、p69 沿 Y 修正 +0.150633 mm。
 
-## Geometry and limits
-
-- p42 横杆沿局部 X，截面 10 × 10 mm。相对模块基准的抓点为 (14, 0, 127) mm，双爪绕轴对称闭合 0.4198018 rad。初始胶垫至握把每侧 26.15 mm。6 mm 是接近指示范围，实际夹取还会检查两指闭合、姿态、速度和横向误差。错误夹取会暂停。刚性抓持约束给出合力和合矩，未模拟胶垫打滑。
-- 车体 FLU 下中立对接基准为 (0, −1, 218.139814) mm。装配时云台偏航 −0.55 rad。通过 **I** 查看工作台进出、搬运和水平插入路径，手动参考速度上限 0.40 m/s。使用动态的 stow_reference 与 dock_tip 发送目标，stow_tip 已含悬架补偿。
-- 两端停稳后再开合。**H** 的优化轨迹在 10.4 s 抓稳、13.7 s 提起、18.6 s 到槽口、19.7 s 锁紧、25 s 归位。标称关节速度和加速度峰值分别为 1.194 rad/s、14.93 rad/s²。收臂后通过避让扇区限制俯仰，避免弹舱或枪口扫到手臂。
-- VR 客户端需移动到 arm.park_grip_m，再释放离合并退出。停在槽口时仍禁止发射。键盘使用 **0** 完成同一段退回。自动与手动均以实际锁紧状态通知裁判。
-
-## Verification
-
-[VR tests](../tests/test_heavy_vr_arm.py) cover calibrated packets, capture, tracking loss, clamping and return. [Workbench tests](../tests/test_heavy_workbench.py) exercise both teams, parking errors and firing. [Chrome tests](../tests/test_heavy_ui.mjs) use a real browser and simulated hardware. An isolated 1536 × 960 Chrome run with PiP enabled reported 60 FPS at each of six HUD readings 850 ms apart. Concurrent browser tests can lower that rate. No real headset or physical robot was used in this validation.
-
-[手柄夹持画面](screenshots/heavy/heavy-vr.jpg) · [工作区](screenshots/heavy/heavy-workspace.png) · [操作手视角](screenshots/heavy/heavy-operator.png)
+Press **M** for the active load. During transport, the p72 reaction peaks at 18.857 N and 0.501 N·m. At the dock, the largest simulated wall impact gives 239.715 N of shear and 20.472 N·m of bending. See [mass properties, five load cases and test results](HEAVY_REPORT.md). The rigid grasp, 6 mm alignment assistance and 65 mm suspension compensation use simulator state. Physical slip and real headset tracking remain unverified.

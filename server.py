@@ -33,7 +33,7 @@ SLOT = web.RequestKey('room_slot', RoomSlot) if hasattr(web, 'RequestKey') else 
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger("rm-sim")
-ALLOWED = {"vr_arm", "heavy_head", "lineup", "vision", "armorVision", "armorAssist", "profile", "input", "seat", "field",
+ALLOWED = {"vr_arm", "heavy_head", "heavy_arm_manual", "lineup", "vision", "armorVision", "armorAssist", "profile", "input", "seat", "field",
            "pause", "reset", "record", "replay", "seek", "timing", "practiceBall", "navigation",
            "vehicle", "relief", "targetMode", "revive", "heatMode", "exchange", "performance",
            "buyAmmo", "buyRevive", "ping"}
@@ -213,7 +213,7 @@ def application(room, key="", open_url=None, peer=None, public_origin=None, allo
                     # or reset. Keep queue headroom for commands and joins/quits.
                     if payload['type'] != 'vr_arm' and len(msg.data.encode()) > 2048:
                         raise ValueError()
-                    if payload['type'] in ('input', 'ping', 'vr_arm'):
+                    if payload['type'] in ('input', 'ping', 'vr_arm', 'heavy_arm_manual'):
                         inputs += 1
                         if inputs > 160 or room.queue.qsize() >= 3900:
                             continue

@@ -402,10 +402,13 @@ class Room:
         self.bind_navigation()
         self.round_id += 1
 
-    def release_arm(self, uid):
+    def release_arm(self, uid, *, leave=True):
         seat = self.members.get(uid, -1)
         if self.world and 0 <= seat < len(self.world.carts):
-            vr = getattr(self.world.carts[seat], 'vr', None)
+            car = self.world.carts[seat]
+            if leave and getattr(car, 'manual_arm', None):
+                car.exit_manual()
+            vr = getattr(car, 'vr', None)
             if vr and vr.last is not None:
                 vr.exit()
         if uid == self.arm_lease:
@@ -488,16 +491,20 @@ class Room:
             return
         if op in ('armorVision', 'armorAssist'):
             return self._armor_command(uid, msg)
-        if op in ('heavy_head', 'vr_arm'):
+        if op in ('heavy_head', 'vr_arm', 'heavy_arm_manual'):
             seat = self.members[uid]
             if (seat < 0 or self.cursor is not None or self.pending or self.paused
                     or self.world.ended or not self.world.alive(seat)
                     or not hasattr(self.world.carts[seat], 'heavy_head')):
                 raise ValueError('请在驾驶重装时操作机械臂')
             car = self.world.carts[seat]
-            if op == 'vr_arm':
-                if self.loading or self.fault or car.disabled:
-                    raise ValueError('请等待重装驾驶席就绪')
+            if self.loading or self.fault or car.disabled:
+                raise ValueError('请等待重装驾驶席就绪')
+            if op == 'heavy_arm_manual':
+                if msg.get('seat') != seat or type(msg['seat']) is not int:
+                    raise ValueError('机械臂驾驶席已变更')
+                car.arm_command(msg.get('action'), msg.get('axis'), msg.get('value'))
+            elif op == 'vr_arm':
                 # Compare both source clocks at ingress. The watchdog charges
                 # queue time once, against the original monotonic receipt.
                 queued = time.monotonic()-when if self.realtime else 0.
@@ -509,9 +516,9 @@ class Room:
                     self.arm_lease = uid
                 car.vr.accept(car, msg, when, time.time()-queued)
                 if msg.get('enabled') is False:
-                    self.release_arm(uid)
+                    self.release_arm(uid, leave=False)
             elif car.heavy_head(msg.get('action', 'toggle')):
-                self.release_arm(uid)
+                self.release_arm(uid, leave=False)
             elif car.hint:
                 raise ValueError(car.hint)
             return

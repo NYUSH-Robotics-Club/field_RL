@@ -778,7 +778,7 @@ function armOverlay(base,arm){
   root.name='HeavyWorkspace';
   base.workspaceOverlay=root;
   const line=new T.LineBasicMaterial({color:cyan,transparent:true,opacity:.32,depthWrite:false});
-  const nominal=arm.workspace.paths.stow.at(-1);
+  const [approach,nominal]=arm.workspace.paths.stow.slice(-2);
   function wire(cells){
     const points=[];
     const edge=(p,q)=>points.push(new V(...p),new V(...q));
@@ -797,7 +797,7 @@ function armOverlay(base,arm){
     const mesh=add(root,new T.LineSegments(new T.BufferGeometry().setFromPoints(points),line));
     // Move the pickup and approach vertices to the per-seat route. Keep
     // the crossing height and the dock fixed for both floor and UL3.
-    const pickup=points.flatMap((p,i)=>p.x===nominal[0]?[i]:[]);
+    const pickup=points.flatMap((p,i)=>p.equals(new V(...nominal))||p.equals(new V(...approach))?[i]:[]);
     return {mesh,points,pickup};
   }
   const layers=Object.entries(arm.workspace.cells).map(([key,cells])=>[key,wire(cells)]);
@@ -812,7 +812,7 @@ function armOverlay(base,arm){
       const [x,y,z]=state.stow_tip,position=mesh.geometry.attributes.position;
       for(const i of pickup){
         const p=points[i];
-        position.setXYZ(i,x,p.y+y-nominal[1],p.z===nominal[2]?z:p.z);
+        position.setXYZ(i,p.x+x-nominal[0],p.y+y-nominal[1],p.z+z-nominal[2]);
       }
       position.needsUpdate=true;
       mesh.geometry.computeBoundingSphere();
@@ -830,22 +830,27 @@ function mountArm(base,parents,arm){
     overlay?.(state);
   };
   let pivot=base;
+  const bar=arm.four_bar;
   const joints=arm.joints.map(j=>{
+    if(j.node==='Gripper'){
+      parents.WristCoupler=add(pivot,new T.Group(),bar.crank_m,0,0);
+      pivot=parents.ArmWrist=add(parents.ForearmRoll,new T.Group(),pivot.position.x+bar.ground_m,0,0);
+    }
     pivot=add(pivot,new T.Group(),...j.pivot_m);
     parents[j.node]=pivot;
     return {pivot,axis:new V(...j.axis),key:j.name};
   });
-  // J6 and J7 share an origin. Aim along gripper +X at the p42 grip
-  // centre, preserving the hand's roll through the entire joint chain.
+  // Aim from the J7 flange at the calibrated p72 pad centre.
   const mount=arm.workspace?.wrist_camera;
   const eye=base.wristCamera=new T.PerspectiveCamera(mount?.vertical_fov_deg??78,1,.002,3);
   eye.name='HeavyWristCamera';
   eye.position.fromArray(mount?.position_m??[-.036,.009,-.081]);
   eye.up.copy(Z);
-  eye.lookAt(0,0,-arm.tool_drop_m);
+  eye.lookAt(...arm.tcp_m);
   parents.Gripper.add(eye);
   const ring=base.wristRing=make(base,new T.TorusGeometry(.006,.00038,8,48),
     new T.MeshBasicMaterial({transparent:true,depthTest:false,depthWrite:false}));
+  ring.rotation.set(0,arm.grasp_pitch_rad,arm.service_yaw_rad,'ZYX');
   ring.renderOrder=100;
   ring.visible=false;
   const head=parents.DetachHead=add(base,new T.Group(),...arm.stow_m);
@@ -856,7 +861,15 @@ function mountArm(base,parents,arm){
   return (to,t,from=to)=>{
     for(const [i,{pivot,axis,key}] of joints.entries()){
       const end=to?.joints[key]??arm.standby_rad[i];
-      pivot.quaternion.setFromAxisAngle(axis,lerp(from?.joints[key]??end,end,t)+(pivot===parents.Gripper?arm.tool_index_rad:0));
+      const angle=lerp(from?.joints[key]??end,end,t);
+      pivot.quaternion.setFromAxisAngle(axis,angle);
+      if(pivot===parents.WristCrank){
+        const x=bar.crank_m*Math.cos(angle)-bar.ground_m,y=bar.crank_m*Math.sin(angle);
+        const r=Math.hypot(x,y),d=bar.rocker_m;
+        const rocker=Math.atan2(y,x)+bar.branch*Math.acos((r*r+d*d-bar.coupler_m**2)/(2*d*r));
+        parents.ArmWrist.rotation.z=rocker-Math.PI/2;
+        parents.WristCoupler.rotation.z=Math.atan2(d*Math.sin(rocker)-y,d*Math.cos(rocker)-x)-angle;
+      }
     }
     if(to?.stow_tip&&to.dock_tip&&to.ee_m){
       const distance=p=>Math.hypot(...p.map((x,i)=>x-to.ee_m[i]));
@@ -988,7 +1001,7 @@ function articulatedRobot(asset,car,number,chassis){
     headGroup.quaternion.setFromAxisAngle(pitchAxis,from?.pitch??0)
       .slerp(target.setFromAxisAngle(pitchAxis,joints?.pitch??0),t);
     if(syncArm&&drive?.arm?.head_mounted){
-      // Keep the p25 datum fixed in the p19 frame even between snapshots.
+      // Keep the p286 datum fixed in the pitch frame even between snapshots.
       const head=parents.DetachHead;
       head.quaternion.copy(yawGroup.quaternion).multiply(headGroup.quaternion);
       head.position.fromArray(chassis.arm.dock_m).sub(new V(...pitchPivot))
@@ -1597,7 +1610,12 @@ export class Arena{
       if(focus.cameraMount)cam.up.applyQuaternion(quat);
       cam.lookAt(dir.applyQuaternion(quat).add(cam.position));
     }else{
-      dir.set(1,0,0).applyQuaternion(focus.quaternion);dir.z=0;dir.normalize().applyAxisAngle(Z,this.orbit);
+      // Use the same interpolated yaw as the visible turret, without pitch or roll.
+      // Detached Heavy is parked at the service angle and drives chassis-forward.
+      dir.set(1,0,0);
+      if(focus.turret&&(focus.profile!=='heavy'||focus.currDrive?.arm?.head_mounted))
+        dir.applyQuaternion(focus.turret.yawGroup.quaternion);
+      dir.applyQuaternion(focus.quaternion);dir.z=0;dir.normalize().applyAxisAngle(Z,this.orbit);
       const elev=.51+this.pitch;
       cam.position.copy(focus.position).addScaledVector(dir,-this.dist*Math.cos(elev));cam.position.z+=this.dist*Math.sin(elev)+.17;
       // Reduce look-ahead when zooming in so the taller vehicle and both

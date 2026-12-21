@@ -24,7 +24,7 @@
       [
         -0.06799999624,
         -0.08044710553,
-        0.21813981509
+        0.2181398151
       ],
       [
         0.26872450113,
@@ -46,7 +46,7 @@
         0.0,
         1.0
       ],
-      "basis": "p44 / p287"
+      "basis": "p103 / p212"
     },
     "pitch": {
       "node": "PitchCradle",
@@ -60,7 +60,7 @@
         -1.0,
         0.0
       ],
-      "basis": "p19 / p173 shaft in yaw-neutral FLU"
+      "basis": "p312 / p219 shaft in yaw-neutral FLU"
     }
   }
 }

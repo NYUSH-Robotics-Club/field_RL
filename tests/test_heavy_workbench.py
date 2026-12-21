@@ -82,8 +82,8 @@ class WorkbenchTests(unittest.TestCase):
             w.step([STOP]*6)
             for c in w.heavies:
                 self.assertEqual(c.phase, tick+1)
-                self.assertLess(abs(c.joint_rates[:7]).max(), 3.)
-                self.assertLess(abs(c.joint_accel[:7]).max(), 90.)
+                self.assertLess(abs(c.joint_rates[:8]).max(), 3.)
+                self.assertLess(abs(c.joint_accel[:8]).max(), 90.)
         for c in w.heavies:
             self.assertTrue(c.head_mounted)
             self.assertLess(c.dock.wrist_peak[1], 1.5)
@@ -105,7 +105,7 @@ class WorkbenchTests(unittest.TestCase):
         c.prepare(w.data)
         self.assertFalse(c.carrying or w.data.eq_active[c.grasp])
         self.assertTrue(c.dock.blocked)
-        w.data.qpos[c.arm_q][-1] = 0.
+        w.data.qpos[c.arm_q[-1]] = 0.
         self.assertFalse(c._check_grasp(w.data))
 
     def test_blue_vr_latch_in_match(self):

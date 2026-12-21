@@ -163,7 +163,7 @@ test('live mixed UL3 models, controls, HUD, mirrored and independent slots',
   inputs.length=0;
   await press('z');await press('w');
   await hud('重装',50,true,false);
-  assert.ok(inputs.some(m=>m.f===1));
+  assert.ok(inputs.some(m=>m.f===1&&m.frame==='turret'));
   assert.ok(inputs.every(m=>!m.posture&&!m.feed&&!m.fire));
   assert.equal(state.navigation.mode,'autonomous');
   await seat(0,'红方 01 · 哨兵');

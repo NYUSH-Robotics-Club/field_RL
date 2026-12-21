@@ -127,7 +127,7 @@ function sentryTelemetry(api){
       const lines=[
         status.vr,
         '末端 XYZ  '+pos+' m',
-        '基座 / 肩 / 调平 / 回转 / 肘 / 腕 / 工具  '+deg.join(' / '),
+        '基座 / 肩 / 肘 / J3 / J4 / J5 / J6 / J7  '+deg.join(' / '),
         (arm.gripper_closed?'夹爪闭合':'夹爪张开')+' · '+status.latch+(arm.dock_aligned?' · 已对准':''),
         dockSummary(car.drive.dock_load),
         status.module+(l?' · 弹量 '+l.ammo+'/'+l.ammo_max+' · 热量 '+r?.heat+'/'+r?.heat_max:''),

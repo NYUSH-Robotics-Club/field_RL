@@ -212,6 +212,11 @@ test('articulated turret hierarchy, launcher head mount, and head-mounted FPV ca
   assert.ok(camExtZ - camRetZ > 0.11, `camera must drop with retracted head: ${camExtZ} -> ${camRetZ}`);
   assert.ok(dirExt.x > 0.99 && dirRet.y > 0.99, `camera must rotate with turret yaw: ext=${dirExt.toArray()} ret=${dirRet.toArray()}`);
 
+  arena.view=0;
+  arena.draw(state,0,.016);
+  const follow=arena.camera.getWorldDirection(new T.Vector3());
+  assert.ok(follow.y>.8&&Math.abs(follow.x)<1e-5,'Follow uses turret yaw, independent of fold');
+
   // Legacy replay frames without drive.gimbal.joints must reset turret pose to neutral (0), not keep live pose.
   carObj.syncLauncher({}, 0.016, false);
   carObj.updateWorldMatrix(true, true);

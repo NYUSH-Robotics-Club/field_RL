@@ -7,7 +7,7 @@ import mujoco as mj
 import numpy as np
 
 from arena.heavy import DURATION, LOCAL
-from arena.heavy_arm import solve
+from arena.heavy_arm import forward, solve
 from arena.heavy_vr import Motion
 from arena.world import World
 from tools.turret_assembly import load_glb
@@ -30,18 +30,18 @@ def distance(point, triangles):
     return np.sqrt(min(best, plane.min(initial=np.inf)))
 
 
-def obstacles(model, data):
+def obstacles(model, data, prefix, side):
     doc, read = load_glb(LOCAL/'heavy.glb')
     names = dict(Frame='', PitchCradle='_pitch', YawCradle='_yaw')
     for mesh in doc['meshes']:
         key = mesh['name']
         if key.startswith(('Wheel', 'Carrier')):
-            continue
+            names[key] = '_'+key.lower()
         primitive, = mesh['primitives']
         vertices = read(primitive['attributes']['POSITION'])
         faces = read(primitive['indices']).reshape(-1, 3)
-        yield key, data.body('cart_2'+names.get(key, '_'+key)), vertices[faces]
-    table = model.geom('red_corner')
+        yield key, data.body(prefix+names.get(key, '_'+key)), vertices[faces]
+    table = model.geom(side+'_corner')
     mesh = model.geom_dataid[table.id]
     vertices = model.mesh_vert[model.mesh_vertadr[mesh]:][:model.mesh_vertnum[mesh]]
     faces = model.mesh_face[model.mesh_faceadr[mesh]:][:model.mesh_facenum[mesh]]
@@ -75,19 +75,21 @@ def rise_checks(objects):
     """Cast gripper edges against the frame, head and receiver as the wrist turns."""
     scenes, links = [], []
     for name, body, tris, *_ in objects:
-        if name in ('Frame', 'PitchCradle', 'DetachHead'):
+        if name in ('Frame', 'PitchCradle', 'DetachHead', 'YawCradle', 'Workbench') or name.startswith(('Wheel', 'Carrier')):
             scene = EmbreeScene()
             indices = np.arange(tris.size//3, dtype='i').reshape(-1, 3)
             mesh = TriangleMesh(scene, tris.reshape(-1, 3), indices)
-            scenes.append((name, body, scene, mesh))
+            scenes.append((name, body, scene, mesh, tris.min((0,1)), tris.max((0,1))))
         elif name in ('Gripper', 'JawA', 'JawB'):
             links.append((name, body, tris.reshape(-1, 3)))
 
     def check():
         for name, link, vertices in links:
             xyz = vertices @ link.xmat.reshape(3, 3).T+link.xpos
-            for obstacle, body, scene, _ in scenes:
+            for obstacle, body, scene, _, lo, hi in scenes:
                 local = ((xyz-body.xpos) @ body.xmat.reshape(3, 3)).astype('f')
+                if (local.min(0)>hi).any() or (local.max(0)<lo).any():
+                    continue
                 ends = np.roll(local.reshape(-1, 3, 3), -1, axis=1).reshape(-1, 3)
                 hit = scene.run(local, ends-local, query='DISTANCE')
                 if ((hit > 1e-5) & (hit < .99999)).any():
@@ -97,18 +99,32 @@ def rise_checks(objects):
 
 def main():
     world = World('ul3', profile='mixed')
-    car, data = world.carts[2], world.data
+    for car in world.heavies:
+        audit(world, car, 'red' if car.index==2 else 'blue')
+
+
+def audit(world, car, side):
+    data = world.data
+    prefix = f'cart_{car.index}'
     mount = car.arm['workspace']['wrist_camera']['position_m']
-    tool = data.body('cart_2_Gripper')
+    tool = data.body(prefix+'_Gripper')
     objects = [(key, body, tris, tris.min(1), tris.max(1))
-               for key, body, tris in obstacles(world.model, data)]
+               for key, body, tris in obstacles(world.model, data, prefix, side)]
     check_rise = rise_checks(objects)
     gaps = {}
+    if not car.at_stage:
+        raise ValueError(f'Workbench out of reach at reset {car.local_stage}')
     for motion in poses(car):
         car.locate(data)
         data.qpos[car.arm_q] = car.pose
         mj.mj_forward(world.model, data)
-        if motion == 'rise':
+        np.testing.assert_allclose(data.site(prefix+'_pin').xpos, data.site(prefix+'_rocker').xpos,
+                                   atol=1e-9, rtol=0)
+        base = data.body(prefix)
+        tcp = tool.xpos + tool.xmat.reshape(3,3) @ car.arm['tcp_m']
+        np.testing.assert_allclose(base.xmat.reshape(3,3).T @ (tcp-base.xpos),
+                                   forward(car.arm,car.pose), atol=1e-9, rtol=0)
+        if motion in ('box', 'rise'):
             check_rise()
         lens = tool.xpos+tool.xmat.reshape(3, 3) @ mount
         for name, body, tris, lo, hi in objects:
@@ -119,7 +135,7 @@ def main():
             if near.any():
                 gaps[motion, name] = min(best, distance(point, tris[near]))
     for (motion, name), gap in sorted(gaps.items()):
-        print(f'{motion:10} {name:12} {gap*1000:8.3f} mm')
+        print(f'{side} {motion:10} {name:12} {gap*1000:8.3f} mm')
     if min(gaps.values()) < .005:
         raise ValueError('Insufficient space for a 5 mm radius lens envelope')
 

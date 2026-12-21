@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import mujoco as mj
 import numpy as np
 
-from arena import heavy
+from arena import heavy, heavy_arm as kin
 from arena.flash import check_drive
 from arena.session import Room
 from arena.world import World, STOP
@@ -31,23 +31,32 @@ class HeavyTests(unittest.TestCase):
         self.assertTrue({'ArmBase','ArmLower','ArmUpper','ArmWrist','DetachHead','JawA','JawB'} <= nodes)
         self.assertNotIn('HeadDock', nodes)
         self.assertEqual(ledger['added_kg'], 0.)
+        digest = '15bcecadf4f1da72b109514947a921fb3796ec3a5051980f4261f3d525336487'
+        self.assertEqual((ledger['hash'], spec['hash']), (digest, digest))
+        self.assertEqual(len(nodes), 24)
+        self.assertTrue(set(kin.NODES) | {'WristCoupler', 'ArmWrist'} <= nodes)
+        self.assertEqual([j['name'] for j in spec['arm']['joints']], list(kin.JOINTS))
+        self.assertEqual(len(kin.JOINTS), 8)
+        self.assertAlmostEqual(spec['arm']['grasp_pitch_rad'], kin.GRASP_PITCH)
+        for pid in (204, 266):
+            self.assertAlmostEqual(sum(r['kg'] for r in ledger['instances'] if r['part'] == pid), .054)
         moving = sorted(r['part'] for r in ledger['instances'] if r['group'] == 'DetachHead')
-        self.assertEqual(moving, [22,25,42,67,84,91,126,134,162,189,209,209,217,240,244])
+        self.assertEqual(moving, [18,22,42,69,72,76,95,166,173,173,195,221,228,286])
         self.assertTrue({'PitchCradle', 'YawCradle'} <= nodes)
-        self.assertAlmostEqual(spec['groups']['DetachHead']['mass_kg'], 1.65227524052)
+        self.assertAlmostEqual(spec['groups']['DetachHead']['mass_kg'], 1.86243141834)
         self.assertEqual(spec['arm']['grip_offset_m'], [.014, 0., .127])
         self.assertEqual(ledger['total']['mass_kg'], ledger['source']['mass_kg'])
-        self.assertEqual(ledger['glb']['triangles'], 159864)
-        self.assertEqual([r['path'] for r in ledger['excluded']], [[290, 48, 21, 80]])
-        self.assertEqual(ledger['excluded'][0]['kg'], .19)
-        self.assertNotIn(80, [r['part'] for r in ledger['instances']])
+        self.assertEqual(ledger['glb']['triangles'], 158487)
+        self.assertEqual([r['path'] for r in ledger['excluded']], [[174, 265]])
+        self.assertEqual(ledger['excluded'][0]['kg'], .07490931984)
+        self.assertEqual(sum(r['part'] == 265 for r in ledger['instances']), 1)
         self.assertEqual(ledger['leaves'], 606)
-        self.assertAlmostEqual(spec['chassis']['mass_kg'], 22.9539120694, places=10)
+        self.assertAlmostEqual(spec['chassis']['mass_kg'], 22.82588624541, places=10)
         for i, side in enumerate((-1, 1, 1, -1)):
             name = f'Wheel{i}'
             wheel = spec['groups'][name]
             parts = sorted(r['part'] for r in ledger['instances'] if r['group'] == name)
-            self.assertEqual(parts, [64, 179, 208, 261])
+            self.assertEqual(parts, [98, 125, 170, 197])
             self.assertEqual(ledger['glb']['by_group'][name], 3584)
             self.assertEqual(wheel['mass_kg'], .50407020537)
             self.assertEqual(wheel['spin_inertia'], .00143124466)
@@ -58,7 +67,7 @@ class HeavyTests(unittest.TestCase):
                                        atol=5e-9, rtol=0)
         self.assertFalse({'pickup','collar'} & {b['name'] for b in spec['boxes']})
         self.assertAlmostEqual(spec['arm']['dock_m'][2], .21813981443)
-        self.assertEqual((len(ledger['catalog']), ledger['occurrences']), (338, 680))
+        self.assertEqual((len(ledger['catalog']), ledger['occurrences']), (335, 681))
         chassis = spec['chassis']
         self.assertAlmostEqual(chassis['mass_kg'], sum(g['mass_kg'] for g in spec['groups'].values()))
         self.assertAlmostEqual(heavy.defaults().chassis_mass_kg, chassis['mass_kg'])
@@ -128,6 +137,133 @@ class HeavyTests(unittest.TestCase):
         car.drive(data, .3, 0, .1, False, False, velocity_cmd=True)
         self.assertEqual(car.controller.clock.command, (.3, 0., .1))
 
+    def test_turret_drive(self):
+        w = World('ul1', profile='heavy', free=True)
+        c, d = w.carts[0], w.data
+        # The unlatched service angle is not a drivable yaw.
+        c.drive(d, 1., 0., 0., False, False, frame='turret', velocity_cmd=True)
+        np.testing.assert_allclose(c.controller.clock.command, (1., 0., 0.))
+        c.phase = kin.DURATION
+        c._pose()
+        yaw = c.gimbal_actuators['yaw'][2]
+        d.qpos[yaw] = math.pi/4
+        c.drive(d, 1., 1., 0., False, False, frame='turret')
+        self.assertEqual(c.controller.clock.status, 0)
+        c.gimbal.target['yaw'] = math.pi/2
+        for _ in range(500):
+            w.step([STOP, STOP])
+        self.assertAlmostEqual(d.qpos[yaw], math.pi/2, delta=.03)
+        c.drive(d, 0., 1., 0., False, False, frame='turret', velocity_cmd=True)
+        np.testing.assert_allclose(c.controller.clock.command, (-1., 0., 0.), atol=.03)
+        w.step([STOP, STOP])
+        start = d.xpos[c.body_id].copy()
+        rotation = d.xmat[c.body_id].reshape(3, 3).copy()
+        for _ in range(400):
+            w.step([(1., 0., 0., False, False, False, False, 0., 0., None, 0., 0., 'turret'), STOP])
+        x, y, _ = rotation.T @ (d.xpos[c.body_id]-start)
+        self.assertGreater(y, .3)
+        self.assertLess(abs(x), .06)
+        with self.assertRaises(ValueError):
+            c.arm_command('demo')
+        self.assertTrue(d.eq_active[c.latch])
+
+    def test_manual_arm_and_demo(self):
+        w = World('ul1', profile='heavy', free=True)
+        c, d = w.carts[0], w.data
+        park = c.pose.copy()
+
+        def step():
+            last = c.pose
+            w.step([STOP, STOP])
+            self.assertLessEqual(abs(c.pose-last).max(), .002*2.2+1e-12)
+            self.assertTrue(((kin.LIMITS[:,0] <= c.pose[:8]) & (c.pose[:8] <= kin.LIMITS[:,1])).all())
+            self.assertTrue(np.array_equal(d.qpos[c.arm_q], c.pose))
+            self.assertLess(np.linalg.norm(d.site('cart_0_pin').xpos-d.site('cart_0_rocker').xpos), 1e-8)
+            self.assertFalse(c.head_mounted or c.carrying)
+
+        offsets = np.array([-.15,.2,.1,.15,.1,.2,.35,.2])
+        for axis, value in enumerate([*(park[:8]+offsets), 1.]):
+            c.arm_command('joint', axis, float(value))
+        for _ in range(400):
+            step()
+        arm = c.telemetry(d)['arm']
+        self.assertTrue(arm['manual'])
+        self.assertEqual(arm['clamp'], 1.)
+        np.testing.assert_allclose(c.pose[:8]-park[:8], offsets)
+        np.testing.assert_allclose([arm['coupler_rad'], arm['rocker_rad']], kin.linkage(c.pose[6])[:2])
+        c.arm_command('demo')
+        trace = []
+        for _ in range(12000):
+            step()
+            if c.manual_arm and c.manual_arm.elapsed:
+                trace.append(c.pose)
+            if not c.manual_arm:
+                break
+        self.assertIsNone(c.manual_arm)
+        self.assertTrue((np.ptp(trace, axis=0) > .1).all())
+        np.testing.assert_allclose(c.pose, park, atol=1e-8)
+        self.assertFalse(any(x.number for x in d.warning))
+        c.arm_command('joint', 1, -.6)
+        for _ in range(300):
+            step()
+        self.assertTrue(c.manual_arm.blocked)
+        self.assertGreater(kin.forward(c.arm, c.pose)[2], c.spec['chassis']['ground_z_m'])
+        c.arm_command('standby')
+        for _ in range(400):
+            step()
+        np.testing.assert_allclose(c.pose, park, atol=1e-8)
+        c.arm_command('exported')
+        for _ in range(600):
+            step()
+        np.testing.assert_allclose(c.pose[:8], kin.EXPORTED)
+        self.assertTrue(c.heavy_head())
+        for _ in range(650):
+            step()
+            if not c.manual_arm:
+                break
+        self.assertEqual(c.state, 'PICKING')
+        np.testing.assert_allclose(c.pose, park, atol=1e-8)
+
+    def test_manual_seat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            room = Room('ul3', tmp, profile='mixed')
+            room.load()
+            c = room.world.carts[2]
+            def send(op, **args):
+                room.command('driver', dict(type=op, **args), 0.)
+            send('_join')
+            for i in (-1, 1, 2):
+                send('seat', i=i)
+                if i != 2:
+                    with self.assertRaises(ValueError):
+                        send('heavy_arm_manual', seat=i, action='demo')
+            for axis, value in [(False, 0), (9, 1), (6, .399), (7, math.nan), (8, 1.1), (0, True)]:
+                with self.assertRaises(ValueError):
+                    send('heavy_arm_manual', seat=2, action='joint', axis=axis, value=value)
+            self.assertIsNone(c.manual_arm)
+            send('heavy_arm_manual', seat=2, action='demo')
+            room.advance(0., 50)
+            send('seat', i=-1)
+            self.assertEqual(c.manual_arm.mode, 'exit')
+            send('seat', i=2)
+            room.advance(.1, 150)
+            self.assertIsNone(c.manual_arm)
+            send('heavy_arm_manual', seat=2, action='exported')
+            room.advance(.4, 50)
+            send('vr_arm', clutch=False)
+            room.advance(.5, 400)
+            self.assertIsNone(c.manual_arm)
+            send('heavy_arm_manual', seat=2, action='demo')
+            room.world.reset()
+            self.assertIsNone(c.manual_arm)
+            c.phase = kin.PICK
+            with self.assertRaisesRegex(ValueError, '夹持'):
+                send('heavy_arm_manual', seat=2, action='demo')
+            c.phase = 0
+            room.world.referee.hp[2] = 0
+            with self.assertRaises(ValueError):
+                send('heavy_arm_manual', seat=2, action='demo')
+
     def test_lifecycle(self):
         w = World('ul1', profile='heavy')
         c, d = w.carts[0], w.data
@@ -152,8 +288,12 @@ class HeavyTests(unittest.TestCase):
                     matrix = d.xmat[base].reshape(3,3).T
                     np.testing.assert_allclose(matrix@(d.xpos[head]-d.xpos[base]), c.head, atol=1e-8)
                     if c.carrying:
-                        tip = d.xpos[grip]+d.xmat[grip].reshape(3,3) @ [
-                            0, c.arm['tool_reach_m'], -c.arm['tool_drop_m']]
+                        hand = d.xmat[grip].reshape(3,3)
+                        tip = d.xpos[grip]+hand @ c.arm['tcp_m']
+                        np.testing.assert_allclose(d.xmat[head].reshape(3,3).T @ hand,
+                                                   kin.ry(kin.GRASP_PITCH), atol=1e-8)
+                        np.testing.assert_allclose(d.site('cart_0_pin').xpos,
+                                                   d.site('cart_0_rocker').xpos, atol=1e-9, rtol=0)
                         np.testing.assert_allclose(d.xmat[head].reshape(3,3).T@(tip-d.xpos[head]), c.arm['grip_offset_m'], atol=1e-8)
                     self.assertGreater(c.head[2], -.145)
                     # The outboard pickup now loads the rear-right spring.

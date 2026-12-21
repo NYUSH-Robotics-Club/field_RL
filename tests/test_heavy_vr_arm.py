@@ -16,7 +16,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 import numpy as np
 
-from arena import heavy
+from arena import heavy, heavy_arm as kin
 from arena.heavy_arm import forward, project, solve, workspace
 from arena.heavy_vr import decode, relative_angles
 from arena.session import Room
@@ -46,7 +46,7 @@ def records():
             yield dict(topic='teleop_target', received_unix=i/72, data=dict(
                 schema_version='embodied.teleop_target/v1', seq=i, timestamp=i/72,
                 gate_open=True, tracking_valid=True, gripper=-1, session_id='fixture',
-                position=[.1, .1+i/2000, .2], rotation=I, source_metadata=dict(
+                position=[.1, .1, .2+i/2000], rotation=I, source_metadata=dict(
                     calibration_valid=True, calibration_revision='one', raw_position=[.1, .2, .3])))
 
 
@@ -97,8 +97,8 @@ class HeavyVR(unittest.TestCase):
         self.assertEqual(q, solve(self.arm, self.start, 0., 0.))
         for i, sign in enumerate((-1., 1.)):
             actual = solve(self.arm, self.start, sign*10, sign*10)
-            self.assertEqual(actual[:5], q[:5])
-            self.assertEqual(actual[5:], tuple(j['range_rad'][i] for j in self.arm['joints'][5:]))
+            self.assertEqual(actual[:6], q[:6])
+            self.assertEqual(actual[6:], (kin.LIMITS[6, i], kin.LIMITS[7, 1-i]))
         for pitch in [pi/2-.001, pi/2, pi/2+.001]:
             self.assertAlmostEqual(relative_angles(hand(pitch, .2), I, 0.)[1], .2)
         self.assertAlmostEqual(relative_angles(hand(0, -3.1), I, 3.1)[1], 2*pi-3.1)
@@ -108,11 +108,11 @@ class HeavyVR(unittest.TestCase):
         for _ in range(12):
             self.packet(self.start, rotation=rotated)
             self.step(10)
-        np.testing.assert_allclose(self.car.pose[5:7], np.add(q[5:], [.08, -.09]))
+        np.testing.assert_allclose(self.car.pose[6:8], np.add(q[6:], [-.04, -.02]))
         d = self.world.data
         mj.mj_kinematics(self.world.model, d)
         tool, base = d.body('cart_0_Gripper'), d.body('cart_0')
-        actual = tool.xpos-tool.xmat.reshape(3, 3)[:, 2]*self.arm['tool_drop_m']
+        actual = tool.xpos+tool.xmat.reshape(3, 3) @ self.arm['tcp_m']
         arm = self.vr.telemetry(self.car)
         self.assertTrue(arm['vr']['orientation'])
         np.testing.assert_allclose(arm['ee_m'], base.xmat.reshape(3, 3).T @ (actual-base.xpos))
@@ -147,19 +147,19 @@ class HeavyVR(unittest.TestCase):
             else:
                 self.fail((mode, closed, self.vr.mode))
             self.assertEqual(self.vr.motion.angles, (0., 0.))
-        self.assertGreater(peak, .2)
+        self.assertTrue(.049 < peak <= .05)
         self.assertTrue(self.car.head_mounted)
         self.check_limits()
 
     def test_reanchor_in_taper(self):
         self.packet(self.start, rotation=I)
         waypoint = self.vr.spec['paths']['stow'][1]
-        point = [.4*a+.6*b for a, b in zip(self.start, waypoint)]
+        point = [.55*a+.45*b for a, b in zip(self.start, waypoint)]
         for _ in range(40):
             self.packet(point, rotation=hand(.2, .4))
             self.step(10)
         saved = self.car.pose.copy()
-        self.assertTrue(0. < self.vr.motion.angles[1] < .28)
+        self.assertTrue(0. < self.vr.motion.angles[1] < .05)
         self.packet(point, clutch=False)
         for _ in range(12):
             self.packet(self.start, rotation=hand(-.4, .2))
@@ -200,7 +200,7 @@ class HeavyVR(unittest.TestCase):
         self.assertIs(heavy.info(self.car.spec)['arm']['workspace'], spec)
         self.assertEqual(workspace(self.arm)['cells'].keys(), spec['cells'].keys())
         # Every segment, including the actual floor approach, is checked
-        # against FK, all hard stops and the elbow shell at 1 mm or finer.
+        # against FK, all hard stops and the four-bar closure at 1 mm or finer.
         for mode, cells in spec['cells'].items():
             for cell in cells:
                 if cell['kind'] == 'box':
@@ -211,9 +211,12 @@ class HeavyVR(unittest.TestCase):
                     q = solve(self.arm, p)
                     self.assertLess(dist(p, forward(self.arm, q)), 1e-9)
                     self.assertIsNone(project(self.arm, mode, p)[1])
-                    wrist = np.array(p)+[0, -self.arm['tool_reach_m'], self.arm['tool_drop_m']]
-                    radius = dist(wrist, self.arm['shoulder_m'])
-                    self.assertTrue(spec['wrist_shell_m'][0] < radius < spec['wrist_shell_m'][1])
+                    frames = kin.chain(q)[0]
+                    np.testing.assert_allclose(frames['Gripper'][1], kin.GRASP, atol=1e-9)
+                    a, A = frames['WristCoupler']
+                    b, B = frames['ArmWrist']
+                    self.assertLess(dist(a+A[:, 0]*kin.LINK, b+B[:, 1]*kin.ROCKER), 1e-9)
+                    self.assertTrue(np.all((q >= kin.LIMITS[:, 0]) & (q <= kin.LIMITS[:, 1])))
                     # The TCP is 127 mm above the sole at floor pickup.
                     self.assertGreater(p[2]-self.car.spec['chassis']['ground_z_m'],
                                        spec['ground_clearance_margin_m'])
@@ -285,7 +288,9 @@ class HeavyVR(unittest.TestCase):
             self.assertFalse(self.car.head_mounted)
             route = path if mounted else path[::-1]
             self.move(route[1], True, True)
-            self.assertAlmostEqual(self.car.head[2], route[1][2]-self.arm['grip_offset_m'][2])
+            correction = self.car.stage_correction(route[1])
+            tip = route[1] if correction is None else route[1]+correction
+            np.testing.assert_allclose(self.car.head, np.subtract(tip, kin.offset(self.arm)), atol=1e-9)
             self.move(route[1], False)
             self.assertEqual(self.car.clamp, 1)
             self.move(route[-2], True, True)
@@ -308,7 +313,7 @@ class HeavyVR(unittest.TestCase):
         self.assertEqual(self.car.direction, 0)
         self.assertEqual(self.vr.mode, 'carry')
         self.assertTrue(self.car.heavy_head())
-        self.step(6500)
+        self.step(heavy.DURATION)
         self.assertEqual(self.car.state, 'MOUNTED')
         self.packet(self.start, clutch=False)
         self.packet(self.start)

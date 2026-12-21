@@ -375,7 +375,7 @@ test('desktop manual takeover, operator HUD and switching profiles',{skip:!proce
   await waitText('seatLabel','红方 02');await click('#seatBtn');
   assert.ok(await q('#navigation').isVisible());
   await page.keyboard.press('Escape');
-  assert.ok(inputs.some(msg=>msg.f===1&&msg.frame==='chassis'));
+  assert.ok(inputs.some(msg=>msg.f===1&&msg.frame==='turret'));
   assert.ok(inputs.some(msg=>msg.brake&&msg.frame==='turret'));
   let previous=0;
   for(const {f,l,r,boost,brake,frame,inSeq,...rest} of inputs){
@@ -643,12 +643,19 @@ test('Heavy CAD shares LOD buffers, interpolates the mechanism and releases each
   const eye=car.wristCamera,gripper=car.getObjectByName('Gripper').parent;
   assert.equal(eye.parent,gripper);
   vec(eye.position,new V(...arm.workspace.wrist_camera.position_m));
+  assert.equal(arm.joints.length,8);
+  near(spec.chassis.mass_kg,22.82588624541);
+  near(spec.groups.DetachHead.mass_kg,1.86243141834);
+  const rocker=car.getObjectByName('ArmWrist').parent;
+  const coupler=car.getObjectByName('WristCoupler').parent;
+  vec(rocker.localToWorld(new V(0,arm.four_bar.rocker_m,0)),
+    coupler.localToWorld(new V(arm.four_bar.coupler_m,0,0)));
   const before=eye.getWorldDirection(new V());
-  const rotated={...drive,arm:{...drive.arm,joints:{...joints,arm_wrist:.12,arm_tool_yaw:-.7}}};
+  const rotated={...drive,arm:{...drive.arm,joints:{...joints,arm_j6:1.2,arm_j7:-1.2}}};
   car.syncDrive(spec.chassis.hubs,rotated);
   const direction=eye.getWorldDirection(new V());
   assert.ok(direction.distanceTo(before)>.1);
-  vec(direction,gripper.localToWorld(new V(0,0,-arm.tool_drop_m)).sub(eye.getWorldPosition(new V())).normalize());
+  vec(direction,gripper.localToWorld(new V(...arm.tcp_m)).sub(eye.getWorldPosition(new V())).normalize());
   const draws=[],scissors=[],viewports=[];
   Object.assign(arena.render,{
     domElement:{clientWidth:1200,clientHeight:700},
@@ -695,6 +702,16 @@ test('Heavy CAD shares LOD buffers, interpolates the mechanism and releases each
     .add(pp).applyQuaternion(yaw.quaternion));
   vec(new V(1,0,0).applyQuaternion(head.quaternion),
     new V(1,0,0).applyQuaternion(pitch.quaternion).applyQuaternion(yaw.quaternion));
+  // Follow ignores the service angle before latch, then follows yaw without pitch.
+  state.paused=true;
+  for(const mounted of [false,true]){
+    drive.arm.head_mounted=mounted;
+    drive.gimbal={joints:{yaw:mounted?Math.PI/2:arm.service_yaw_rad,pitch:.25}};
+    arena.update(state);draw();
+    const direction=arena.camera.getWorldDirection(new V());
+    direction.z=0;
+    vec(direction.normalize(),mounted?new V(0,1,0):new V(1,0,0));
+  }
   arena.setView(2);draw();
   for(const part of asset.parts)for(const other of arena.cars)
     assert.equal(other.getObjectByName(part.part).geometry,part.lite);

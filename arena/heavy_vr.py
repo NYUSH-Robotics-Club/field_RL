@@ -148,8 +148,8 @@ class Motion:
         pitch, yaw = offsets
         # Taper the bounds, not a held angle. Re-clutching anywhere in
         # the taper must leave the stopping pose unchanged.
-        limit = fade*(.10+.18*rise)
-        return (max(-fade*(.025+.075*rise), min(fade*(.10+.05*rise), pitch)),
+        limit = fade*(.04+.01*rise)
+        return (max(-fade*(.015+.01*rise), min(fade*(.02+.01*rise), pitch)),
                 max(-limit, min(limit, yaw)))
 
     def advance(self, mode, goal):
@@ -171,15 +171,17 @@ class Motion:
             stow = self.arm['workspace']['paths']['stow'][-1]
             speed = .09+max(0., dist(self.ref, stow)-.05)*3.
             k = min(1., self.limit/distance, speed*self.dt/distance)
-            # Cartesian reach varies sharply with swivel and elbow angle.
+            # Cartesian reach varies sharply with J6 transmission and elbow angle.
             # Budget for a complete reversal within the filter window.
-            while True:
+            for _ in range(12):
                 candidate = tuple(a+k*(b-a) for a, b in zip(self.ref, end))
                 q = solve(self.arm, candidate)
                 peak = max(abs(a-b) for a, b in zip(q, self.q))
                 if peak <= 2.1*self.dt:
                     break
                 k *= 2.*self.dt/peak
+            else:
+                raise ValueError("Unsafe joint increment")
             self.ref, self.q = candidate, q
             self.remaining = self.window
         if self.remaining:
@@ -237,6 +239,10 @@ class Teleop:
         except (ValueError, TypeError, KeyError, OverflowError):
             self.hold(True)
             return
+        if car.manual_arm:
+            # Never initialize Cartesian IK from a free joint-space pose.
+            car.exit_manual()
+            return
         if self.identity is not None and identity != self.identity:
             self.hold(True)
             self.seq = None
@@ -254,7 +260,7 @@ class Teleop:
         self.last, self.age = now-age, age
         if self.anchor is None:
             if not self.motion:
-                # Brake the clock over 40 ms on its own known-clear curve.
+                # Brake the clock over 40 ms on the automatic curve.
                 phase = car.phase
                 if car.direction:
                     for i in range(20):
@@ -347,7 +353,7 @@ class Teleop:
             m.rotate(m.free_angles(self.offsets))
         seated = (goal is not None and not m.remaining and not m.rotating
                   and dist(m.tip, goal) < 1e-9)
-        # Close only after centring on the p42 grip. Keep it seated until the jaws
+        # Close only after centring on the p72 grip. Keep it seated until the jaws
         # finish closing, and lock it before beginning to open.
         desired = float(carrying or (self.closed and (not self.align or seated)))
         if active or self.returning:
@@ -395,7 +401,8 @@ class Teleop:
         delta = car.stage_correction(reference)
         pickup = reference if delta is None else tuple(x+d for x, d in zip(reference, delta))
         pitch, yaw = self.motion.angles if manual else (0., 0.)
-        return dict(wrist_pitch_offset=pitch, tool_yaw_offset=yaw,
+        return dict(grasp_pitch_rad=self.arm['grasp_pitch_rad'],
+                    wrist_pitch_offset=pitch, tool_yaw_offset=yaw,
                     reference_m=self.motion.ref if manual else tip,
                     ee_m=tip, stow_tip=pickup, stow_reference=reference,
                     dock_tip=self.seat_tip('dock'), target_m=target,

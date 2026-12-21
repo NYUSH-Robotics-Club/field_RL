@@ -7,7 +7,7 @@ import {createInterface} from 'node:readline';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import test from 'node:test';
 
-test('Heavy CAD pickup, dock and return in Chrome',{skip:!process.env.OPERATOR_PYTHON,timeout:220000},async t=>{
+test('Heavy CAD pickup, dock and return in Chrome',{skip:!process.env.OPERATOR_PYTHON,timeout:260000},async t=>{
   const server=spawn(process.env.OPERATOR_PYTHON,['-c',`
 import asyncio, sys, tempfile
 from aiohttp.test_utils import TestServer
@@ -158,6 +158,24 @@ asyncio.run(main())
   await capture('wrist');
   await page.keyboard.press('v');
   await page.locator('[data-camera="0"].selected').waitFor();
+  await page.locator('#armToggle').click();
+  assert.equal(await page.locator('#armAxes input[type=range]').count(),9);
+  await page.locator('#armTCP').filter({hasText:'mm'}).waitFor();
+  await page.locator('#armLinkage').filter({hasText:'°'}).waitFor();
+  const crank=page.locator('#armAxis6');
+  assert.equal(await crank.getAttribute('min'),'0.4');
+  assert.equal(await crank.getAttribute('max'),'2.85');
+  await crank.fill('1.8');
+  await until(()=>arm.manual&&Math.abs(arm.joints.arm_j6-1.8)<.001,5000);
+  assert.ok([arm.coupler_rad,arm.rocker_rad].every(Number.isFinite));
+  await page.locator('#armAxis8').fill('75');
+  await until(()=>Math.abs(arm.clamp-.75)<.001,5000);
+  await page.locator('[data-arm=demo]').click();
+  await until(()=>arm.manual_mode==='demo'&&arm.clamp<.1,5000);
+  await page.locator('[data-arm=exit]').click();
+  await until(()=>!arm.manual,5000);
+  await page.locator('#armClose').click();
+  await page.locator('#armPanel').waitFor({state:'hidden'});
   assert.equal(arm.head_mounted,false);
   assert.deepEqual(arm.stage_world,[-5.412,3.74,.403]);
   const start=arm.head_pose_local;
@@ -165,7 +183,7 @@ asyncio.run(main())
   await status('抓取中');
   await status('举升对位中');
   await page.waitForFunction(()=>document.querySelector('#headButton').disabled);
-  await until(()=>arm.progress>=.60);
+  await until(()=>arm.progress>=.49);
   assert.equal(arm.clamp,1);
   assert.ok(arm.head_pose_local[2]>start[2]+.01);
   if(process.env.HEAVY_SCREENSHOTS){

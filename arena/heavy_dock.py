@@ -4,15 +4,24 @@ from math import atan2, degrees, hypot, radians, remainder, sin, pi
 import mujoco as mj
 import numpy as np
 
-# p25 is keyed by the opposed p280/p333 guide faces, 100 mm apart.
+from .heavy_arm import GRASP_PITCH, ry
+
+# p286 is keyed by the opposed p9/p267 guide faces, 100 mm apart.
 INDEX_RAD = 0.
 SPAN_M = .100
 RIM_M = .085
 ARM_SERVO = 'solref=".004 1" solimp=".9999 .9999 .001"'
 
 
+def grasp_relpose(arm):
+    """Level head in pitched J7 coordinates, coincident at p72."""
+    angle = -GRASP_PITCH
+    origin = arm['tcp_m'] - ry(angle) @ arm['grip_offset_m']
+    return [*origin, np.cos(angle/2), 0., sin(angle/2), 0.]
+
+
 def servo_constraints(name, arm, gimbal):
-    # No added bodies. Seven prescription reactions are solved WITH the grasp
+    # No added bodies. Motor prescription reactions are solved WITH the grasp
     # weld. Otherwise the arm can fall under the load during mj_step2 even
     # though the controller restores its joint trajectory after integration.
     joints = [j['name'] for j in arm['joints']]
@@ -36,7 +45,8 @@ class Dock:
         self.pitch = np.array([-.025, 0., .23813981443])
         self.origin = np.array(car.arm['dock_m'])
         start = m.equality(name+'_hold0').id
-        self.servos = slice(start, start+(9 if gimbal else 7))
+        self.driven = len(car.arm['joints'])
+        self.servos = slice(start, start+self.driven+(2 if gimbal else 0))
         self.generalized = np.zeros(m.nv)
         self.reset()
 
@@ -52,7 +62,7 @@ class Dock:
         self.recoil = self.applied = None
 
     def pose(self, car, data):
-        """p25 lower datum in the rotating pitch frame and its relative twist."""
+        """p286 lower datum in the rotating pitch frame and its relative twist."""
         yaw, pitch = data.qpos[car.brake_angles] if car.gimbal else (0., 0.)
         dy, dp = data.qvel[car.gimbal_dofs] if car.gimbal else (0., 0.)
         q = np.empty(4)
@@ -102,8 +112,8 @@ class Dock:
             # the same reference as the arm trajectory, before the force solve.
             ids = data.efc_id[:data.ne]
             mask = (ids >= self.servos.start) & (ids < self.servos.stop)
-            targets = car.joint_accel.copy()
-            targets[7:] = 0.
+            targets = np.zeros(self.servos.stop-self.servos.start)
+            targets[:self.driven] = car.joint_accel[:self.driven]
             data.efc_aref[:data.ne][mask] = targets[ids[mask]-self.servos.start]
         if self.recoil is not None:
             force, point, remaining = self.recoil

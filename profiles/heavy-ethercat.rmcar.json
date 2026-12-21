@@ -1,9 +1,9 @@
 {
   "schema": "rm.car.v1",
   "vehicle": {
-    "chassis_mass_kg": 22.9539120694,
-    "spring_n_per_m": 5600.0,
-    "damping_ns_per_m": 175.0,
+    "chassis_mass_kg": 22.82588624541,
+    "spring_n_per_m": 5569.0,
+    "damping_ns_per_m": 174.0,
     "name": "重装",
     "max_linear_mps": 1.6,
     "max_angular_radps": 2.2,
