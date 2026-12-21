@@ -2,6 +2,8 @@
 
 红方 03、蓝方 03 对应席位 2、5。出生位按 **H**，机械臂夹住橙色 p42，搬运黑色发射模块，沿白色接收槽水平插入。白色弹链、设备舱和桁架始终留在车上。等机械臂归位再瞄准。正赛按 **J** 换弹，按 **F** 或在操作手视角点左键。自由训练直接开火。回原位按 **H** 反向拆回工作台。
 
+**按 Y 或点模式按钮**切换键鼠控车和 VR 控臂。键鼠模式只提供 H 自动装拆，手动机械臂指令由前后端同时拒绝。VR 模式制动并锁定瞄准、供弹、发射与换弹。把模块放稳或锁紧后按 Y，等待自动归位。详见[七轴支点、方向、限位及操作](heavy-vr-arm-report.md)和[Chrome 实拍](screenshots/heavy/heavy-rotation.png)。
+
 | [工作台待取](screenshots/heavy/heavy-stowed.png) | [双爪夹住 p42](screenshots/heavy/heavy-assembling.png) |
 |---|---|
 | ![白色舱体留车](screenshots/heavy/heavy-stowed.png) | ![夹爪与握把](screenshots/heavy/heavy-assembling.png) |
@@ -21,11 +23,11 @@
 
 ## CAD findings
 
-原件为 AP214 heavy.STEP，SHA-256 为 `f113d804a85603ed840d5b8810a852b2f3777479722aaac246d575d9d414951b`。p 编号按 PRODUCT 顺序。1,083 个色值记录相同，橙、黑、白为显示分色。按装配路径和配合面分组。[转换器](../tools/build_heavy.py)读取 607 个叶实例、2,743,260 个源三角形，剔除唯一悬空的 p80 后保留 606 个实例，简化为 19 组、159,864 个三角形。小件可被简化省略，质量账仍保留。无新增外观网格、台子、桥柱或吊耳，`added_kg = 0.0`。
+原件为 AP214 heavy.STEP，SHA-256 为 `f113d804a85603ed840d5b8810a852b2f3777479722aaac246d575d9d414951b`。p 编号按 PRODUCT 顺序。1,083 个色值记录相同，橙、黑、白为显示分色。按装配路径和配合面分组。[转换器](../tools/build_heavy.py)读取 607 个叶实例、2,743,260 个源三角形，剔除唯一悬空的 p80 后保留 606 个实例，简化为 24 组、159,864 个三角形。小件可被简化省略，质量账仍保留。无新增外观网格、台子、桥柱或吊耳，`added_kg = 0.0`。
 
 - **DetachHead** 包含根下 p42、p272 下的 p25、p22、p126 和 p65 子树。p25 是随握把取出的黑色中心管，p22、p126 是与发射器相连的上下连接块。其余 p72 弹舱留车。
 - **PitchCradle** 2.46198780007 kg，含白色弹舱、p211 桁架、p280/p333 导轨、p174 止挡及 p201/p236 锁件。**YawCradle** 1.22044975762 kg，含永久回转支承。两组可随各自云台轴运动，均不能拆走。p44/p287 为永久底座轴承面。Frame 为 8.55160607370 kg。
-- [逐件账本](../local-models/heavy-budget.json)按实体体积乘假设密度，成品采用单件预算，按平行轴定理合并。碳板 1550、铝 2700、聚合物 1120、复合件 1350、钢 7850 kg/m³。p244 按碳板、p91 轮毂按铝、p84 胶圈按聚合物、p134 与 p222 各按 160 g。p25 按复合件估算，单件占模块质量约 57%，应优先称重。无实物材料、线束或电池补重依据。剔除 p80 后整车估算从 23.14391206940 kg 降至 **22.95391206940 kg**。保留件质量之和与 MuJoCo 总质量一致。收臂、装好、悬架零行程时整车重心为 (−49.9030, −37.4720, 88.8133) mm，装拆时总重心随构型变化。
+- [逐件账本](../local-models/heavy-budget.json)按实体体积乘假设密度，成品采用单件预算，按平行轴定理合并。碳板 1550、铝 2700、聚合物 1120、复合件 1350、钢 7850 kg/m³。p244 按碳板、p91 轮毂按铝、p84 胶圈按聚合物、p134 与 p222 各按 160 g。p25 按复合件估算，单件占模块质量约 57%，应优先称重。无实物材料、线束或电池补重依据。剔除 p80 后整车估算从 23.14391206940 kg 降至 **22.95391206940 kg**。保留件质量之和与 MuJoCo 总质量一致。收臂、装好、悬架零行程时整车重心为 (−34.7614, −45.7363, 91.3997) mm，装拆时总重心随构型变化。
 
 ### Physical estimates
 
@@ -49,37 +51,37 @@
 
 两爪绕 p89 轴反向转 0.4198018 rad。对 11 个闭合角度做实体最近距离检查，p27 胶垫张开时每侧净距 26.1496 mm，闭合残隙均小于 0.000011 mm。p7 侧板离握把至少 1.0736 mm，胶垫离 p25 和 p81 分别至少 23.494、18.494 mm。闭合率须超过 97%，轴向偏差小于 3.6 mm，含偏斜的横向和竖向误差分别小于 1.8 和 4 mm，各轴速度小于 0.12 rad/s。偏抓 9 mm 或单爪未合会拒绝转移。
 
-[七轴控制器](../arena/heavy_arm.py)采用几何逆解、冗余轴姿态和途经点搜索、速度时间分配及 MuJoCo 回放。未训练神经网络。选择 −0.55 rad 对接角，折叠待机 TCP (113, −276, 71) mm。闭爪结束 10.4 s，抬升 13.7 s，槽前 18.6 s，沿槽插入 148 mm 至 19.7 s 锁紧，松爪原路退出后 25 s 收臂。拆卸反向执行。点动和 VR 共用分段通道与限速，见[操作说明](heavy-vr-arm-report.md)。
+[七轴控制器](../arena/heavy_arm.py)采用几何逆解、冗余前臂方向和分段路径、速度时间分配及 MuJoCo 回放。未训练神经网络。选择 −0.55 rad 对接角，折叠待机 TCP (205, −365, 40) mm。闭爪结束 10.4 s，抬升 13.7 s，槽前 18.6 s，沿槽插入 148 mm 至 19.7 s 锁紧，松爪原路退出后 25 s 收臂。拆卸反向执行。点动和 VR 共用分段通道与限速，见[操作说明](heavy-vr-arm-report.md)。
 
-- 500 Hz 标称关节峰值 1.194 rad/s、14.93 rad/s²，限制 3 和 90。工作台实测 TCP 峰值 0.15031 m/s，限制 0.18。两侧分别加入 (+8, −10) 和 (+8, +10) mm 世界平移及 ±0.006 rad 偏航后均完成装头。
-- [原始 STEP 三角网格扫查](../tools/heavy_path_audit.py)按 50 ms 采样，模块到弹舱、桁架、基座、锁件最小距离分别为 25.020、7.214、6.724、2.000 mm。机械臂到永久接收组件最小 9.749 mm。另以显示网格对倒角台体采样，标称和上述两种偏差下臂到台边最小 14.23、20.87、6.27 mm。采样检查不能证明连续空间的所有姿态都无碰撞。最后入槽的导向和止挡接触单独核查。
+- 500 Hz 标称关节峰值 2.132 rad/s、34.22 rad/s²，限制 3 和 90。工作台实测 TCP 峰值 0.16930 m/s，限制 0.18。两侧分别加入 (+8, −10) 和 (+8, +10) mm 世界平移及 ±0.006 rad 偏航后均完成装头。
+- [原始 STEP 三角网格扫查](../tools/heavy_path_audit.py)按 50 ms 采样，模块到弹舱、桁架、基座、锁件最小距离分别为 25.020、7.214、6.724、2.000 mm。机械臂到永久接收组件最小 15.028 mm，非支承臂段到车架最小 18.261 mm。扫描对非相邻臂段做三角形碰撞检测。开爪转腕时另检查两条上升段的工作台、车架、腕杆和已装模块。采样不能排除两个样本之间的接触，最后入槽的导向和止挡接触单独核查。
 - p25 宽度与导向槽均为 100 mm，名义侧隙为零。STEP 中 p22、p126 对 p280 交叠 11.375、25.984 mm³。装配时仅将两件沿局部 Y 平移 +0.150632 mm 对中，网格形状保持原样。实际滑动必须重新校核制造间隙、倒角、挠度及温差。
 
 ## 42 mm module and interlocks
 
 水平中位 p162 轴线沿 +X，p189 末端为 (268.72451, −1.230633, 275.639814) mm。弹道跟随偏航和俯仰。折臂侧由偏航相关的俯仰限位保护。源装配只有一套 p84、p91、p134，未镜像增件。仿真仍使用双驱动等效发射模型，未证实实车双轮压缩量、供弹和测速性能。
 
-锁紧同步 RMUL 裁判，拆下恢复 module 禁射。UL3 正赛升级后 450 HP、热容 250、冷却 66/s、限速 16.5 m/s。初始 200 金币，J 每发 10 金币。自由训练 200 发。仿真单发约 15.37 m/s，增加 100 热量，对有效装甲命中 200 HP。手动夹爪需退回并退出点动才放行。
+锁紧同步 RMUL 裁判，拆下恢复 module 禁射。UL3 正赛升级后 450 HP、热容 250、冷却 66/s、限速 16.5 m/s。初始 200 金币，J 每发 10 金币。自由训练 200 发。仿真单发约 15.37 m/s，增加 100 热量，对有效装甲命中 200 HP。只有键鼠模式且机械臂完成归位才放行。
 
 ## 装头连接结合部受力分析与实车结构建议
 
 中立位测点为 p25 与永久接收槽的结合基准 (0, −1, 218.139814) mm。[动力学计算](../arena/heavy_dock.py)在 mj_step2 后筛选当前活动 weld 的六行反力，用 mj_mulJacTVec 计算 Jᵀλ，取模块自由关节的局部六分量。装好时约束到俯仰座，夹持时约束到 Gripper 并将力矩平移至 p42 抓点。M 和鉴权 /api/status 的 heavySeats 2、5 显示 dock_load。六分量依次为 Fx、Fy、Fz、Mx、My、Mz。HIGH_LOAD 仅作载荷提示。
 
-工作台为固定支承。闭爪后采用受联锁控制的刚性抓持约束，七轴为规定运动伺服。夹持载荷来自约束反力，尚未模拟胶垫摩擦滑移、手柄屈服或断裂。grip_friction_demand_n 以 hypot(Fx,Fz) + |My| / 0.0244 估算总摩擦需求，缺少实测夹紧力与摩擦系数，不能据此判定不会滑落。锁紧检查横向含偏航残差 ≤0.20 mm、轴向间隙加倾斜高差 ≤0.10 mm、倾角 ≤0.10°、偏航 ≤0.20°、相对速度 ≤10 mm/s 和角速度 ≤0.05 rad/s。超差保留夹持。驱动折算惯量 0.09 kg·m²，位置和速度增益 38、3.4，均为仿真整定值。碰撞峰值对驱动参数和接触时间敏感。
+工作台为固定支承。闭爪后采用受联锁控制的抓持约束。约束位置在 p42 抓点，按路径更新绕杆的相对角度，夹爪按滚转角修正闭合量来近似胶垫顺应性，七轴为规定运动伺服。夹持载荷来自约束反力，尚未模拟胶垫摩擦滑移、手柄屈服或断裂。grip_friction_demand_n 以 hypot(Fx,Fz) + |My| / 0.0244 估算总摩擦需求，缺少实测夹紧力与摩擦系数，不能据此判定不会滑落。锁紧检查横向含偏航残差 ≤0.20 mm、轴向间隙加倾斜高差 ≤0.10 mm、倾角 ≤0.10°、偏航 ≤0.20°、相对速度 ≤10 mm/s 和角速度 ≤0.05 rad/s。超差保留夹持。驱动折算惯量 0.09 kg·m²，位置和速度增益 38、3.4，均为仿真整定值。碰撞峰值对驱动参数和接触时间敏感。
 
 [500 Hz 仿真测试](../tests/test_heavy_dock_loads.py)的每格为末 200 ms 平均值 / 各分量独立绝对峰值。C 为撞墙段，D 为换向段并包络首次转动，E 为三发段并包络单发。运动段末值不能当作静平衡，峰值也未必同时发生。最后列为建议设计校核目标，尚无实车强度验证。
 
 | 工况 | 轴向 N | 剪切 N | 弯矩 N·m | 扭矩 N·m | 建议安全系数 |
 |---|---:|---:|---:|---:|---|
 | A 静载 | 16.206 / 16.206 | 0.025 / 0.025 | 0.655 / 0.655 | 0.001 / 0.001 | 静强度 2 |
-| B 入槽锁紧 | 16.206 / 16.280 | 0.022 / 3.893 | 0.655 / 0.730 | 0.001 / 0.451 | 保持 2 |
-| C 加速、制动、旋转及撞墙 | 15.254 / 166.355 | 11.451 / 289.833 | 1.415 / 24.946 | −0.069 / 19.432 | 防脱 2 |
-| D 快速云台换向 | 15.352 / 17.350 | 1.566 / 9.396 | 0.658 / 0.890 | −0.004 / 0.330 | 疲劳 1.5 |
-| E 42 mm 发射 | 16.215 / 17.551 | 0.095 / 30.150 | 0.651 / 1.034 | 0.001 / 0.016 | 强度 2 |
+| B 入槽锁紧 | 16.206 / 16.261 | 0.028 / 3.569 | 0.655 / 0.722 | 0.001 / 0.434 | 保持 2 |
+| C 加速、制动、旋转及撞墙 | 15.949 / 143.428 | 11.363 / 257.287 | 1.420 / 22.797 | −0.073 / 18.031 | 防脱 2 |
+| D 快速云台换向 | 15.352 / 17.350 | 1.568 / 9.390 | 0.658 / 0.890 | −0.004 / 0.330 | 疲劳 1.5 |
+| E 42 mm 发射 | 16.215 / 17.487 | 0.096 / 30.127 | 0.651 / 1.032 | 0.001 / 0.014 | 强度 2 |
 
-- 抓点稳持 16.202 N、0.427 N·m，全程峰值 **18.694 N、0.629 N·m**。旧模型峰值 11.058 N·m，降低同时来自剔除白色舱体和更换抓点。首次落座采样为 16.148 N、0.951 N、0.595 N·m、0.005 N·m。这里测量锁紧反力，无法解析真实碰撞接触压力。
-- 加速、Space 制动、旋转、停转的剪切峰值分别为 4.231、12.793、0.554、7.806 N。撞墙最大轴向间隙 0.062 mm，横向偏差 0.1395 mm，接近 0.15 mm 测试上限。单发剪切峰值 30.052 N。静态重力与重心叉乘逐分量校验，静置峰峰值小于 0.002，未出现非有限值或求解警告。
-- 实车优先试验导入锥面、可更换导向条和承剪销，预紧螺钉保持压合。按两倍撞墙包络分别校核 579.7 N 剪切、49.9 N·m 弯矩、38.9 N·m 扭矩和 332.7 N 轴向力。增大承弯支点跨距，采用自锁机构和独立到位检测防反驱。应测称重、导轨公差、握把根部强度、夹持力和摩擦系数，再用六轴力传感器逐级验证。表中为接口合力和合矩，不能代替各螺栓拉力、局部应力和疲劳计算。
+- 抓点稳持 16.203 N、0.431 N·m，全程峰值 **17.176 N、0.633 N·m**。首次落座采样为 16.107 N、1.136 N、0.581 N·m、−0.002 N·m。这里测量锁紧反力，无法解析真实碰撞接触压力。
+- 加速、Space 制动、旋转和停转的剪切峰值依次为 4.238、12.986、0.541、7.177 N。撞墙最大轴向间隙 0.056 mm，横向偏差 0.1352 mm。单发剪切峰值 30.029 N。静态重力与重心叉乘逐分量校验，静置峰峰值小于 0.002。
+- 实车优先试验导入锥面、可更换导向条和承剪销，预紧螺钉保持压合。按历史与本轮较大的两倍撞墙包络分别校核 579.7 N 剪切、49.9 N·m 弯矩、38.9 N·m 扭矩和 332.7 N 轴向力。增大承弯支点跨距，采用自锁机构和独立到位检测防反驱。应测称重、导轨公差、握把根部强度、夹持力和摩擦系数，再用六轴力传感器逐级验证。表中为接口合力和合矩，不能代替各螺栓拉力、局部应力和疲劳计算。
 
 ## Wheels, suspension and armor
 
@@ -91,10 +93,10 @@ The two p48/p283 wheel beams carry four p261 **hexroll麦轮** wheels with four 
 
 | Index | Corner | Export hub x, y, z (mm) | Roller angle | Spring preload (mm) |
 |---|---|---|---:|---:|
-| 0 | Front right | 248.005, −232.950, −21.651 | −45° | 5.160 |
-| 1 | Front left | 215.858, 236.550, −83.696 | +45° | 2.639 |
-| 2 | Rear left | −248.005, 232.950, −21.651 | −45° | 6.025 |
-| 3 | Rear right | −215.858, −236.550, −83.696 | +45° | 9.129 |
+| 0 | Front right | 248.005, −232.950, −21.651 | −45° | 7.304 |
+| 1 | Front left | 215.858, 236.550, −83.696 | +45° | 4.231 |
+| 2 | Rear left | −248.005, 232.950, −21.651 | −45° | 7.368 |
+| 3 | Rear right | −215.858, −236.550, −83.696 | +45° | 10.690 |
 
 The export shows opposite diagonal travel. For four-point support, carriers and wheels move by ±31.023 mm to the mean hub height −52.673 mm. The ground plane is at −129.663 mm. The fixed belly clears it by 54.50 mm. Each guided beam is approximated by a vertical slide (−18 to +22 mm), 5,600 N/m and 175 N·s/m. The spring preloads exclude the head while it rests on the workbench. They also exclude unsprung loads.
 
@@ -154,7 +156,8 @@ HEAVY_SCREENSHOTS=1 "$NODE" --test tests/test_heavy_ui.mjs
 
 ### Verification results
 
-* A fresh conversion of the pinned STEP reproduced the GLB and all three JSON files byte for byte. GLB SHA-256 is `7ea0bc5e3cea5d329fe8862928c58940d4ca8386bf0536d971e539c258fddf9c`.
+* A fresh conversion of the pinned STEP reproduced the GLB and all three JSON files byte for byte. GLB SHA-256 is `41622babb7987ffe7774aada568be876fcd67efe7ec26465a7ebd2212f3ca14d`.
 * [Workbench tests](../tests/test_heavy_workbench.py) check both stationary world anchors during driving, return and capture, distant rejection, VR latching, the combined center of mass, both ammunition ledgers and physical hits on a Sentry.
 * [Chrome tests](../tests/test_heavy_ui.mjs) exercise a real UL3 mixed room over WebSocket, with no fabricated referee state. The firing image captures the rendered WebGL frame during flight. The other images include the browser HUD.
-* [Arm tests](../tests/test_heavy_vr_arm.py) check the calibrated packet path, tracking loss, hard stops, workspace, collisions and seat permissions. These are simulator checks. No physical tracker or robot is required.
+* [Arm tests](../tests/test_heavy_vr_arm.py) check the calibrated packet path, tracking loss, simulated travel limits, workspace, collisions and seat permissions. These are simulator checks. No physical tracker or robot is required.
+* [Mode tests](../tests/test_heavy_modes.py) check each output shaft against the exported frame, six-dimensional TCP rank, clutch wrap, mounted interlocks and the real bridge sharing an authenticated Red 03 browser seat.

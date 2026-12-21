@@ -12,10 +12,11 @@ ARM_SERVO = 'solref=".004 1" solimp=".9999 .9999 .001"'
 
 
 def servo_constraints(name, arm, gimbal):
-    # No added bodies. Seven prescription reactions are solved WITH the grasp
+    # Seven motors, index table and the two passive linkage reactions are solved WITH the grasp
     # weld. Otherwise the arm can fall under the load during mj_step2 even
     # though the controller restores its joint trajectory after integration.
     joints = [j['name'] for j in arm['joints']]
+    joints.extend(['arm_base_yaw', 'arm_coupler', 'arm_rocker'])
     if gimbal:
         joints.extend(['gimbal_yaw', 'gimbal_pitch'])
     return ''.join(f'<joint name="{name}_hold{i}" joint1="{name}_{joint}" '
@@ -36,7 +37,7 @@ class Dock:
         self.pitch = np.array([-.025, 0., .23813981443])
         self.origin = np.array(car.arm['dock_m'])
         start = m.equality(name+'_hold0').id
-        self.servos = slice(start, start+(9 if gimbal else 7))
+        self.servos = slice(start, start+(12 if gimbal else 10))
         self.generalized = np.zeros(m.nv)
         self.reset()
 
@@ -103,8 +104,13 @@ class Dock:
             ids = data.efc_id[:data.ne]
             mask = (ids >= self.servos.start) & (ids < self.servos.stop)
             targets = car.joint_accel.copy()
-            targets[7:] = 0.
+            targets[10:] = 0.
             data.efc_aref[:data.ne][mask] = targets[ids[mask]-self.servos.start]
+            if car.carrying:
+                # Relative rotation about the handle is commanded. Do not
+                # damp it as an angular tracking error in the moving weld.
+                rows = np.flatnonzero(ids == car.grasp)[3:]
+                data.efc_aref[rows] += data.efc_vel[rows]*data.efc_KBIP[rows, 1]
         if self.recoil is not None:
             force, point, remaining = self.recoil
             share = min(remaining, car.dt)

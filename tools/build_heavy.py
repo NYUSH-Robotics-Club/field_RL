@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
+from arena import heavy_arm as kin
 from arena.heavy_arm import JOINTS, SERVICE, STAGE_XY, transfer, workspace
 from tools.build_cross import ROOT, combine, shift
 from tools.build_sentry import (ZERO, box_inertia, clean, corner, extent, glb,
@@ -46,7 +47,7 @@ def pitch(a):
     return np.array([[cos(a), 0, -sin(a)], [0, 1, 0], [sin(a), 0, cos(a)]])
 
 
-# p44 upper face against p287. The J2 shaft intersects the p87 yaw axis.
+# p44 upper face against p287. The J1 shaft intersects the p87 yaw axis.
 DOCK_Z = .05813981443
 SHOULDER = np.array([-.190, -.137, DOCK_Z+.042])
 
@@ -61,27 +62,35 @@ CLAW_R = np.array([[.364217943063, -.930158724843, .046368486589],
                    [-.931312915285, -.363832357319, .016800880698],
                    [.001242870015, -.049302752632, -.998783106514]])
 CLAW_P = np.array([.166291910835, .093839102547, .167701115723])
-PAD_DATUM = .0948
 
 
 def arm_geometry():
-    arm = dict(shoulder_m=SHOULDER.tolist(), lengths_m=[.190, .410],
-               tool_drop_m=PAD_DATUM+.0105, tool_reach_m=0., tool_index_rad=.40, service_yaw_rad=SERVICE,
-               grip_offset_m=[.014, 0., .127], dock_m=DOCK.tolist(),
+    arm = dict(shoulder_m=SHOULDER.tolist(), lengths_m=[.190, .18575+.225],
+               tool_drop_m=-kin.TCP[2], tcp_m=kin.TCP, tool_reach_m=0.,
+               service_yaw_rad=SERVICE, grip_offset_m=[.014, 0., .127], dock_m=DOCK.tolist(),
                stow_m=[*STAGE_XY, .27033651513], lift_z_m=.299,
-               park_grip_m=[.113, -.276, .071], finger_angle_rad=.4198018,
-               jaw_pivots_m={k: [0., sign*.037175, .048288283-PAD_DATUM]
-                             for k, sign in [('JawA', -1), ('JawB', 1)]})
-    a, b = arm["lengths_m"]
+               park_grip_m=kin.PARK, finger_angle_rad=.4198018,
+               jaw_pivots_m={k: [-.0004, sign*.037175, .048288283-.094788283]
+                             for k, sign in [('JawA', -1), ('JawB', 1)]},
+               turntable=dict(name='arm_base_yaw', node='ArmBase', pivot_m=SHOULDER-.086*Z,
+                              axis=Z, range_rad=kin.LIMITS[-1], motor_path=[39]),
+               four_bar=dict(ground_m=kin.GROUND, crank_m=kin.CRANK, link_m=kin.LINK,
+                             pin_m=[kin.PIN.real, kin.PIN.imag]),
+               limit_source='simulation planning limits, no encoder stops in AP214',
+               exported_rad=kin.EXPORTED)
     arm["joints"] = [
-        dict(name=name, node=node, pivot_m=pivot, axis=axis, range_rad=limits)
-        for name, node, pivot, axis, limits in zip(
-            JOINTS, ["ArmBase", "ArmLower", "Level", "Swivel", "ArmUpper", "ArmWrist", "Gripper"],
-            [arm["shoulder_m"], ZERO, X*a, ZERO, ZERO, X*b, ZERO], [Z, -Y, -Y, Z, -Y, -Y, Z],
-            [(-1, 3.12), (.1, 2.8), (-2.8, -.1), (-2, 2), (-1.8, 1.8), (-1.8, 1.8), (-3.12, 1)])
+        dict(name=name, node=node, pivot_m=pivot, axis=axis, range_rad=limits,
+             parent=parent, motor_path=path)
+        for name, node, pivot, axis, limits, parent, path in zip(
+            JOINTS, kin.NODES, kin.PIVOTS, kin.AXES, kin.LIMITS,
+            ('ArmBase', *kin.NODES[:5], 'ArmWrist'),
+            ([316], [160], [131,247], [315,257], [195,0], [282,0], [253,0]))
     ]
     q = transfer(arm, 0)[0]
-    arm["standby_rad"] = q
+    arm["standby_rad"] = q[:7]
+    arm["turntable"]["standby_rad"] = q[7]
+    rocker, coupler = kin.linkage(q[5])
+    arm["four_bar"].update(standby_rocker_rad=rocker, standby_coupler_rad=coupler)
     arm["workspace"] = workspace(arm)
     return arm
 
@@ -146,12 +155,20 @@ def partition(path, center):
         return "YawCradle"
     if root in {226, 87, 264, 33, 316, 151, 288, 227, 158, 94, 336}:
         return "ArmBase"
-    if root in {307, 160, 215, 269, 77, 266, 293, 139, 259, 104, 78, 54}:
-        return "ArmLower"
-    if root in {11, 131, 315, 195, 282, 50}:
+    if root in (11, 293, 139, 54, 131) or root == 259 and center[0] > -.03:
         return "ArmUpper"
+    if root in {307, 160, 215, 269, 77, 266, 259, 104, 78}:
+        return "ArmLower"
+    if root == 315:
+        return "Forearm" if k == 232 else "UpperRoll"
+    if root == 195:
+        return "ForearmRoll" if k == 100 else "Forearm"
+    if root == 282:
+        return "WristCrank" if k in (23, 228) else "ForearmRoll"
+    if root == 50:
+        return "WristCoupler"
     if root == 253:
-        return "ArmWrist"
+        return "Gripper" if k in (20, 306) else "ArmWrist"
     if root == 58:
         side = (CLAW_R @ (center-CLAW_P))[1]
         if k in (7, 27, 85, 89, 263) or (k == 231 and abs(side) > .03):
@@ -162,7 +179,6 @@ def partition(path, center):
 
 def placement(group, root, arm, wheel):
     """Map exported positions into each rigid link's joint frame."""
-    base = SHOULDER
     if group == "Frame":
         return np.eye(3), ZERO
     if group == "YawCradle":
@@ -172,40 +188,30 @@ def placement(group, root, arm, wheel):
         return R @ rz(-YAW), PIVOT-R@PIVOT-(DOCK if group == "DetachHead" else PIVOT)
     if group.startswith(("Wheel", "Carrier")):
         return np.eye(3), -wheel["cad_hub_m"]
-    if group in ("ArmBase", "ArmLower"):
-        R = rz(.056834)
-        if group == "ArmLower":
-            R = pitch(.247) @ R
-        return R, -R @ base
-    if group == "ArmUpper":
-        # Straighten the folded J4 traverse at its bearing, preserving both
-        # paired plates and the two in-line motors as one compound forearm.
-        if root in (195, 282, 50):
-            R = pitch(.014) @ rz(-pi/2-.0568)
-            return R, .185*X - R @ [.180, -.135, .075]
-        R = pitch(-.118) @ rz(.056834)
-        return R, -R @ [-.005, -.1265, .05368]
     if root == 58:
-        R = CLAW_R
         pivot = arm['jaw_pivots_m'].get(group, ZERO)
-        return R, -R@CLAW_P - PAD_DATUM*Z - pivot
-    R = np.diag([1, -1, -1]) @ rz(-.0568)
-    return R, -R @ [.1665, .0896, .073]
+        return CLAW_R, -CLAW_R@CLAW_P + kin.TCP + .0105*Z - pivot
+    pos, R = kin.frames(kin.EXPORTED)[group]
+    return R.T, -R.T@pos
 
 
 def poses(arm):
-    """GLB rest transforms (xyzw), independent of parent order in the reader."""
-    p = np.array(arm['shoulder_m'])
-    yaw, lower, _, swivel, elbow, _, _ = arm['standby_rad']
-    out = dict(DetachHead=(DOCK, 0, 0), PitchCradle=(PIVOT, 0, 0), YawCradle=(DOCK_Z*Z, 0, 0))
-    for group, y, a, length in [('ArmBase', yaw, 0, 0), ('ArmLower', yaw, lower, .19),
-                                ('ArmUpper', yaw+swivel, elbow, .41), ('ArmWrist', yaw+swivel, 0, 0),
-                                ('Gripper', 0, 0, 0), ('JawA', 0, 0, 0), ('JawB', 0, 0, 0)]:
-        if group in ('Gripper', 'JawA', 'JawB'):
-            y = SERVICE
-        out[group] = (p+rz(y) @ arm["jaw_pivots_m"].get(group, ZERO), y, a)
-        p = p + length * (rz(y) @ pitch(a) @ X)
-    return out
+    out = kin.frames((*arm['standby_rad'], arm['turntable']['standby_rad']))
+    pos, R = out['Gripper']
+    for jaw, pivot in arm['jaw_pivots_m'].items():
+        out[jaw] = pos+R@pivot, R
+    return dict(out, DetachHead=(DOCK, np.eye(3)), PitchCradle=(PIVOT, np.eye(3)),
+                YawCradle=(DOCK_Z*Z, np.eye(3)))
+
+
+def quaternion(R):
+    # Largest diagonal of the quaternion outer product avoids the half-turn pole.
+    a,b,c = R
+    A = np.array([[1+a[0]-b[1]-c[2], a[1]+b[0], a[2]+c[0], c[1]-b[2]],
+                  [0,1-a[0]+b[1]-c[2],b[2]+c[1],a[2]-c[0]],
+                  [0,0,1-a[0]-b[1]+c[2], b[0]-a[1]], [0,0,0,1+R.trace()]])
+    q = (A+np.triu(A,1).T)[A.diagonal().argmax()]
+    return (q/np.linalg.norm(q)).tolist()
 
 
 def contact_boxes():
@@ -241,6 +247,24 @@ def contact_boxes():
             yield dict(group=group, name=name, pos=(lo+hi)/2000, size=(hi-lo)/2000)
 
 
+def audit_arm(occurrences, arm):
+    """Compare each joint line to the raw AP214 shaft, in exported FLU."""
+    frames = kin.frames(kin.EXPORTED)
+    for joint, sign in zip(arm['joints'], (1, -1, 1, -1, -1, 1, 1), strict=True):
+        path = tuple(joint['motor_path'])
+        motor, = (o for o in occurrences if o.path[1:] == path)
+        pivot, rotation = frames[joint['node']]
+        axis = rotation @ joint['axis']
+        # The belt on the 8009 takes the parallel drive to the p293 spindle.
+        output = motor
+        if path == (160,):
+            output, = (o for o in occurrences if o.pid == 293)
+            np.testing.assert_allclose(axis, -output.R[:, 2], atol=1e-7)
+        np.testing.assert_allclose(axis, sign*motor.R[:, 1], atol=1e-7)
+        np.testing.assert_allclose(np.cross(output.p-pivot, axis), 0., atol=1e-7)
+        joint.update(exported_pivot_m=pivot, exported_axis=axis, motor_origin_m=motor.p)
+
+
 def build(occurrences, catalog, parts, dest):
     origin = FLU @ next(o.p for o in occurrences if o.pid == 205)
     origin[2] = 0
@@ -263,6 +287,7 @@ def build(occurrences, catalog, parts, dest):
             i = int(np.argmax([n[0], -n[1], -n[0], n[1]]))
             plates[i] = dict(name=["front", "right", "rear", "left"][i], box_name=f"panel{i}",
                              center=o.p+o.R@b.mean(0), normal=n, up=-o.R[:, 2], size=b[1]-b[0])
+    audit_arm(occurrences, arm)
     z = np.mean([w["cad_hub_m"][2] for w in wheels])
     for w in wheels:
         dz = z-w["cad_hub_m"][2]
@@ -347,10 +372,8 @@ def build(occurrences, catalog, parts, dest):
     for group, items in records.items():
         groups[group] = combine(items, ZERO)
         if group in transforms:
-            pos, yaw, angle = transforms[group]
-            s, c, t, d = sin(yaw/2), cos(yaw/2), sin(angle/2), cos(angle/2)
-            nodes[group] = dict(translation=pos.tolist(), rotation=[s*t, -c*t, s*d, c*d])
-            R = rz(yaw) @ pitch(angle)
+            pos, R = transforms[group]
+            nodes[group] = dict(translation=pos.tolist(), rotation=quaternion(R))
         else:
             R = np.eye(3)
             pos = ZERO if group == 'Frame' else wheels[int(group[-1])]['hub_m']
