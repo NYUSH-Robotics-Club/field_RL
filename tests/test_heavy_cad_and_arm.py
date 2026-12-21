@@ -152,8 +152,7 @@ class HeavyTests(unittest.TestCase):
                     matrix = d.xmat[base].reshape(3,3).T
                     np.testing.assert_allclose(matrix@(d.xpos[head]-d.xpos[base]), c.head, atol=1e-8)
                     if c.carrying:
-                        tip = d.xpos[grip]+d.xmat[grip].reshape(3,3) @ [
-                            0, c.arm['tool_reach_m'], -c.arm['tool_drop_m']]
+                        tip = d.xpos[grip]+d.xmat[grip].reshape(3,3) @ c.arm["tcp_m"]
                         np.testing.assert_allclose(d.xmat[head].reshape(3,3).T@(tip-d.xpos[head]), c.arm['grip_offset_m'], atol=1e-8)
                     self.assertGreater(c.head[2], -.145)
                     # The outboard pickup now loads the rear-right spring.
@@ -236,7 +235,8 @@ class HeavyTests(unittest.TestCase):
             c._pose()
             c.prepare(d)
             mj.mj_kinematics(w.model,d)
-            for link in ('ArmBase','ArmLower','ArmUpper','ArmWrist','Gripper','JawA','JawB','DetachHead'):
+            for link in ('ArmBase','ArmLower','ArmUpper','UpperRoll','Forearm','ForearmRoll',
+                         'WristCrank','WristCoupler','ArmWrist','Gripper','JawA','JawB','DetachHead'):
                 body = d.body('cart_0_'+link)
                 v, edges, _, _ = meshes[link]
                 vertices = v@body.xmat.reshape(3,3).T + body.xpos

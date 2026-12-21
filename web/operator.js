@@ -432,7 +432,7 @@ export function mountOperator({onExit,arena,send}){
     const cross=profile==='cross'||(profile==='sentry'&&!!r)||!!(heavy&&car.drive.launcher&&r);
     hide('vitals',!r);hide('summary',!r);
     hide('heatGauge',!cross);hide('ammoRow',!cross);
-    hide('reticle',!cross);
+    hide('reticle',!cross||!!car.drive?.arm?.drive_locked);
     hide('compass',!cross);
     if(cross)updateCompass(car);
     hud.classList.toggle('op-cross',cross);
@@ -515,7 +515,7 @@ export function mountOperator({onExit,arena,send}){
     set('seat',teamNames[car.team]+' · '+(replay?'回放':spectator?'观战':'操作手'));
     set('model',vehicleName(s,car.i));
     hide('crossHelp',(car.profile??s.profile)!=='cross');
-    hide('heavyHelp',!car.drive?.arm||!car.drive?.launcher);
+    hide('heavyHelp',car.drive?.arm?.drive_locked||!car.drive?.arm||!car.drive?.launcher);
     hide('driveHelp',(car.profile??s.profile)==='cross'||!ref.heavyHelp.hidden);
     updateCrossHud(s,car,mine);
     vision.update(s,car,mine);

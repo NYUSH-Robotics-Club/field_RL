@@ -45,7 +45,11 @@ const label=car=>(car.team?'蓝':'红')+'方 '+String(1+car.i%(state.cars.length
 const online=()=>socket?.readyState===WebSocket.OPEN&&id!=null;
 const watching=()=>state?.mode==='replay';
 const active=()=>online()&&state?.ready&&loaded&&!state.loading&&!state.paused&&!state.error&&!state.ended&&!watching()&&mine!==-1&&waitingSeat===-1&&!document.hidden;
+const activeArm=()=>triggerSeat()?.drive?.arm;
+const locked=()=>activeArm()?.drive_locked===true;
 function send(type,props={}){
+  if(locked()&&['input','exchange','buyAmmo','heavy_head','armorAssist','vision'].includes(type))return false;
+  if(type==='vr_arm'&&activeArm()?.control_mode!=='vr_arm')return false;
   if(!online())return false;
   // Avoid queuing a seat switch behind stale input. Keep room for release.
   if(socket.bufferedAmount>=32768&&['input','ping','seat','vr_arm'].includes(type))return false;
@@ -81,7 +85,7 @@ function triggerHeavy(){
   }
 }
 function control(force=false){
-  if(!active()&&!force)return;
+  if(locked()||!active()&&!force)return;
   const k=code=>Number(held.has(code));
   const motion={f:k('KeyW')-k('KeyS'),l:k('KeyA')-k('KeyD'),r:k('KeyQ')-k('KeyE'),
     boost:held.has('ShiftLeft')||held.has('ShiftRight'),brake:held.has('Space')};
@@ -119,6 +123,7 @@ function release(keepModule=false){
   held.clear();keyPaint();if(mine>=0)control(true);
 }
 function press(code,down){
+  if(locked()&&down)return;
   if(down&&(active()||waitingSeat>=0))held.add(code);else held.delete(code);
   keyPaint();control();
 }
@@ -247,9 +252,24 @@ function seats(s){
   $('spectate').hidden=watching()||mine<0;
   set('seatNote',watching()?'选择一台车切换录像视角。':'点击空闲席位驾驶。点击眼睛图标离席并观战指定车辆。');
 }
-function camera(n){runeView?.close(false);arena.setView(n);all('[data-camera]').forEach(el=>el.classList.toggle('selected',+el.dataset.camera===n))}
+const hasWrist=()=>!!state?.cars[focus]?.drive?.arm?.stow_tip;
+function wristControls(){
+  const enabled=hasWrist();
+  $('wristView').hidden=!enabled;
+  $('wristPip').hidden=!enabled||arena.view!==0;
+  $('wristPip').setAttribute('aria-pressed',String(!!arena.wristPip));
+  $('wristInset').hidden=$('wristPip').hidden||!arena.wristPip;
+}
+$('wristPip').onclick=()=>{arena.wristPip=!arena.wristPip;wristControls()};
+function camera(n){
+  if(n===3&&!hasWrist())n=0;
+  runeView?.close(false);arena.setView(n);
+  all('[data-camera]').forEach(el=>el.classList.toggle('selected',+el.dataset.camera===n));
+  wristControls();
+}
 all('[data-camera]').forEach(el=>el.onclick=()=>camera(+el.dataset.camera));
 function cockpit(on){
+  if(on&&locked())return;
   if(on===operating||on&&(!loaded||!state?.ready||state.loading||!online()))return;
   menus();releasePointer();
   if(on){
@@ -323,14 +343,19 @@ for(const button of all('[data-choice]'))button.onclick=()=>{
 };
 // A virtual RFU hand shares the VR clutch, watchdog, IK and latch path.
 let jog=null,showArm=false;
-const jogKeys=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown'];
+const jogKeys=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown','BracketRight','BracketLeft','Comma','Period','Quote','Semicolon'];
 function stopJog(){
   if(jog)send('vr_arm',{enabled:false});
   jog=null;
 }
 function jogPacket(){
   const [x,y,z]=jog.delta;
-  send('vr_arm',{position:[-y,x,z],clutch:true,gripper:jog.closed,tracking_valid:true});
+  const [p,a,r]=jog.angles,c=Math.cos(a),s=Math.sin(a),u=Math.cos(p),v=Math.sin(p);
+  const l=Math.cos(r),m=Math.sin(r);
+  // RFU yaw about Up, elevation about Right, roll about Forward.
+  const rotation=jog.centre?undefined:[[c*l-s*v*m,-s*u,c*m+s*v*l],
+    [s*l+c*v*m,c*u,s*m-c*v*l],[-u*m,v,u*l]];
+  send('vr_arm',{position:[-y,x,z],rotation,centre:!!jog.centre,clutch:true,gripper:jog.closed,tracking_valid:true});
 }
 function armKey(e){
   if(!active()||blocked()||operating||focus!==mine)return false;
@@ -342,10 +367,11 @@ function armKey(e){
   }
   if(e.code==='KeyL'){
     if(e.repeat)return true;
+    if(arm.control_mode!=='vr_arm'){toast('请按 Y 切换到 VR 控臂模式');return true}
     if(jog)stopJog();
     else{
       showArm=true;
-      jog={keys:new Set(),delta:[0,0,0],origin:arm.ee_m,closed:arm.gripper_closed};
+      jog={keys:new Set(),angles:[0,0,0],delta:[0,0,0],origin:arm.reference_m??arm.ee_m,closed:arm.gripper_closed};
       send('vr_arm',{clutch:false});jogPacket();
     }
     return true;
@@ -357,7 +383,7 @@ function armKey(e){
   }else if(e.code==='Digit0'){
     if(arm.holding_head){toast('请先放稳模块并松爪');return true}
     const park=(state.chassisByProfile?.heavy??state.chassis).arm.park_grip_m;
-    jog.closed=false;
+    jog.closed=false;jog.centre=true;jog.angles.fill(0);
     jog.delta=park.map((v,i)=>v-jog.origin[i]);
   }else if(e.code==='Digit1'||e.code==='Digit2'){
     if(!arm.at_stage){toast('请先开到己方装配区取放位置');return true}
@@ -368,12 +394,17 @@ function armKey(e){
 }
 setInterval(()=>{
   if(!jog)return;
-  if(!active()||blocked()||operating||focus!==mine||!state.cars[mine]?.drive?.arm||state.cars[mine].referee?.dead){
+  if(!active()||blocked()||operating||focus!==mine||activeArm()?.control_mode!=='vr_arm'||state.cars[mine].referee?.dead){
     stopJog();return;
   }
   for(const key of jog.keys){
     const i=jogKeys.indexOf(key);
-    jog.delta[i>>1]+=i%2?-.004:.004;
+    if(i<6)jog.delta[i>>1]+=i%2?-.004:.004;
+    else{
+      if(jog.centre){jog.centre=false;jogPacket()}
+      const axis=(i-6)>>1,limit=axis===1?Math.PI:1.4;
+      jog.angles[axis]=Math.max(-limit,Math.min(limit,jog.angles[axis]+(i%2?-.025:.025)));
+    }
   }
   jogPacket();
 },40);
@@ -385,7 +416,13 @@ window.addEventListener('keydown',e=>{
   }
   if(e.code==='Escape'){if(operating)cockpit(false);menus();return}
   if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest?.('input,select,textarea')||document.querySelector('dialog[open]'))return;
+  if(e.code==='KeyY'&&!blocked()&&activeArm()){
+    e.preventDefault();if(!e.repeat)$('heavySwitch').click();return;
+  }
   if(armKey(e)){e.preventDefault();return}
+  if(locked()&&[...axes,'KeyH','KeyJ','KeyT','KeyF','KeyO','KeyU'].includes(e.code)){
+    e.preventDefault();return;
+  }
   const armed=operatorArmed();
   if((armed?axes:motionKeys).includes(e.code)&&
      (!['KeyZ','KeyX'].includes(e.code)||seatProfile(state,mine)==='cross')&&!blocked()){
@@ -417,10 +454,10 @@ window.addEventListener('keydown',e=>{
   if(e.code==='KeyO'&&!blocked()){e.preventDefault();cockpit(!operating);return}
   if(operating&&['KeyC','KeyV','Slash'].includes(e.code))return;
   switch(e.code){
-    case 'KeyV':camera((arena.view+1)%3);break;
+    case 'KeyV':camera((arena.view+1)%(hasWrist()?4:3));break;
     case 'KeyC':$('seatBtn').click();break;
     case 'KeyF':$('fullscreen').click();break;
-    case 'KeyP':$('pauseBtn').click();break;
+    case 'KeyP':(e.shiftKey&&!$('wristPip').hidden?$('wristPip'):$('pauseBtn')).click();break;
     case 'KeyR':$('record').click();break;
     case 'Slash':$('helpBtn').click();break;
   }
@@ -432,7 +469,7 @@ function lockRefused(){
 }
 document.addEventListener('pointerlockerror',lockRefused);
 trackEl.addEventListener('mousedown',e=>{
-  if(!operating||!operatorArmed()||!active()||blocked())return;
+  if(locked()||!operating||!operatorArmed()||!active()||blocked())return;
   if(e.button===0&&state.cars[mine]?.drive?.arm){
     triggerHeavy();mouseLeft=true;control();
   }
@@ -452,7 +489,7 @@ window.addEventListener('mouseup',e=>{
   else if(e.button===2&&mouseRight){mouseRight=false;control()}
 });
 window.addEventListener('mousemove',e=>{
-  if(!operating||!operatorArmed()||!active())return;
+  if(locked()||!operating||!operatorArmed()||!active())return;
   if(document.pointerLockElement!==trackEl&&!mouseDrag)return;
   mouseYawStep=clamp(mouseYawStep-e.movementX*.0028,-.5,.5);
   mousePitchStep=clamp(mousePitchStep-e.movementY*.0028,-.5,.5);
@@ -506,22 +543,47 @@ function icon(id,href,text){
 const armLabels={CARRYING:'夹持中',STOWED:'未装头',PICKING:'抓取中',LIFTING:'举升对位中',DOCKING:'举升对位中',
   MOUNTED:'已锁紧装头',DETACHING:'拆卸归位中'};
 $('headButton').onclick=()=>{stopJog();send('heavy_head',{action:'toggle'})};
+$('heavySwitch').onclick=()=>{
+  if(!active()||mine!==focus||!activeArm())return;
+  if(activeArm().holding_head){toast('请先放下或锁紧模块后再切回键鼠模式');return}
+  $('notice').classList.remove('on');
+  release();
+  send('heavy_control_mode',{mode:'toggle'});
+};
+let lastHeavyMode;
 function hud(s){
   const car=s.cars[focus]||s.cars[0], replay=watching(),rec=s.mode==='record',end=s.ended;
   const navLabel=navigation.update(s,mine,admin);
   $('navHint').hidden=seatProfile(s,0)!=='sentry'||$('navigation').hidden;
   const own=s.cars[mine]?.referee;
   const arm=car.drive?.arm;
+  if(arena.view===3&&!hasWrist())camera(0);
+  else wristControls();
+  $('heavyMode').hidden=!arm;
+  $('operatorBtn').disabled=!!locked();
+  const drivingMode=s.cars[mine]?.drive?.arm?.control_mode;
+  if(lastHeavyMode!==drivingMode){
+    lastHeavyMode=drivingMode;
+    if(drivingMode!=='vr_arm')jog=null;
+    if(drivingMode){release();if(locked()&&operating)cockpit(false)}
+  }
+  if(arm){
+    const vr=arm.control_mode==='vr_arm';
+    $('heavySwitch').setAttribute('aria-pressed',String(vr));
+    $('heavySwitch').disabled=focus!==mine||!active()||own?.dead||(!vr&&arm.drive_locked);
+    set('heavyBadge',vr?'VR 控臂模式 · 仅机械臂可操作，底盘/云台/发射已锁定':
+      arm.arm_homing?'机械臂归位中 · 底盘/云台/发射已锁定':arm.drive_locked?'H 自动装拆中 · 等待归位':'键鼠控车模式 · 机械臂已归位');
+  }
   $('headControl').hidden=!arm;
   if(arm){
     set('headState',armLabels[arm.state]);
-    $('headButton').disabled=focus!==mine||!active()||own?.dead||!['STOWED','MOUNTED','CARRYING'].includes(arm.state);
+    $('headButton').disabled=arm.drive_locked||focus!==mine||!active()||own?.dead||!['STOWED','MOUNTED','CARRYING'].includes(arm.state);
   }
-  updateShop(!replay&&!s.free&&s.field==='ul3'?own:null,active());
+  updateShop(!locked()&&!replay&&!s.free&&s.field==='ul3'?own:null,active());
   $('track').classList.toggle('videoBlocked',!!(arena.view===1&&car.referee?.video_blocked));
   $('roundOptions').hidden=replay||own?.coins==null||own.role==='sentry';
   if(!$('roundOptions').hidden){
-    $('exchange').disabled=!own.can_exchange||s.paused||end;
+    $('exchange').disabled=locked()||!own.can_exchange||s.paused||end;
     set('exchangeLabel','J · 10 金币 / '+(own.role==='heavy'?1:10)+' 发');
     $('performance').hidden=own.role!=='infantry';
     const choice=s.nextPerformance?.[mine]?.join(' ')??'hp cooling';

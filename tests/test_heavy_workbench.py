@@ -105,7 +105,7 @@ class WorkbenchTests(unittest.TestCase):
         c.prepare(w.data)
         self.assertFalse(c.carrying or w.data.eq_active[c.grasp])
         self.assertTrue(c.dock.blocked)
-        w.data.qpos[c.arm_q][-1] = 0.
+        w.data.qpos[c.arm_q[-1]] = 0.
         self.assertFalse(c._check_grasp(w.data))
 
     def test_blue_vr_latch_in_match(self):
@@ -154,6 +154,7 @@ class WorkbenchTests(unittest.TestCase):
         self.check_shot(world, 200)
 
     def mount_vr(self, world, car):
+        car.set_control_mode("vr_arm")
         vr = car.vr
         start = car.arm['park_grip_m']
         pickup, dock = vr.seat_tip('stow'), vr.seat_tip('dock')
@@ -170,7 +171,12 @@ class WorkbenchTests(unittest.TestCase):
             else:
                 self.fail((mode,vr.mode,target,vr.motion.tip))
         self.assertTrue(car.head_mounted)
-        vr.exit()
+        car.set_control_mode("kb_mouse")
+        for _ in range(200):
+            if not car.arm_homing:
+                break
+            world.step([STOP]*6)
+        self.assertFalse(car.drive_locked)
 
     def check_shot(self, world, count):
         # Bring a live opposing Sentry into the unobstructed west lane.
