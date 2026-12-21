@@ -22,7 +22,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 from tools.build_heavy import (DOCK_Z, FLU, HASH, rz, split_step, DOCK, CLAW_P, CLAW_R,
-                               PAD_DATUM, arm_geometry, placement)
+                               arm_geometry, placement)
 from tools.build_sentry import cad
 
 
@@ -131,7 +131,7 @@ def module(occurrences, origin):
             sign = int(-np.sign(bounds(pad).mean(0)[1]))
             jaw = 'JawA' if sign == 1 else 'JawB'
             pivot = np.array(arm['jaw_pivots_m'][jaw])*1000
-            pivot[2] += PAD_DATUM*1000
+            pivot -= (arm['tcp_m']+[0, 0, .0105])*1000
             for step in range(11):
                 angle = sign*arm['finger_angle_rad']*step/10
                 c, s = np.cos(angle), np.sin(angle)

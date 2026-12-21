@@ -1,47 +1,52 @@
 {
   "hash": "f113d804a85603ed840d5b8810a852b2f3777479722aaac246d575d9d414951b",
   "glb": {
-    "bytes": 2165104,
-    "sha256": "7ea0bc5e3cea5d329fe8862928c58940d4ca8386bf0536d971e539c258fddf9c",
+    "bytes": 2169624,
+    "sha256": "41622babb7987ffe7774aada568be876fcd67efe7ec26465a7ebd2212f3ca14d",
     "triangles": 159864,
     "by_group": {
       "ArmBase": 5286,
-      "ArmLower": 5720,
-      "ArmUpper": 10784,
-      "ArmWrist": 1528,
+      "ArmLower": 5070,
+      "ArmUpper": 2562,
+      "ArmWrist": 1036,
       "Carrier0": 5183,
       "Carrier1": 4521,
       "Carrier2": 5183,
       "Carrier3": 4521,
       "DetachHead": 9045,
+      "Forearm": 2916,
+      "ForearmRoll": 2223,
       "Frame": 55282,
-      "Gripper": 2392,
+      "Gripper": 2884,
       "JawA": 1759,
       "JawB": 1759,
       "PitchCradle": 25181,
+      "UpperRoll": 3029,
       "Wheel0": 3584,
       "Wheel1": 3584,
       "Wheel2": 3584,
       "Wheel3": 3584,
+      "WristCoupler": 286,
+      "WristCrank": 418,
       "YawCradle": 7384
     },
     "triangles_six_copies": 959184,
-    "primitives_per_copy": 19
+    "primitives_per_copy": 24
   },
   "total": {
     "mass_kg": 22.9539120694,
     "com_m": [
-      -0.04990296931,
-      -0.03747200273,
-      0.08881327094
+      -0.03476141271,
+      -0.04573625081,
+      0.09139968126
     ],
     "inertia_kg_m2": [
-      1.05524489857,
-      0.95842270377,
-      1.2324013634,
-      -0.06145112858,
-      0.0761898203,
-      0.05946798195
+      1.18017260459,
+      0.95971919269,
+      1.32920024676,
+      0.04542030917,
+      0.05544841846,
+      0.0886254368
     ]
   },
   "source": {
@@ -4066,7 +4071,7 @@
       "usage": [
         2739827
       ],
-      "group": "ArmLower",
+      "group": "ArmUpper",
       "kg": 0.02734269458,
       "kind": "aluminum"
     },
@@ -4084,7 +4089,7 @@
       "usage": [
         2739829
       ],
-      "group": "ArmLower",
+      "group": "ArmUpper",
       "kg": 0.00975267305,
       "kind": "aluminum"
     },
@@ -4165,7 +4170,7 @@
       "usage": [
         2739838
       ],
-      "group": "ArmLower",
+      "group": "ArmUpper",
       "kg": 0.00267192455,
       "kind": "aluminum"
     },
@@ -4201,7 +4206,7 @@
       "usage": [
         2739842
       ],
-      "group": "ArmUpper",
+      "group": "WristCoupler",
       "kg": 0.0048549847,
       "kind": "aluminum"
     },
@@ -4241,7 +4246,7 @@
         2739843,
         2740227
       ],
-      "group": "ArmWrist",
+      "group": "Gripper",
       "kg": 0.01351654531,
       "kind": "aluminum"
     },
@@ -4251,7 +4256,7 @@
         2739843,
         2740228
       ],
-      "group": "ArmWrist",
+      "group": "Gripper",
       "kg": 0.01442839258,
       "kind": "aluminum"
     },
@@ -4281,7 +4286,7 @@
         2739844,
         2740216
       ],
-      "group": "ArmUpper",
+      "group": "ForearmRoll",
       "kg": 0.02356684777,
       "kind": "aluminum"
     },
@@ -4291,7 +4296,7 @@
         2739844,
         2740217
       ],
-      "group": "ArmUpper",
+      "group": "ForearmRoll",
       "kg": 0.0034746151,
       "kind": "aluminum"
     },
@@ -4301,7 +4306,7 @@
         2739844,
         2740218
       ],
-      "group": "ArmUpper",
+      "group": "ForearmRoll",
       "kg": 0.0034746151,
       "kind": "aluminum"
     },
@@ -4311,7 +4316,7 @@
         2739844,
         2740219
       ],
-      "group": "ArmUpper",
+      "group": "ForearmRoll",
       "kg": 0.18,
       "kind": "unit"
     },
@@ -4321,7 +4326,7 @@
         2739844,
         2740220
       ],
-      "group": "ArmUpper",
+      "group": "ForearmRoll",
       "kg": 0.02937162743,
       "kind": "carbon"
     },
@@ -4331,7 +4336,7 @@
         2739844,
         2740221
       ],
-      "group": "ArmUpper",
+      "group": "ForearmRoll",
       "kg": 0.02999019568,
       "kind": "carbon"
     },
@@ -4341,7 +4346,7 @@
         2739844,
         2740222
       ],
-      "group": "ArmUpper",
+      "group": "WristCrank",
       "kg": 0.01017201677,
       "kind": "aluminum"
     },
@@ -4351,7 +4356,7 @@
         2739844,
         2740223
       ],
-      "group": "ArmUpper",
+      "group": "WristCrank",
       "kg": 0.01046377645,
       "kind": "aluminum"
     },
@@ -4361,7 +4366,7 @@
         2739845,
         2740207
       ],
-      "group": "ArmUpper",
+      "group": "Forearm",
       "kg": 0.0397563601,
       "kind": "carbon"
     },
@@ -4371,7 +4376,7 @@
         2739845,
         2740208
       ],
-      "group": "ArmUpper",
+      "group": "Forearm",
       "kg": 0.03998468948,
       "kind": "carbon"
     },
@@ -4381,7 +4386,7 @@
         2739845,
         2740209
       ],
-      "group": "ArmUpper",
+      "group": "Forearm",
       "kg": 0.0034746151,
       "kind": "aluminum"
     },
@@ -4391,7 +4396,7 @@
         2739845,
         2740210
       ],
-      "group": "ArmUpper",
+      "group": "Forearm",
       "kg": 0.0034746151,
       "kind": "aluminum"
     },
@@ -4401,7 +4406,7 @@
         2739845,
         2740211
       ],
-      "group": "ArmUpper",
+      "group": "Forearm",
       "kg": 0.03908946761,
       "kind": "aluminum"
     },
@@ -4411,7 +4416,7 @@
         2739845,
         2740212
       ],
-      "group": "ArmUpper",
+      "group": "Forearm",
       "kg": 0.18,
       "kind": "unit"
     },
@@ -4421,7 +4426,7 @@
         2739845,
         2740213
       ],
-      "group": "ArmUpper",
+      "group": "ForearmRoll",
       "kg": 0.02361694597,
       "kind": "aluminum"
     },
@@ -4431,7 +4436,7 @@
         2739845,
         2740214
       ],
-      "group": "ArmUpper",
+      "group": "Forearm",
       "kg": 0.01063733455,
       "kind": "aluminum"
     },
@@ -4441,7 +4446,7 @@
         2739845,
         2740215
       ],
-      "group": "ArmUpper",
+      "group": "Forearm",
       "kg": 0.01063733455,
       "kind": "aluminum"
     },
@@ -4451,7 +4456,7 @@
         2739846,
         2740197
       ],
-      "group": "ArmUpper",
+      "group": "UpperRoll",
       "kg": 0.04862001242,
       "kind": "carbon"
     },
@@ -4461,7 +4466,7 @@
         2739846,
         2740198
       ],
-      "group": "ArmUpper",
+      "group": "UpperRoll",
       "kg": 0.0034746151,
       "kind": "aluminum"
     },
@@ -4471,7 +4476,7 @@
         2739846,
         2740199
       ],
-      "group": "ArmUpper",
+      "group": "UpperRoll",
       "kg": 0.01907465881,
       "kind": "aluminum"
     },
@@ -4481,7 +4486,7 @@
         2739846,
         2740200
       ],
-      "group": "ArmUpper",
+      "group": "UpperRoll",
       "kg": 0.04862001242,
       "kind": "carbon"
     },
@@ -4491,7 +4496,7 @@
         2739846,
         2740201
       ],
-      "group": "ArmUpper",
+      "group": "UpperRoll",
       "kg": 0.0034746151,
       "kind": "aluminum"
     },
@@ -4501,7 +4506,7 @@
         2739846,
         2740202
       ],
-      "group": "ArmUpper",
+      "group": "UpperRoll",
       "kg": 0.10327283512,
       "kind": "aluminum"
     },
@@ -4511,7 +4516,7 @@
         2739846,
         2740203
       ],
-      "group": "ArmUpper",
+      "group": "UpperRoll",
       "kg": 0.01266244837,
       "kind": "steel"
     },
@@ -4521,7 +4526,7 @@
         2739846,
         2740204
       ],
-      "group": "ArmUpper",
+      "group": "UpperRoll",
       "kg": 0.27,
       "kind": "unit"
     },
@@ -4531,7 +4536,7 @@
         2739846,
         2740205
       ],
-      "group": "ArmUpper",
+      "group": "Forearm",
       "kg": 0.01080358763,
       "kind": "aluminum"
     },
@@ -4541,7 +4546,7 @@
         2739846,
         2740206
       ],
-      "group": "ArmUpper",
+      "group": "UpperRoll",
       "kg": 0.00860158251,
       "kind": "aluminum"
     },
@@ -6048,7 +6053,7 @@
       "usage": [
         2739897
       ],
-      "group": "ArmLower",
+      "group": "ArmUpper",
       "kg": 0.03826288849,
       "kind": "aluminum"
     },

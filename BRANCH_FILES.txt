@@ -38,6 +38,7 @@ deploy/README.md
 deploy/client/README.md
 deploy/vscode/README.md
 docs/HEAVY_REPORT.md
+docs/HEAVY_STATUS.md
 docs/ODIN1_ZERO_CHEAT_REPORT.md
 docs/cad-annotation-spec.md
 docs/camera.md
@@ -52,9 +53,13 @@ docs/screenshots/heavy/heavy-firing.png
 docs/screenshots/heavy/heavy-mounted.png
 docs/screenshots/heavy/heavy-operator.png
 docs/screenshots/heavy/heavy-rear-left.png
+docs/screenshots/heavy/heavy-rotation.png
 docs/screenshots/heavy/heavy-stowed.png
 docs/screenshots/heavy/heavy-vr.jpg
 docs/screenshots/heavy/heavy-workspace.png
+docs/screenshots/heavy/heavy-wrist-grasp.png
+docs/screenshots/heavy/heavy-wrist-pip.png
+docs/screenshots/heavy/heavy-wrist.png
 docs/sentry-autonomous-decision.md
 docs/sim2real-audit.md
 docs/sim2real-workflow-plan.md
@@ -110,6 +115,7 @@ tests/test_flash_ui.mjs
 tests/test_heavy_42mm_launcher.py
 tests/test_heavy_cad_and_arm.py
 tests/test_heavy_dock_loads.py
+tests/test_heavy_modes.py
 tests/test_heavy_ui.mjs
 tests/test_heavy_vr_arm.py
 tests/test_heavy_workbench.py
@@ -142,6 +148,7 @@ tools/cad_sources.py
 tools/check_live_ui.py
 tools/heavy_dock_cad.py
 tools/heavy_path_audit.py
+tools/heavy_wrist_audit.py
 tools/import_cad_robot.py
 tools/quickstart.py
 tools/rmsim_cli.py

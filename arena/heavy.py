@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from itertools import combinations
 import json
-from math import cos, dist, hypot, isfinite, pi, sin, sqrt
+from math import atan2, cos, dist, hypot, isfinite, pi, sin, sqrt
 from pathlib import Path
 
 import mujoco as mj
@@ -14,6 +14,7 @@ import numpy as np
 from . import cross, sentry, sentry_gimbal
 from .cart import Cart, CAMERA_FOV, parse_vehicle
 from .fiducials import MARKER_ASSET, led_geom_ids, marker, set_fiducial_lit
+from . import heavy_arm as kin
 from .heavy_arm import SERVICE, index, STAGE_XY, DURATION, LATCH, PICK, OVER, forward, solve, transfer, workspace, reachable
 from .heavy_vr import Teleop
 from .heavy_dock import Dock, ARM_SERVO, servo_constraints
@@ -315,7 +316,7 @@ def staging(spawns, profiles, field):
 def constraints(i, spec, gimbal=True):
     """Only the engaged weld transmits payload weight and contact impulses."""
     arm = spec['arm']
-    grip = np.array([0., arm['tool_reach_m'], -arm['tool_drop_m']])-arm['grip_offset_m']
+    grip = kin.TCP-arm['grip_offset_m']
     name = f'cart_{i}'
     seat = np.subtract(arm['dock_m'], HEAVY_PITCH_PIVOT_M)
     return '<equality>'+''.join(
@@ -452,21 +453,23 @@ def _assembly(i, spawn, team, spec, preload, shooter=None, gimbal=None):
                              defaults().wheel_torque_nm))
         excludes.append(f'<exclude body1="{name}" body2="{name}_wheel{j}"/>')
 
-    for j in arm['joints']:
-        node = j['node']
-        # The three co-located elbow axes share the real forearm inertia.
-        if node not in ('Swivel', 'ArmUpper'):
-            group = 'ArmUpper' if node == 'Level' else node
-            index = arm['tool_index_rad'] if group == 'Gripper' else 0.
-            parts.append(f'<body name="{name}_{group}" pos="{_vec(j["pivot_m"])}" '
-                         f'euler="0 0 {index}">{_inertial(g[group])}')
-        parts.append(f'<joint name="{name}_{j["name"]}" axis="{_vec(j["axis"])}" limited="true" '
-                     f'range="{_vec(j["range_rad"])}" armature=".1"/>')
+    def hinge(node, joint, pivot, axis, limits, euler=0.):
+        parts.append(f'<body name="{name}_{node}" pos="{_vec(pivot)}" '
+                     f'euler="{euler} 0 0">{_inertial(g[node])}'
+                     f'<joint name="{name}_{joint}" axis="{_vec(axis)}" limited="true" '
+                     f'range="{_vec(limits)}" armature=".1"/>')
+
+    for j in (arm['turntable'], *arm['joints'][:6]):
+        hinge(j['node'], j['name'], j['pivot_m'], j['axis'], j['range_rad'])
+    hinge('WristCoupler', 'arm_coupler', [.032, 0, 0], kin.Z, [-3.2, 3.2])
+    parts.append('</body></body>')
+    hinge('ArmWrist', 'arm_rocker', [.125, 0, 0], kin.Z, [-1.5, 1.5])
+    hinge('Gripper', kin.JOINTS[-1], [0, 0, 0], kin.Z, kin.LIMITS[6], -pi/2)
     for jaw, sign in [('JawA', 1), ('JawB', -1)]:
         parts.append(f'<body name="{name}_{jaw}" pos="{_vec(arm["jaw_pivots_m"][jaw])}">'
                      f'<joint name="{name}_{jaw}" axis="{sign} 0 0" armature=".1"/>'
                      f'{_inertial(g[jaw])}</body>')
-    parts.append('</body>'*5)
+    parts.append('</body>'*8)
     head, pitch = g['DetachHead'], g['PitchCradle']
     dock = np.array(arm['dock_m'])
     feeder = launcher = extra_actuators = ''
@@ -590,9 +593,9 @@ class HeavyCart:
         self.arm = deepcopy(spec['arm'])
         self.spec = dict(spec, arm=self.arm)
         self.dock = Dock(self, name, bool(gimbal))
-        joint = model.joint(name+'_arm_base_yaw')
-        q, v = int(joint.qposadr[0]), int(joint.dofadr[0])
-        self.arm_q, self.arm_v = slice(q, q+9), slice(v, v+9)
+        ids = [model.joint(name+'_'+j).id for j in (*kin.JOINTS, 'arm_base_yaw',
+                                                        'arm_coupler', 'arm_rocker', 'JawA', 'JawB')]
+        self.arm_q, self.arm_v = model.jnt_qposadr[ids], model.jnt_dofadr[ids]
 
         self.shooter_spec = shooter
         self.gimbal_spec = gimbal
@@ -679,6 +682,9 @@ class HeavyCart:
         self.phase = self.direction = 0
         self.at_stage = False
         self.hint = ''
+        self.control_mode = 'kb_mouse'
+        self.just_parked = False
+        self.arm_homing = False
         self.vr = Teleop(self.arm, self.dt)
         self._pose()
         self.joint_rates = np.zeros_like(self.pose)
@@ -754,12 +760,14 @@ class HeavyCart:
 
     @property
     def head_mounted(self):
-        if self.vr.motion and not self.vr.coast:
+        if self.vr.motion:
             return self.vr.mode == "dock"
         return self.phase >= LATCH
 
     @property
     def state(self):
+        if self.arm_homing:
+            return 'MOUNTED' if self.head_mounted else 'STOWED'
         if self.direction < 0:
             return 'DETACHING'
         if not self.direction:
@@ -770,7 +778,7 @@ class HeavyCart:
 
     @property
     def carrying(self):
-        if self.vr.motion and not self.vr.coast:
+        if self.vr.motion:
             return self.vr.mode == 'carry'
         return PICK <= self.phase < LATCH
 
@@ -861,7 +869,7 @@ class HeavyCart:
         data.eq_active[self.grasp] = self.carrying
         data.eq_active[self.dock.servos] = self.carrying
         if self.gimbal and not self.head_mounted:
-            data.eq_active[self.dock.servos.start+7:self.dock.servos.stop] = True
+            data.eq_active[self.dock.servos.start+10:self.dock.servos.stop] = True
         if self.head_mounted or self.carrying:
             local, spin = self.dock.pose(self, data)
             if self.head_mounted:
@@ -879,17 +887,40 @@ class HeavyCart:
             root.qpos[3:] = self.stage_quat
             root.qvel[:] = 0.
 
+    @property
+    def drive_locked(self):
+        return self.control_mode == 'vr_arm' or self.arm_homing or bool(self.direction)
+
+    def set_control_mode(self, mode):
+        if mode == 'toggle':
+            mode = 'kb_mouse' if self.control_mode == 'vr_arm' else 'vr_arm'
+        if mode not in ('kb_mouse', 'vr_arm'):
+            raise ValueError('无效重装控制模式')
+        if mode == self.control_mode:
+            return
+        if mode == 'kb_mouse' and self.carrying:
+            raise ValueError('请先放下或锁紧模块后再切回键鼠模式')
+        if self.direction or self.arm_homing:
+            raise ValueError('请等待机械臂完成自动动作')
+        if mode == 'kb_mouse' and self.vr.motion:
+            self.vr.exit()
+            self.direction = 1 if self.head_mounted else -1
+            self.arm_homing = True
+        else:
+            self.vr.exit()
+            self.vr.rearm = False
+        self.control_mode = mode
+        self.controller.clock.command = (0., 0., 0.)
+        self.hold_angles = self.angles.copy()
+
     def heavy_head(self, action='toggle'):
         if action not in ('mount', 'detach', 'toggle'):
             raise ValueError('无效装头指令')
-        if self.disabled or self.direction:
+        if self.disabled or self.drive_locked:
             return False
         if not self.at_stage:
             self.hint = self.stage_hint
             return False
-        if self.vr.motion:
-            self.vr.resume(self, action)
-            return True
         if action == ('mount' if self.head_mounted else 'detach'):
             return False
         self.direction = -1 if self.head_mounted else 1
@@ -898,8 +929,8 @@ class HeavyCart:
     @property
     def servicing(self):
         if self.vr.motion:
-            return bool(self.vr.anchor or self.vr.returning or
-                        dist(self.vr.motion.tip, self.arm['park_grip_m']) > .001)
+            return bool(self.vr.anchor or self.arm_homing or self.vr.motion.rotating or
+                        any(self.vr.motion.angles) or dist(self.vr.motion.tip, self.arm['park_grip_m']) > .001)
         return (self.direction < 0 or (self.direction > 0 and self.phase < LATCH+1390))
 
     def _pose(self):
@@ -907,8 +938,11 @@ class HeavyCart:
 
     def set_pose(self, q, head, clamp):
         self.head, self.clamp = head, clamp
-        gap = self.arm['finger_angle_rad']*self.clamp
-        self.pose = np.array([*q, gap, gap])
+        rocker, coupler = kin.linkage(q[5])
+        # The square bar spans more of the pad gap at an oblique pickup.
+        roll = kin.guide(self.arm, kin.forward(self.arm, q))[2] if clamp else 0.
+        gap = self.arm['finger_angle_rad']*self.clamp*(1-.19*abs(roll))
+        self.pose = np.array([*q[:8], coupler, rocker, gap, gap])
 
     def stage_correction(self, tip):
         weight = max(0., 1.-dist(tip, self.vr.seat_tip('stow'))/.065)
@@ -927,26 +961,31 @@ class HeavyCart:
         tip = q[:3]+r @ forward(self.arm, a)
         self.grip_error = R.T @ (tip-h[:3])-self.dock.grip
         ex, ey, ez = abs(self.grip_error)
-        yaw = a[0]+a[3]+a[6]+self.arm['tool_index_rad']
-        axis = R.T @ r @ np.array([cos(yaw), sin(yaw), 0.])
+        tool = kin.frames(a)['Gripper'][1]
+        aligned = R.T @ r @ tool
+        axis = aligned[:, 0]
+        roll = kin.guide(self.arm, forward(self.arm, a))[2]
+        if abs(atan2(aligned[2, 1], aligned[2, 2])-roll) > .03:
+            return False
         # 45 mm straight half-span, TCP biased 14 mm toward the muzzle.
         # Check the outer plates and the full rubber pad, not just its centre.
         return (ex+.0274+.014 < .045 and ey+.0244*abs(axis[1]) < .0018
                 and ez+.0244*abs(axis[2]) < .004 and axis[0] > .999
-                and min(a[-2:]) > .97*self.arm['finger_angle_rad']
+                and min(a[-2:]) > .97*self.arm['finger_angle_rad']*(1-.19*abs(roll))
                 and max(abs(self.joint_rates[:7])) < .12)
 
     def prepare(self, data):
         # Prescribe joint positions before the contact solve. Supply the
         # derivative so moving masses contribute velocity-dependent forces.
         old, old_head = self.pose, self.head
+        was_moving = bool(self.direction)
         was_carrying = self.carrying
         self.seat_ready = (was_carrying and (self.phase == LATCH-1 or self.vr.motion is not None)
                            and self.dock.alignment(self, data))
         self.dock.blocked = False
         self.grasp_ready = not was_carrying and self.clamp > .96 and self._check_grasp(data)
         pickup = (self.direction > 0 and self.phase == PICK-1 or self.direction < 0 and self.phase == LATCH)
-        if self.direction and not self.at_stage:
+        if self.direction and not self.at_stage and not self.arm_homing:
             self.hint = self.stage_hint
         elif pickup and not self.vr.motion and not self.grasp_ready:
             self.hint = '握把未对准，暂停取件'
@@ -956,6 +995,8 @@ class HeavyCart:
             self.dock.blocked = True
         elif self.vr.motion and not self.disabled:
             self.vr.step(self)
+            if self.vr.motion is None:
+                self.arm_homing = False
         elif self.direction and not self.disabled:
             self.phase += self.direction
             if self.phase in (0, DURATION):
@@ -974,18 +1015,31 @@ class HeavyCart:
             pos, half = self.foot
             local_normal = [normal @ index(a) for a in np.eye(3)]
             delta[2] += (np.abs(local_normal) @ half-local_normal @ pos)/normal[2]
+            delta[2] += .00012  # preload the compliant pads above the sole by 0.12 mm
             if not self.carrying:
                 # The unloaded tool need not follow a suspension rebound instantly.
                 delta = self.stage_delta + .08*(delta-self.stage_delta)
+            else:
+                delta = self.stage_delta + .14*(delta-self.stage_delta)
             self.stage_delta = delta
             tip = forward(self.arm, self.pose)
             u = np.clip((.125-dist(tip, self.vr.seat_tip('stow')))/.075, 0., 1.)
             self.transfer_damping = 1800.*u*u*(3.-2.*u)
             correction = self.stage_correction(tip)
             if correction is not None:
-                self.pose[:-2] = solve(self.arm, np.add(tip, correction))
+                self.set_pose(solve(self.arm, np.add(tip, correction), reference=tip), self.head, self.clamp)
                 if self.carrying:
                     self.head = np.add(self.head, correction).tolist()
+        if self.carrying:
+            # Keep the weld datum on p42 as the compliant grip rolls about
+            # the bar. Only the relative pose changes, never payload ownership.
+            tool = kin.frames(self.pose)['Gripper'][1]
+            rel = tool.T@kin.KEY
+            weld = self.model.eq_data[self.grasp]
+            weld[:3] = self.dock.grip
+            weld[3:6] = kin.TCP
+            mj.mju_mat2Quat(weld[6:10], rel.ravel())
+        self.just_parked = was_moving and not self.direction
         self.payload_velocity = (np.subtract(self.head, old_head)/self.dt
                                  if was_carrying and self.carrying else np.zeros(3))
         self.locate(data)
@@ -1040,9 +1094,11 @@ class HeavyCart:
               yaw=0., pitch=0., posture=None, yaw_step=0., pitch_step=0., frame='chassis',
               vision=False, velocity_cmd=False, velocity=False):
         self.gyro_z = float(data.qvel[self.qvel_adr+5])
-        # A collision can push a braked car off the mark. The automatic
-        # stroke pauses there and the driver can realign the chassis.
-        if (self.direction and self.at_stage) or (self.vr.motion and (self.vr.anchor or self.carrying)):
+        # Enforce at the plant as well as at session ingress, including SI commands.
+        if self.drive_locked:
+            yaw = pitch = yaw_step = pitch_step = 0.
+            boost = feed = fire = vision = False
+            frame = 'chassis'
             forward = left = turn = 0.
             brake = True
         turret_drive = frame == 'turret' and self.gimbal is not None and self.head_mounted
@@ -1073,7 +1129,7 @@ class HeavyCart:
         self.angles += self.wheel_rates*self.dt
         error = self.mix@target - rates
         torque = (.36 if brake else .32)*error
-        if brake and (self.direction or self.vr.motion or self.banked):
+        if brake and (self.drive_locked or self.banked):
             if self.hold_angles is None:
                 self.hold_angles = self.angles.copy()
             torque += 6.*(self.hold_angles-self.angles)
@@ -1087,16 +1143,16 @@ class HeavyCart:
                 self.gimbal.update_feedback(
                     code, data.qpos[qpos_adr], data.qvel[dof], data.actuator_force[actuator]
                 )
-            if self.direction > 0 and self.phase == LATCH+1390:
+            if not self.drive_locked and self.phase == DURATION and self.gimbal.target['yaw'] == SERVICE and self.just_parked:
                 self.gimbal.target['yaw'] = 0.
-            if mounted and not self.servicing:
+            if mounted and (not self.drive_locked or self.control_mode == 'vr_arm' and not self.servicing):
                 yaw_delta = float(yaw) * self.gimbal_rates[0] * self.dt + float(yaw_step)
                 if turret_drive and abs(self.gyro_z) > .01:
                     yaw_delta -= self.gyro_z * self.dt
                 pitch_delta = float(pitch) * self.gimbal_rates[1] * self.dt + float(pitch_step)
             else:
                 # Hold turret centered until the robotic arm docks and latches the head.
-                self.gimbal.target['yaw'] = SERVICE if self.servicing else 0.
+                self.gimbal.target['yaw'] = SERVICE if self.servicing or not mounted else 0.
                 self.gimbal.target['pitch'] = 0.0
                 yaw_delta = pitch_delta = 0.0
             # The rear hopper sweeps over the folded arm on positive yaw.
@@ -1123,7 +1179,7 @@ class HeavyCart:
                 data.ctrl[actuator] = output[code] if mounted else 0.
 
         if self.shooter is not None:
-            allowed = bool(mounted and not self.disabled and not self.servicing)
+            allowed = bool(mounted and not self.disabled and not self.drive_locked)
             self._shoot(data, bool(feed) and allowed, bool(fire) and allowed)
             if allowed and self._release(data):
                 self.dock.launch(self, data)
@@ -1134,8 +1190,11 @@ class HeavyCart:
         progress = self.phase/DURATION
         if self.direction < 0:
             progress = 1.-progress
-        arm = dict(state=self.state, head_mounted=self.head_mounted, progress=progress,
+        arm = dict(control_mode=self.control_mode, arm_homing=self.arm_homing, drive_locked=self.drive_locked,
+                   state=self.state, head_mounted=self.head_mounted, progress=progress,
                    joints={j['name']: float(a) for j, a in zip(self.arm['joints'], self.pose)},
+                   turntable_rad=float(self.pose[7]), coupler_rad=float(self.pose[8]),
+                   rocker_rad=float(self.pose[9]), jaw_rad=float(self.pose[10]),
                    clamp=self.clamp, grip_error_mm=(1000*self.grip_error).tolist(),
                    head_pose_local=list(self.head),
                    head_world=data.xpos[self.head_id].tolist(), stage_world=self.stage_xyz.tolist(),
@@ -1163,7 +1222,7 @@ class HeavyCart:
             )
         if self.gimbal is not None:
             state['gimbal'] = self.gimbal.state()
-            if self.servicing:
+            if self.drive_locked:
                 state['gimbal']['shooter_allowed'] = False
             if self.disabled or not self.head_mounted:
                 state['gimbal'].update(
