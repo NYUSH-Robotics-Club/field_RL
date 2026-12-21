@@ -829,20 +829,26 @@ function mountArm(base,parents,arm){
     if(state?.target_m&&arm.workspace)overlay??=armOverlay(base,arm);
     overlay?.(state);
   };
-  let pivot=base;
-  const joints=arm.joints.map(j=>{
-    pivot=add(pivot,new T.Group(),...j.pivot_m);
-    parents[j.node]=pivot;
-    return {pivot,axis:new V(...j.axis),key:j.name};
+  const table=parents.ArmBase=add(base,new T.Group(),...arm.turntable.pivot_m);
+  const joints=arm.joints.map((j,i)=>{
+    if(i===6){
+      parents.WristCoupler=add(parents.WristCrank,new T.Group(),arm.four_bar.crank_m,0,0);
+      const rocker=parents.ArmWrist=add(parents.ForearmRoll,new T.Group(),
+        arm.joints[5].pivot_m[0]+arm.four_bar.ground_m,0,0);
+      const flange=add(rocker,new T.Group());
+      flange.rotation.x=-Math.PI/2;
+      parents.Gripper=add(flange,new T.Group());
+    }else parents[j.node]=add(parents[j.parent],new T.Group(),...j.pivot_m);
+    return {pivot:parents[j.node],axis:new V(...j.axis),key:j.name};
   });
-  // J6 and J7 share an origin. Aim along gripper +X at the p42 grip
-  // centre, preserving the hand's roll through the entire joint chain.
+  const pivot=parents.Gripper;
+  // The optical mount follows the output of the four-bar and final tool spin.
   const mount=arm.workspace?.wrist_camera;
   const eye=base.wristCamera=new T.PerspectiveCamera(mount?.vertical_fov_deg??78,1,.002,3);
   eye.name='HeavyWristCamera';
   eye.position.fromArray(mount?.position_m??[-.036,.009,-.081]);
   eye.up.copy(Z);
-  eye.lookAt(0,0,-arm.tool_drop_m);
+  eye.lookAt(...arm.tcp_m);
   parents.Gripper.add(eye);
   const ring=base.wristRing=make(base,new T.TorusGeometry(.006,.00038,8,48),
     new T.MeshBasicMaterial({transparent:true,depthTest:false,depthWrite:false}));
@@ -854,9 +860,13 @@ function mountArm(base,parents,arm){
   const b=parents.JawB=add(pivot,new T.Group(),...arm.jaw_pivots_m.JawB);
   const lerp=T.MathUtils.lerp;
   return (to,t,from=to)=>{
+    const blend=(key,fallback)=>lerp(from?.[key]??fallback,to?.[key]??fallback,t);
+    table.rotation.z=blend('turntable_rad',arm.turntable.standby_rad);
+    parents.WristCoupler.rotation.z=blend('coupler_rad',arm.four_bar.standby_coupler_rad);
+    parents.ArmWrist.rotation.z=blend('rocker_rad',arm.four_bar.standby_rocker_rad);
     for(const [i,{pivot,axis,key}] of joints.entries()){
       const end=to?.joints[key]??arm.standby_rad[i];
-      pivot.quaternion.setFromAxisAngle(axis,lerp(from?.joints[key]??end,end,t)+(pivot===parents.Gripper?arm.tool_index_rad:0));
+      pivot.quaternion.setFromAxisAngle(axis,lerp(from?.joints[key]??end,end,t));
     }
     if(to?.stow_tip&&to.dock_tip&&to.ee_m){
       const distance=p=>Math.hypot(...p.map((x,i)=>x-to.ee_m[i]));
@@ -875,7 +885,7 @@ function mountArm(base,parents,arm){
       const [w,x,y,z]=to.stage_quat;
       head.quaternion.copy(inv).multiply(orientation.set(x,y,z,w));
     }
-    a.rotation.x=arm.finger_angle_rad*lerp(from?.clamp??0,to?.clamp??0,t);
+    a.rotation.x=lerp(from?.jaw_rad??arm.finger_angle_rad*(from?.clamp??0),to?.jaw_rad??arm.finger_angle_rad*(to?.clamp??0),t);
     b.rotation.x=-a.rotation.x;
   };
 }

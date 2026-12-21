@@ -215,3 +215,14 @@ dialog dt{color:var(--accent)}
 #headButton{background:#17394b;color:#d5fcff;min-height:30px;padding:0 9px;border-radius:4px;font-weight:600}
 #headButton:hover:not(:disabled){background:#255568}
 #headState{color:var(--accent);font-weight:600}
+
+#heavyMode{position:absolute;z-index:3;top:66px;left:50%;transform:translateX(-50%);display:grid;justify-items:center;gap:5px;pointer-events:none}
+#heavySwitch{pointer-events:auto;display:flex;align-items:center;gap:5px;padding:4px 9px 4px 4px;border:1px solid #70deda70;border-radius:9px;background:#091625f5;color:#b6cbdd;box-shadow:0 4px 16px #0004}
+#heavySwitch span{padding:6px 12px;font-weight:650;border-radius:5px;white-space:nowrap}
+#heavySwitch[aria-pressed=false] span:first-child{background:#83deff;color:#08233b}
+#heavySwitch[aria-pressed=true] span:nth-child(2){background:#6deacb;color:#092921}
+#heavySwitch:hover:enabled{border-color:#affff0}
+#heavyBadge{border-radius:5px;background:#081625e8;color:#e1f5ff;padding:4px 10px;font-size:12px;white-space:nowrap}
+#heavySwitch[aria-pressed=true]+#heavyBadge{color:#8ef3d5}
+#surface:has(#heavyMode:not([hidden])) #notice{top:150px}
+@media(max-width:1150px){#heavyMode{top:122px}#surface:has(#heavyMode:not([hidden])) #notice{top:208px}#heavyBadge{white-space:normal;width:min(86vw,300px);text-align:center}}

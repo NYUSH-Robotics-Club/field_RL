@@ -317,10 +317,10 @@ def cmd_up(args):
 
     seat_name = '红 03 Heavy' if args.seat == 2 else ('蓝 03 Heavy' if args.seat == 5 else f'Seat {args.seat}')
     print(f'✅ 已桥接仿真室 {sim_url} (room={args.room}, {seat_name}, seat={args.seat})')
-    print('\n操作提示:')
-    print('  1. 在 Quest 中确认 FrankaBot 在前台，先按右手柄 B 暂停，再按 B 恢复接管；')
-    print('  2. 移动/旋转右手柄带动重装机械臂末端与手腕姿态，扳机开合夹爪；')
-    print('  3. 浏览器按 C 观战该重装席位，按 V 切腕部视角，按 Shift+P 开右下角画中画，按 M 查看 7 关节状态。')
+    print('\n操作提示')
+    print('  1. 浏览器入座对应重装，点击 VR 控臂或按 Y。按右手柄 B 暂停，再按 B 恢复接管。')
+    print('  2. 移动和旋转右手柄，扳机开合夹爪。放稳或锁紧模块后按 Y 归位。')
+    print('  3. 按 V 切腕部视角，按 Shift+P 开右下角画中画，按 M 查看 7 关节状态。')
     cmd_status()
 
 

@@ -52,11 +52,12 @@ export function wheelReadings(drive,i,steer=i%2){
   };
   return [read('rpm',1),steer?read('steer',180/Math.PI):'固定',read('travel',1000)];
 }
-const clampLabels={floor:'地面',chassis:'车体',transfer_clearance:'搬运净空',
+const clampLabels={wrist:'腕部净空或限位',floor:'地面',chassis:'车体',transfer_clearance:'搬运净空',
   stow_approach:'装配区',dock_approach:'安装面',reach:'臂展'};
 export function heavyHint(car){
   const arm=car?.drive?.arm,r=car?.referee;
   if(!arm||r?.dead)return '';
+  if(arm.drive_locked)return arm.arm_homing?'机械臂归位中':arm.control_mode==='vr_arm'?'VR 控臂模式 · 发射已锁定':'自动装拆中';
   if(!arm.head_mounted)return arm.hint||'未装头：请先在装配区按 H 装头';
   if(r?.ammo===0&&r.role==='heavy')return '弹量 0：在补给区按 J 兑换 42 mm 弹丸，或切换自由训练';
   return '';
@@ -69,7 +70,7 @@ export function heavyStatus(car){
   const r=car.referee;
   const gate=!arm.head_mounted?'未装头禁射':!gimbal?.shooter_allowed||r?.dead?'禁射':
     r?.locked?'裁判锁定':!launcher?.ammo?'无弹':'已解锁';
-  return {vr:'VR · '+link+' · '+workspace,latch,module:launcher?'42 mm · '+gate:'未安装发射机构'};
+  return {vr:(arm.control_mode==='vr_arm'?'VR 控臂':'键鼠控车')+' · '+link+' · '+workspace,latch,module:launcher?'42 mm · '+gate:'未安装发射机构'};
 }
 
 export function dockSummary(load){
@@ -127,14 +128,14 @@ function sentryTelemetry(api){
       const lines=[
         status.vr,
         '末端 XYZ  '+pos+' m',
-        '基座 / 肩 / 调平 / 回转 / 肘 / 腕 / 工具  '+deg.join(' / '),
+        '基座 '+angle(arm.turntable_rad)+' · J1–J7  '+deg.join(' / '),
         (arm.gripper_closed?'夹爪闭合':'夹爪张开')+' · '+status.latch+(arm.dock_aligned?' · 已对准':''),
         dockSummary(car.drive.dock_load),
         status.module+(l?' · 弹量 '+l.ammo+'/'+l.ammo_max+' · 热量 '+r?.heat+'/'+r?.heat_max:''),
         ...(j?['云台 Y '+angle(j.yaw)+' / P '+angle(j.pitch)+' · 初速 '+Number(l?.launch_speed??0).toFixed(1)+' m/s']:[]),
-        ...(arm.vr?.orientation?['腕俯仰 [ ] '+angle(arm.wrist_pitch_offset)+' · 偏航 , . '+angle(arm.tool_yaw_offset)]:[]),
-        'I 工作区 · L 点动开关 · 方向键 XY · PgUp/Dn Z',
-        '1 取放点 · 2 安装面 · Enter 夹爪 · H 自动'
+        ...(arm.vr?.orientation?["滚转 ; ' "+angle(arm.wrist_roll_offset)+' · 腕俯仰 [ ] '+angle(arm.wrist_pitch_offset)+' · 偏航 , . '+angle(arm.tool_yaw_offset)]:[]),
+        ...(arm.control_mode==='vr_arm'?['I 工作区 · L 点动 · 方向键 XY · PgUp/Dn Z',
+          '1 取放点 · 2 安装面 · Enter 夹爪 · 0 归位']:['Y 切换 VR 控臂 · H 自动装拆'])
       ];
       const text=lines.join('\n');
       if(combatLine.textContent!==text)combatLine.textContent=text;

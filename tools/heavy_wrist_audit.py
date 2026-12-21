@@ -7,7 +7,7 @@ import mujoco as mj
 import numpy as np
 
 from arena.heavy import DURATION, LOCAL
-from arena.heavy_arm import solve
+from arena.heavy_arm import rx, ry, rz, solve
 from arena.heavy_vr import Motion
 from arena.world import World
 from tools.turret_assembly import load_glb
@@ -62,12 +62,13 @@ def poses(car):
             for clamp in (0., 1.):
                 car.set_pose(solve(car.arm, ref), car.head, clamp)
                 yield 'box'
-        motion = Motion(car.arm, car.arm['park_grip_m'], car.dt)
         for ref in np.linspace(*spec['paths'][mode][:2], 21):
-            motion.ref = ref
-            for pitch, yaw, clamp in product((-1, 0, 1), (-1, 0, 1), (0., 1.)):
-                angles = motion.free_angles((pitch, yaw))
-                car.set_pose(solve(car.arm, ref, *angles), car.head, clamp)
+            motion = Motion(car.arm, ref, car.dt)
+            for roll, pitch, yaw, clamp in product((-.9, 0., .9), (-.7, .7), (-2., 0., 2.), (0., 1.)):
+                motion.unwrapped = None
+                goal = rz(yaw)@ry(pitch)@rx(roll)
+                motion.angles = motion.wrist(mode, goal)
+                car.set_pose(motion.pose(), car.head, clamp)
                 yield 'rise'
 
 
@@ -75,7 +76,7 @@ def rise_checks(objects):
     """Cast gripper edges against the frame, head and receiver as the wrist turns."""
     scenes, links = [], []
     for name, body, tris, *_ in objects:
-        if name in ('Frame', 'PitchCradle', 'DetachHead'):
+        if name in ('Frame', 'PitchCradle', 'DetachHead', 'Workbench', 'ForearmRoll', 'WristCrank', 'WristCoupler'):
             scene = EmbreeScene()
             indices = np.arange(tris.size//3, dtype='i').reshape(-1, 3)
             mesh = TriangleMesh(scene, tris.reshape(-1, 3), indices)
@@ -106,6 +107,7 @@ def main():
     gaps = {}
     for motion in poses(car):
         car.locate(data)
+        data.qpos[car.gimbal_actuators['yaw'][2]] = car.arm['service_yaw_rad']
         data.qpos[car.arm_q] = car.pose
         mj.mj_forward(world.model, data)
         if motion == 'rise':

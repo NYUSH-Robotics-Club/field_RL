@@ -1,13 +1,63 @@
-"""Chassis-local inverse kinematics shared by the CAD exporter and simulator."""
-from math import acos, atan2, cos, dist, hypot, isfinite, sin, sqrt
+"""Heavy AP214 arm. Vehicle FLU, metres and right-handed radians.
 
-JOINTS = ('arm_base_yaw', 'arm_shoulder', 'arm_level', 'arm_swivel', 'arm_elbow', 'arm_wrist', 'arm_tool_yaw')
+J0 is the separate turntable. The seven arm drives J1..J7 precede the
+turntable index in commands and telemetry. The wrist linkage has two
+dependent angles, never extra operator axes.
+"""
+from functools import lru_cache
+from math import acos, asin, atan2, cos, dist, hypot, isfinite, pi, remainder, sin, sqrt, tau
 
+import numpy as np
 
+JOINTS = ('arm_shoulder', 'arm_elbow', 'arm_upper_roll', 'arm_swivel',
+          'arm_forearm_roll', 'arm_wrist', 'arm_tool_yaw')
+NODES = ('ArmLower', 'ArmUpper', 'UpperRoll', 'Forearm', 'ForearmRoll', 'WristCrank', 'Gripper')
 STAGE_XY = (-.130, -.490)
+SERVICE = -.55
+SHOULDER = np.array([-.190, -.137, .10013981443])
+TCP = np.array([-.0004, 0., -.105288283])
+EXPORTED = (-.247012699092, .365760288283, 0., 1.685063899092, -1.451264848692,
+            pi/2, 2.82542192628, -.05683392944)
+# J4 & J5 shaft centrelines miss by 0.4 mm in this export.
+PIVOTS = np.array([[0, 0, .086], [.190, .02215, 0], [.04475, 0, 0], [.141, 0, 0],
+                   [.100, 0, .0004], [.060, 0, 0], [0, 0, 0]])
+X, Y, Z = np.eye(3)
+AXES = np.array([-Y, -Y, X, Z, X, Z, Z])
+LIMITS = ((-.4, 2.85), (-2.48, 1.), (-2., 4.4), (-2.4, 2.4), (-3.4, 3.2),
+          (.35, 2.85), (-3.1, 3.1), (-2.9, 2.9))
+PARK = [.205, -.365, .04]
+GROUND, CRANK, LINK = .065, .032, hypot(.069, .0035)
+PIN = complex(.00524919, .03622809)
 
 
-SERVICE = -.55  # yaw of fixed receiver during straight-in insertion
+def linkage(g):
+    """Close p228–p50 on the exported assembly branch, relative to p282."""
+    delta = CRANK*complex(cos(g), sin(g))-GROUND
+    angle = acos((abs(delta)**2+abs(PIN)**2-LINK**2)/(2*abs(delta)*abs(PIN)))
+    r = atan2(delta.imag, delta.real)-angle-atan2(PIN.imag, PIN.real)
+    rod = PIN*complex(cos(r), sin(r))-delta
+    return r, atan2(rod.imag, rod.real)-g
+
+
+def crank(r):
+    end = GROUND+PIN*complex(cos(r), sin(r))
+    return atan2(end.imag, end.real)+acos((abs(end)**2+CRANK**2-LINK**2)/(2*abs(end)*CRANK))
+
+
+def rx(a):
+    return np.array([[1., 0., 0.], [0., cos(a), -sin(a)], [0., sin(a), cos(a)]])
+
+
+def ry(a):
+    return np.array([[cos(a), 0., sin(a)], [0., 1., 0.], [-sin(a), 0., cos(a)]])
+
+
+def rz(a):
+    return np.array([[cos(a), -sin(a), 0.], [sin(a), cos(a), 0.], [0., 0., 1.]])
+
+
+KEY = rz(SERVICE)
+FLANGE = rx(-pi/2)
 
 
 def index(point):
@@ -19,52 +69,108 @@ def offset(arm):
     return index(arm['grip_offset_m'])
 
 
-def solve(arm, grip, wrist_pitch_offset=0.0, tool_yaw_offset=0.0):
-    """Elbow-up IK. Index about J6 at the keyed reference grip position.
+def frames(q):
+    b, c, d, e, f, g, h, a = q[:8]
+    r, coupling = linkage(g)
+    pos, rot = SHOULDER, rz(a)
+    out = dict(ArmBase=(SHOULDER-.086*Z, rot))
+    for i, turn in enumerate((ry(-b), ry(-c), rx(d), rz(e), rx(f))):
+        if i:
+            pos = pos+rot@PIVOTS[i]
+        rot = rot@turn
+        out[NODES[i]] = pos, rot
+    pin = pos+.060*rot[:, 0]
+    drive = rot@rz(g)
+    out['WristCrank'] = pin, drive
+    out['WristCoupler'] = pin+CRANK*drive[:, 0], drive@rz(coupling)
+    wrist = pin+GROUND*rot[:, 0]
+    rocker = rot@rz(r)
+    out['ArmWrist'] = wrist, rocker
+    out['Gripper'] = wrist, rocker@FLANGE@rz(h)
+    return out
 
-    Pitch sweeps the jaws about the flange. Keep the upstream links on the
-    clearance-checked curve and report the displaced TCP through forward().
+
+def forward(arm, angles):
+    pos, rot = frames(angles)['Gripper']
+    return tuple(pos+rot@TCP)
+
+
+def inverse(grip, azimuth, elevation, goal):
+    """Exact redundant IK. Choose forearm direction, then solve the two
+    intersecting triangles and decompose the remaining spherical wrist.
+    Stay on the elbow-up and negative J4 branches through both transfers.
     """
-    if not isfinite(wrist_pitch_offset) or not isfinite(tool_yaw_offset):
-        raise ValueError('无效腕部角度')
-    x, y, z = (v - b for v, b in zip(grip, arm['shoulder_m']))
-    y -= arm['tool_reach_m']
-    z += arm['tool_drop_m']
-    a, b = arm['lengths_m']
-    r = hypot(x, y)
-    yaw = atan2(y, x)
-    cosine = (r*r + z*z - a*a - b*b) / (2*a*b)
-    if not -1 < cosine < 1 or r < 1e-9:
-        raise ValueError('不可达或奇异位姿')
-    # Swing J3/J4 outboard of the magazine during horizontal insertion.
-    # Solve the cosine law in the lower link plane, then aim the upper
-    # link at the wrist. The two compensating rotations keep the tool keyed.
-    blend = _clip((grip[1]+.420)/.328, 0., 1.)
-    yaw = -.79 + 2.12*blend*blend*(3-2*blend)
-    # Fold the first link underneath the rear magazine at standby.
-    # Use the spare swivel DOF to control shoulder elevation near the deck.
-    low = _clip((.345-grip[2])/.225, 0., 1.)*_clip((grip[0]+.02)/.055, 0., 1.)
-    if low:
-        t = 2.725
-        u = ((r*r+z*z+a*a-b*b)/(2*a)-z*sin(t))/cos(t)
-        yaw += low*low*(3-2*low)*(atan2(y,x)+acos(_clip(u/r,-1.,1.))-yaw)
-    u = x*cos(yaw)+y*sin(yaw)
-    c = (r*r+z*z+a*a-b*b)/(2*a*hypot(u, z))
-    if not -1 < c < 1 or not -2.7 <= -acos(cosine) <= -.1:
-        raise ValueError('肘部超出安全范围')
-    shoulder = atan2(z, u)+acos(c)
-    dx, dy = x-a*cos(shoulder)*cos(yaw), y-a*cos(shoulder)*sin(yaw)
-    heading = atan2(dy, dx)
-    angle = atan2(z-a*sin(shoulder), hypot(dx, dy))
-    wrist, tool = -angle, SERVICE-heading-arm['tool_index_rad']
-    if wrist_pitch_offset:
-        wrist = _clip(wrist+wrist_pitch_offset, *arm['joints'][5]['range_rad'])
-    if tool_yaw_offset:
-        tool = _clip(tool+tool_yaw_offset, *arm['joints'][6]['range_rad'])
-    q = (yaw, shoulder, -shoulder, heading-yaw, angle, wrist, tool)
-    if any(not j['range_rad'][0] <= value <= j['range_rad'][1] for j, value in zip(arm['joints'], q)):
-        raise ValueError('关节超出硬限位')
+    length = hypot(.225, .0004)
+    vector = length*np.array([cos(azimuth)*cos(elevation), sin(azimuth)*cos(elevation), sin(elevation)])
+    x, y, z = grip-SHOULDER-goal@TCP-vector
+    h = sqrt(x*x+y*y-.02215**2)
+    a = atan2(y, x)-atan2(.02215, h)
+    c = -acos((h*h+z*z-.190**2-.18575**2)/(2*.190*.18575))
+    b = atan2(z, h)-atan2(.18575*sin(c), .190+.18575*cos(c))
+    rot = rz(a)@ry(-b-c)
+    x, y, z = rot.T@vector
+    e = -acos(x/.225)
+    d = remainder(atan2(z, y)-atan2(.0004, .225*sin(e)), tau)
+    if d < -1.7:
+        d += tau
+    rot = rot@rx(d)@rz(e)
+    x, y, z = rot.T@goal[:, 2]
+    f, r = atan2(z, y), -asin(x)
+    flange = (rot@rx(f)@rz(r)@FLANGE).T@goal
+    q = (b, c, d, e, f, crank(r), atan2(flange[1, 0], flange[0, 0]), a)
+    if not all(lo <= v <= hi for v, (lo, hi) in zip(q, LIMITS)) or abs(linkage(q[5])[0]-r) > 1e-8:
+        raise ValueError('关节超出安全范围')
     return q
+
+
+@lru_cache(maxsize=64)
+def guides(stage):
+    stow = tuple(np.add(stage, index([.014, 0, .127])))
+    top = (*stow[:2], .426)
+    park = PARK, (.18, -.35, 0.)
+    via = index([.175, -.19, .396]), (-.62, .151, -.43)
+    above = top, (-1.55, .43, -.45)
+    front = index([.190, -.105, .355]), (-.05, .065, -.12)
+    over = index([.162, -.001, .34513981443]), (.52, .066, 0.)
+    dock = index([.014, -.001, .34513981443]), (.98, .05, 0.)
+    low = (stow, (-.33, -.26, -.45) if stow[2] < .2 else (-1.55, .43, -.45))
+    return [(a,b) for route in ((park, via, above, low), (park, front, over, dock), (via, front))
+            for a,b in zip(route, route[1:])]
+
+
+def guide(arm, grip):
+    """Interpolate redundant direction and pad roll on the service corridors."""
+    # Both rising segments cross the small jog box. Use one common
+    # direction there to avoid switching IK branches at their bisector.
+    if dist(grip, PARK) < .015:
+        return .18, -.35, 0.
+    best = float('inf')
+    for i, ((p, a), (q, b)) in enumerate(guides(tuple(arm['stow_m']))):
+        x, y, z = q[0]-p[0], q[1]-p[1], q[2]-p[2]
+        u, v, w = grip[0]-p[0], grip[1]-p[1], grip[2]-p[2]
+        t = _clip((u*x+v*y+w*z)/max(1e-16, x*x+y*y+z*z), 0., 1.)
+        error = (u-t*x)**2+(v-t*y)**2+(w-t*z)**2
+        if error < best:
+            best = error
+            if i in (0, 3):
+                u = _clip((dist(grip, PARK)-.015)/.065, 0., 1.)
+                t *= u*u*(3-2*u)
+            if i == 2 and q[2] < .2:
+                # At floor pickup fold outside the inner shaft before descending.
+                t = 1-(1-t)**2
+            az, el, roll = (l+t*(h-l) for l,h in zip(a,b))
+            if i == 1:
+                el -= .14*t*(1-t)
+            if error < 1e-18:
+                break
+    return az, el, roll
+
+
+def solve(arm, grip, wrist_pitch_offset=0., tool_yaw_offset=0., roll_offset=0., *, reference=None):
+    az, el, roll = guide(arm, grip if reference is None else reference)
+    key = KEY@rx(roll)
+    goal = rz(tool_yaw_offset)@ry(-wrist_pitch_offset)@rx(roll_offset)@key
+    return inverse(grip, az, el, goal)
 
 
 # 500 Hz. Both automatic and manual operation use the same connected corridors.
@@ -89,7 +195,7 @@ def transfer(arm, elapsed):
     paths = routes(arm)
     park, via, above, stow = paths['stow']
     _, _, _, front, over, dock = paths['carry']
-    keys = [(0, park, 0), (1230, via, 0), (2260, above, 0), (5000, stow, 0),
+    keys = [(0, park, 0), (1420, via, 0), (2340, above, 0), (5000, stow, 0),
             (PICK, stow, 1), (ABOVE, above, 1), (8100, via, 1), (8700, front, 1),
             (OVER, over, 1), (LATCH, dock, 1), (LATCH+180, dock, 0),
             (LATCH+760, over, 0), (LATCH+1390, front, 0), (DURATION, park, 0)]
@@ -102,7 +208,7 @@ def transfer(arm, elapsed):
     u = (t*t/80 if t < 40 else n-40-(n-t)**2/80 if n-t < 40 else t-20)/(n-40)
     if t0 == PICK and stow[2] < .3:
         # Leave room for suspension compression in the floor pickup speed budget.
-        u = u*(.51+u*(.98-.49*u))
+        u = 1-(1-u)**2.3
     grip = tuple(x+(y-x)*u for x, y in zip(p, q))
     head = (arm['stow_m'] if tick <= PICK else index(arm['dock_m']) if tick >= LATCH else
             tuple(v-d for v, d in zip(grip, offset(arm))))
@@ -120,7 +226,7 @@ def workspace(arm):
     for mode, path in paths.items():
         cells[mode] = []
         if mode != 'carry':
-            cells[mode].append(dict(kind='box', low=[.106,-.279,.070], high=[.125,-.273,.077]))
+            cells[mode].append(dict(kind='box', low=[.198,-.37,.035], high=[.217,-.36,.046]))
         for p, q in zip(path, path[1:]):
             cells[mode].append(dict(kind='segment', start=p, end=q))
     return dict(frame='vehicle_FLU', wrist_shell_m=shell,
@@ -139,26 +245,10 @@ def reachable(arm, point):
     try:
         for p, q in zip(path, path[1:]):
             for i in range(21):
-                solve(arm, [v+(w-v)*i/20 for v, w in zip(p, q)])
+                solve(trial, [v+(w-v)*i/20 for v, w in zip(p, q)])
     except ValueError:
         return False
     return True
-
-
-def forward(arm, angles):
-    yaw, shoulder, _, swivel, elbow, *_ = angles
-    x, y, z = arm['shoulder_m']
-    a, b = arm['lengths_m']
-    pitch = elbow+angles[5] if len(angles) > 5 else 0.
-    drop = arm['tool_drop_m']
-    if pitch:
-        # Heavy has coaxial J6/J7 and a purely vertical tool offset.
-        x += drop*sin(pitch)*cos(yaw+swivel)
-        y += drop*sin(pitch)*sin(yaw+swivel)
-        drop *= cos(pitch)
-    return (x+a*cos(shoulder)*cos(yaw)+b*cos(elbow)*cos(yaw+swivel),
-            y+a*cos(shoulder)*sin(yaw)+b*cos(elbow)*sin(yaw+swivel)+arm['tool_reach_m'],
-            z+a*sin(shoulder)+b*sin(elbow)-drop)
 
 
 def _clip(x, lo, hi):

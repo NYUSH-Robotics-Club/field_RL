@@ -7,8 +7,8 @@ from pathlib import Path
 import fcl
 import numpy as np
 
-from arena.heavy_arm import DURATION, OVER, SERVICE, transfer
-from tools.build_heavy import FLU, arm_geometry, extent, extract, partition, pitch, placement, poses, rz
+from arena.heavy_arm import DURATION, OVER, SERVICE, forward, guide, transfer
+from tools.build_heavy import FLU, arm_geometry, extent, extract, partition, placement, poses, rz
 
 
 def mesh(parts):
@@ -30,11 +30,14 @@ def bodies(occurrences, parts, arm):
     moving, fixed = defaultdict(list), defaultdict(list)
     rest = poses(arm)
     for o in occurrences:
-        if o.pid not in parts:
+        if o.pid not in parts or o.pid == 80:
             continue
         part = parts[o.pid]
         points = part.v @ (FLU @ o.R).T + FLU @ o.p - origin
         group = partition(o.path, extent(points).mean(0))
+        if group == 'Frame' or group.startswith(('Carrier', 'Wheel')):
+            fixed['chassis'].append((points, part.f))
+            continue
         if group not in rest:
             continue
         R, t = placement(group, o.path[1], arm, None)
@@ -61,17 +64,32 @@ def sweep(occurrences, parts, stride=25):
         joints.append(q)
         if tick % stride and tick != DURATION:
             continue
-        frames = poses(dict(arm, standby_rad=q))
-        frames['DetachHead'] = (np.asarray(head), SERVICE, 0.)
+        frames = poses(dict(arm, standby_rad=q[:7], turntable=dict(standby_rad=q[7])))
+        frames['DetachHead'] = (np.asarray(head), rz(SERVICE))
+        roll = guide(arm, forward(arm, q))[2]
         for k, body in moving.items():
-            pos, yaw, angle = frames[k]
-            rot = rz(yaw) @ pitch(angle)
+            pos, rot = frames[k]
             if k in ('JawA', 'JawB'):
-                a = arm['finger_angle_rad']*clamp*(1 if k == 'JawA' else -1)
+                a = arm['finger_angle_rad']*clamp*(1-.19*abs(roll))*(1 if k == 'JawA' else -1)
                 rot = rot @ [[1, 0, 0], [0, cos(a), -sin(a)], [0, sin(a), cos(a)]]
             body.setTransform(fcl.Transform(rot, pos))
+        for k, body in moving.items():
+            # The bearings, hinged links and jaw pins share contact surfaces.
+            adjacent = {(j['parent'], j['node']) for j in arm['joints']}
+            adjacent.update({('WristCrank','WristCoupler'), ('WristCoupler','ArmWrist'),
+                             ('ForearmRoll','ArmWrist'), ('Gripper','JawA'), ('Gripper','JawB')})
+            for other, obstacle in moving.items():
+                pair = {k, other}
+                if k >= other or any(pair == set(p) for p in adjacent):
+                    continue
+                if 'DetachHead' in pair and pair.intersection(('JawA','JawB')):
+                    continue  # pad contacts are audited against p42 separately
+                if fcl.collide(body, obstacle, fcl.CollisionRequest(), fcl.CollisionResult()):
+                    raise ValueError(f'{k} intersects {other} at {tick}')
             for name, obstacle in fixed.items():
                 # The intentional slide and seat are checked separately in heavy_dock_cad.
+                if k == 'ArmBase' and name == 'chassis':
+                    continue  # p87 bearing
                 if k == 'DetachHead' and name == 'guides' and tick >= OVER:
                     continue
                 d = fcl.distance(body, obstacle, fcl.DistanceRequest(), fcl.DistanceResult())

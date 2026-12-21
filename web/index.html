@@ -77,6 +77,12 @@
     <div class="output"><svg><use href="#bolt"/></svg><span>驱动输出</span><div class="meter"><div id="power"></div></div><span id="pct">0%</span></div>
   </div>
   <div id="radar" class="slab"><div class="map-caption"><strong id="scoreMetric">场地概览</strong><span id="count"></span></div><canvas id="mini" width="480" height="300"></canvas></div>
+  <div id="heavyMode" hidden>
+    <button id="heavySwitch" aria-pressed="false" aria-keyshortcuts="Y" title="切换重装控制模式 (Y)">
+      <span>键鼠控车</span><span>VR 控臂</span><kbd>Y</kbd>
+    </button>
+    <div id="heavyBadge" role="status"></div>
+  </div>
   <div id="wristInset" hidden><span>腕部 · 6 mm</span></div>
   <div id="views" role="group" aria-label="相机视角"><button id="operatorBtn" title="选手端视角 (O)">操作手 <kbd>O</kbd></button><button data-camera="1">车载</button><button class="selected" data-camera="0">跟随</button><button data-camera="2">全场</button>
     <button id="wristView" data-camera="3" title="腕部视角 (V)" hidden>腕部视角</button>
@@ -225,6 +231,7 @@
    <dt class="nav-only" hidden>地面导航</dt><dd class="nav-only" hidden>UL 3V3 红方 01 驾驶员按 C 选择 Odin1 导航模式。哨兵房主换车或观战后仍可按 C 管理红方 01。驾驶红方 01 时按移动键或空格即可接管。</dd>
    <dt>操作手</dt><dd>O 进入或离开固定车载视角，Esc 返回。RMUC 云台驾驶席按 U 切换视觉打符，哨兵仅记录开关状态。其他席位按 U 叠加队内状态。F 切换全屏。</dd>
    <dt>装甲视觉</dt><dd>操作手视角按 N 开关检测框和 200 毫秒预测标记。驾驶哨兵或过洞步兵时，J 只切换辅瞄状态，暂不控制云台。</dd>
+   <dt>重装</dt><dd>Y 切换键鼠控车与 VR 控臂。键鼠模式按 H 自动装拆。VR 模式按 L 点动，方向键和 PgUp / PgDn 平移，分号与单引号滚转，[ ] 俯仰，逗号与句号偏航。V 切腕部视角，Shift+P 开画中画，I 看工作区，M 看关节。放稳或锁紧模块后按 Y 归位。</dd>
    <dt>驾驶</dt><dd>W / S 前进后退　A / D 左右平移</dd>
    <dt>转向</dt><dd>Q / E 车体向左或向右旋转</dd>
    <dt>速度</dt><dd>按住 Shift 加速，空格刹车</dd>

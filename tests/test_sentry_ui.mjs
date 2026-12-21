@@ -644,11 +644,11 @@ test('Heavy CAD shares LOD buffers, interpolates the mechanism and releases each
   assert.equal(eye.parent,gripper);
   vec(eye.position,new V(...arm.workspace.wrist_camera.position_m));
   const before=eye.getWorldDirection(new V());
-  const rotated={...drive,arm:{...drive.arm,joints:{...joints,arm_wrist:.12,arm_tool_yaw:-.7}}};
+  const rotated={...drive,arm:{...drive.arm,joints:{...joints,arm_tool_yaw:joints.arm_tool_yaw+.6}}};
   car.syncDrive(spec.chassis.hubs,rotated);
   const direction=eye.getWorldDirection(new V());
   assert.ok(direction.distanceTo(before)>.1);
-  vec(direction,gripper.localToWorld(new V(0,0,-arm.tool_drop_m)).sub(eye.getWorldPosition(new V())).normalize());
+  vec(direction,gripper.localToWorld(new V(...arm.tcp_m)).sub(eye.getWorldPosition(new V())).normalize());
   const draws=[],scissors=[],viewports=[];
   Object.assign(arena.render,{
     domElement:{clientWidth:1200,clientHeight:700},
@@ -666,10 +666,10 @@ test('Heavy CAD shares LOD buffers, interpolates the mechanism and releases each
   const head=car.getObjectByName('DetachHead').parent;
   vec(head.position,new V(...arm.stow_m));
   const pose={...drive,angle:[1,0,0,0],travel:[.01,0,0,0],arm:{
-    joints:{...joints,arm_base_yaw:.1},clamp:1,head_pose_local:arm.dock_m}};
+    joints,turntable_rad:.1,clamp:1,head_pose_local:arm.dock_m}};
   car.syncDrive(spec.chassis.hubs,pose,.5,drive);
   vec(head.position,new V(...arm.stow_m).lerp(new V(...arm.dock_m),.5));
-  near(car.getObjectByName('ArmBase').parent.rotation.z,(.1+joints.arm_base_yaw)/2);
+  near(car.getObjectByName('ArmBase').parent.rotation.z,(.1+arm.turntable.standby_rad)/2);
   near(car.getObjectByName('JawB').parent.rotation.x,-arm.finger_angle_rad/2);
   near(car.getObjectByName('Wheel0').parent.position.z,wheels[0].hub_m[2]+.005);
   near(car.getObjectByName('Wheel0').rotation.y,.5);

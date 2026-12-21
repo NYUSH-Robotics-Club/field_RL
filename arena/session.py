@@ -56,6 +56,7 @@ class Room:
         self.room_id = 'default'
         self.debug_locks = DebugLocks()
         self.arm_lease = None
+        self.arm_sources = {}
         self.debuggers = {}
         self.local_debugger = Debugger('offline', 'local')
         self.serial = 0
@@ -403,11 +404,16 @@ class Room:
         self.round_id += 1
 
     def release_arm(self, uid):
-        seat = self.members.get(uid, -1)
-        if self.world and 0 <= seat < len(self.world.carts):
-            vr = getattr(self.world.carts[seat], 'vr', None)
-            if vr and vr.last is not None:
-                vr.exit()
+        for seat, source in list(self.arm_sources.items()):
+            if uid != source and self.members.get(uid) != seat:
+                continue
+            del self.arm_sources[seat]
+            if self.world and seat < len(self.world.carts):
+                vr = getattr(self.world.carts[seat], 'vr', None)
+                if vr:
+                    vr.exit()
+            if source != uid:
+                self.release_arm(source)
         if uid == self.arm_lease:
             # Leave a pre-existing flash lease alone. A timed-out VR lease
             # may already belong to another room by the time a seat changes.
@@ -418,6 +424,13 @@ class Room:
                     self.debug_locks.release('profile:heavy', actor)
                 except Conflict:
                     pass
+
+    def leave_heavy(self, uid, seat):
+        self.release_arm(uid)
+        if self.world and 0 <= seat < len(self.world.carts):
+            car = self.world.carts[seat]
+            if getattr(car, 'control_mode', None) == 'vr_arm' and not car.carrying:
+                car.set_control_mode('kb_mouse')
 
     def clear_inputs(self, uid=None):
         if uid is None:
@@ -461,7 +474,7 @@ class Room:
             if actor:
                 self.debug_locks.disconnect(actor)
             old_seat = self.members.get(uid, -1)
-            self.release_arm(uid)
+            self.leave_heavy(uid, old_seat)
             if old_seat >= 0:
                 self.vision_seats.discard(old_seat)
             self.navigation.cancel(uid)
@@ -480,6 +493,13 @@ class Room:
             if op == 'reset' and self.fault:
                 self.pending = self.initial_field
             return
+        own = self.members[uid]
+        if own >= 0 and getattr(self.world.carts[own], 'drive_locked', False):
+            if op == 'input':
+                self.clear_inputs(uid)
+                return
+            if op in ('buyAmmo', 'exchange', 'armorAssist', 'vision', 'navigation'):
+                raise ValueError('机械臂操作中，底盘、云台和发射已锁定')
         if op == 'navigation':
             self.navigation.command(self, uid, msg, when)
             if (self.realtime and self.default_policy
@@ -488,14 +508,34 @@ class Room:
             return
         if op in ('armorVision', 'armorAssist'):
             return self._armor_command(uid, msg)
-        if op in ('heavy_head', 'vr_arm'):
-            seat = self.members[uid]
+        if op in ('heavy_head', 'vr_arm', 'heavy_control_mode'):
+            seat = own
+            # An authenticated companion may only stream to the current
+            # driver who has explicitly enabled VR. It cannot switch modes.
+            if op == 'vr_arm' and own == -1:
+                seat = msg.get('seat')
+                driver = msg.get('driver')
+                if (type(seat) is not int or not isinstance(driver, str)
+                        or self.members.get(driver) != seat or seat < 0):
+                    raise ValueError('请先选择重装驾驶席并开启 VR 控臂模式')
             if (seat < 0 or self.cursor is not None or self.pending or self.paused
                     or self.world.ended or not self.world.alive(seat)
                     or not hasattr(self.world.carts[seat], 'heavy_head')):
                 raise ValueError('请在驾驶重装时操作机械臂')
             car = self.world.carts[seat]
+            if op == 'heavy_control_mode':
+                previous = car.control_mode
+                car.set_control_mode(msg.get('mode'))
+                if previous != car.control_mode:
+                    self.release_arm(uid)
+                    self.clear_inputs(uid)
+                    self.vision_seats.discard(seat)
+                return
             if op == 'vr_arm':
+                if car.control_mode != 'vr_arm' or car.arm_homing:
+                    raise ValueError('请先切换到 VR 控臂模式')
+                if self.arm_sources.get(seat, uid) != uid:
+                    raise ValueError('机械臂已有输入源')
                 if self.loading or self.fault or car.disabled:
                     raise ValueError('请等待重装驾驶席就绪')
                 # Compare both source clocks at ingress. The watchdog charges
@@ -507,9 +547,12 @@ class Room:
                 lease = self.debug_locks.acquire('profile:heavy', actor, self.room_id)
                 if lease['acquired']:
                     self.arm_lease = uid
+                self.arm_sources[seat] = uid
                 car.vr.accept(car, msg, when, time.time()-queued)
                 if msg.get('enabled') is False:
                     self.release_arm(uid)
+            elif car.control_mode == 'vr_arm':
+                raise ValueError('请在键鼠控车模式下使用 H 自动装拆')
             elif car.heavy_head(msg.get('action', 'toggle')):
                 self.release_arm(uid)
             elif car.hint:
@@ -538,7 +581,7 @@ class Room:
             if i >= 0 and i in self.members.values() and i != self.members[uid]:
                 raise ValueError('该驾驶席已有人')
             if self.members[uid] >= 0 and self.members[uid] != i:
-                self.release_arm(uid)
+                self.leave_heavy(uid, self.members[uid])
                 self.vision_seats.discard(self.members[uid])
             if self.members[uid] != i:
                 self.next_performance.pop(uid, None)
@@ -762,6 +805,8 @@ class Room:
             if seat < 0:
                 continue
             moves[seat] = STOP
+            if getattr(self.world.carts[seat], "drive_locked", False):
+                continue
             ys, ps = self.step_deltas.pop(uid, (0., 0.))
             vis = seat in self.vision_seats
             if uid in self.controls:
