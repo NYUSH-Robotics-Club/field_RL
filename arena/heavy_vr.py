@@ -1,5 +1,6 @@
 """Simulation-only relative indexing for the Heavy tool."""
 from collections import deque
+from copy import copy
 from math import asin, atan2, dist, hypot, isfinite, remainder, tau
 import time
 
@@ -127,6 +128,15 @@ class Motion:
         self.saturated = False
         self.unwrapped = None
 
+    def copy(self):
+        # Samples are immutable. Preserve the filter state if a proposal
+        # would cross a keepout or change payload ownership unsafely.
+        other = copy(self)
+        other.history = self.history.copy()
+        other.joint_history = self.joint_history.copy()
+        other.rotations = self.rotations.copy()
+        return other
+
     def pose(self, reference=False):
         q = list(self.q if reference else self.filtered)
         for i, delta in enumerate(self.angle_ref if reference else self.angles, 4):
@@ -214,10 +224,14 @@ class Motion:
             for _ in range(12):
                 candidate = tuple(a+k*(b-a) for a, b in zip(self.ref, end))
                 q = solve(self.arm, candidate)
-                peak = max(abs(a-b) for a, b in zip(q, self.q))
-                if peak <= 2.32*self.dt:
+                # Respect the wrist slew budget in the IK reference itself.
+                # Otherwise even a centred wrist generates a residual offset
+                # and repeatedly drains a full filter window during homing.
+                peak = max(abs(a-b)/(2.15 if 4 <= i <= 6 else 2.32)
+                           for i, (a, b) in enumerate(zip(q, self.q)))
+                if peak <= self.dt:
                     break
-                k *= 2.27*self.dt/peak
+                k *= .98*self.dt/peak
             else:
                 raise ValueError("机械臂目标不连续")
             self.ref, self.q = candidate, q
@@ -319,6 +333,17 @@ class Teleop:
         origin, tcp = self.anchor
         raw = tuple(t+h-o for t, h, o in zip(tcp, hand, origin))
         self.target, self.reason = project(self.arm, self.mode, raw)
+        if self.reason:
+            obstacle = car.clearance.request(raw)
+            if obstacle:
+                self.reason = obstacle
+                if obstacle == 'workbench':
+                    # Never shortcut straight through the wall to a nearer
+                    # point on the far approach. Stay on the current cell.
+                    cells = self.spec['cells'][self.mode]
+                    cell = self.motion.cell or next(c for c in cells if
+                        dist(project_cell(c, self.motion.ref), self.motion.ref) < 1e-8)
+                    self.target = project_cell(cell, raw)
         if closed is not None and closed != self.closed:
             self.closed = closed
             self.align = None
@@ -337,7 +362,7 @@ class Teleop:
     def near(self, seat):
         return dist(self.motion.tip, self.seat_tip(seat)) <= self.spec['capture_m']
 
-    def step(self, car):
+    def step(self, car, data, previous_motion):
         self.age += self.dt
         if self.last is not None and self.age > TIMEOUT:
             self.hold(True)
@@ -364,6 +389,16 @@ class Teleop:
         m.rotate(self.mode, rotate, previous, hold=goal is None)
         if m.saturated:
             self.reason = 'wrist'
+        if not protected and m.free(self.mode, m.ref):
+            # Stop feeding unsafe reference samples, then let the 60 ms
+            # moving average decelerate along the already accepted path.
+            preview = car.joint_pose(m.pose(True), self.clamp)
+            reason = car.clearance.check(car, data, preview, preview=True)
+            if reason:
+                self.reason = reason
+                m = self.motion = previous_motion.copy()
+                m.advance(self.mode, None)
+                m.rotate(self.mode, None, m.q, hold=True)
         seated = (goal is not None and not m.remaining and not m.rotating
                   and dist(m.tip, goal) < 1e-9)
         # Close only after centring on the p42 grip. Keep it seated until the jaws

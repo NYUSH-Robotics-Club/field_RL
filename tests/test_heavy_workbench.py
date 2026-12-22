@@ -6,12 +6,77 @@ import unittest
 import mujoco as mj
 import numpy as np
 
-from arena import heavy, rmul
+from arena import heavy, heavy_arm as kin, rmul
 from arena.session import Room
 from arena.world import STOP, World
 
 
+def bench_pairs(world, car):
+    prefix = f'cart_{car.index}_hull_'
+    names = ('ArmBase', *kin.NODES, 'WristCoupler', 'ArmWrist', 'JawA', 'JawB', 'DetachHead')
+    bench = world.model.geom(('red_corner', 'blue_corner')[car.team]).id
+    return bench, [world.model.geom(prefix+n).id for n in names]
+
+
+def clearance_mm(world, car, pair):
+    bench, ids = pair
+    # Independent queries on the actual contact model. Only the ungrasped
+    # payload is allowed to rest on the work surface.
+    gaps = [1000*mj.mj_geomDistance(world.model, world.data, i, bench, 2., None) for i in ids]
+    return min(gaps[:-1]), gaps[-1]
+
+
 class WorkbenchTests(unittest.TestCase):
+    def test_physical_mesh_contacts(self):
+        w = World('ul3', profile='mixed')
+        m, d = w.model, w.data
+        for car in w.heavies:
+            bench, ids = bench_pairs(w, car)
+            for i in ids:
+                self.assertEqual(m.geom_type[i], mj.mjtGeom.mjGEOM_MESH)
+                self.assertTrue(m.geom_conaffinity[i] & m.geom_contype[bench])
+            # Inject the old offending pose outside the controller. A real
+            # contact must reach the solver, even with the guard bypassed.
+            q = kin.inverse([.205, -.365, .04], .18, -.35, kin.KEY)
+            car.set_pose(q, car.head, 0.)
+            d.qpos[car.arm_q] = car.pose
+            mj.mj_forward(m, d)
+            forearm = m.geom(f'cart_{car.index}_hull_Forearm').id
+            self.assertTrue(any(set(p.geom) == {forearm, bench} and p.dist < 0 and p.efc_address >= 0
+                                for p in d.contact))
+            self.assertEqual(car.clearance.check(car, d, car.pose), 'workbench')
+
+    def test_full_return_clearance(self):
+        for perturb in (False, True):
+            w = World('ul3', profile='mixed', free=True)
+            pairs = [bench_pairs(w, car) for car in w.heavies]
+            for car, sign in zip(w.heavies, (1, -1)):
+                if perturb:
+                    q = w.data.qpos[car.qpos_adr:car.qpos_adr+7]
+                    q[:2] += [.008, -.010*sign]
+                    mj.mju_quatIntegrate(q[3:], np.array([0., 0., .006*sign]), 1.)
+                    car.locate(w.data)
+            mj.mj_fwdKinematics(w.model, w.data)
+            for car, pair in zip(w.heavies, pairs):
+                self.assertGreater(clearance_mm(w, car, pair)[0], 5.)
+            for direction in (1, -1):
+                for car in w.heavies:
+                    self.assertTrue(car.heavy_head())
+                minima = np.full((2, 3), np.inf)
+                for tick in range(1, heavy.DURATION+1):
+                    w.step([STOP]*6)
+                    for seat, (car, pair) in enumerate(zip(w.heavies, pairs)):
+                        self.assertEqual(car.phase, tick if direction == 1 else heavy.DURATION-tick)
+                        arm, head = clearance_mm(w, car, pair)
+                        minima[seat, 0] = min(minima[seat, 0], arm)
+                        if car.carrying or car.head_mounted:
+                            minima[seat, 1] = min(minima[seat, 1], head)
+                            if car.phase >= kin.ABOVE:
+                                minima[seat, 2] = min(minima[seat, 2], head)
+                        else:
+                            self.assertAlmostEqual(head, 0., delta=.0001)
+                self.assertTrue((minima > [5., 0., 5.]).all(), (perturb, direction, minima))
+
     def test_nominal_assembled_mass_and_first_moment(self):
         world = World('ul3', profile='mixed')
         model, car = world.model, world.carts[2]

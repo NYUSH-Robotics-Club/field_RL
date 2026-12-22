@@ -27,7 +27,7 @@
 
 - **DetachHead** 包含根下 p42、p272 下的 p25、p22、p126 和 p65 子树。p25 是随握把取出的黑色中心管，p22、p126 是与发射器相连的上下连接块。其余 p72 弹舱留车。
 - **PitchCradle** 2.46198780007 kg，含白色弹舱、p211 桁架、p280/p333 导轨、p174 止挡及 p201/p236 锁件。**YawCradle** 1.22044975762 kg，含永久回转支承。两组可随各自云台轴运动，均不能拆走。p44/p287 为永久底座轴承面。Frame 为 8.55160607370 kg。
-- [逐件账本](../local-models/heavy-budget.json)按实体体积乘假设密度，成品采用单件预算，按平行轴定理合并。碳板 1550、铝 2700、聚合物 1120、复合件 1350、钢 7850 kg/m³。p244 按碳板、p91 轮毂按铝、p84 胶圈按聚合物、p134 与 p222 各按 160 g。p25 按复合件估算，单件占模块质量约 57%，应优先称重。无实物材料、线束或电池补重依据。剔除 p80 后整车估算从 23.14391206940 kg 降至 **22.95391206940 kg**。保留件质量之和与 MuJoCo 总质量一致。收臂、装好、悬架零行程时整车重心为 (−34.7614, −45.7363, 91.3997) mm，装拆时总重心随构型变化。
+- [逐件账本](../local-models/heavy-budget.json)按实体体积乘假设密度，成品采用单件预算，按平行轴定理合并。碳板 1550、铝 2700、聚合物 1120、复合件 1350、钢 7850 kg/m³。p244 按碳板、p91 轮毂按铝、p84 胶圈按聚合物、p134 与 p222 各按 160 g。p25 按复合件估算，单件占模块质量约 57%，应优先称重。无实物材料、线束或电池补重依据。剔除 p80 后整车估算从 23.14391206940 kg 降至 **22.95391206940 kg**。保留件质量之和与 MuJoCo 总质量一致。收臂、装好、悬架零行程时整车重心为 (−34.8627, −36.4968, 103.9154) mm，装拆时总重心随构型变化。
 
 ### Physical estimates
 
@@ -51,15 +51,90 @@
 
 两爪绕 p89 轴反向转 0.4198018 rad。对 11 个闭合角度做实体最近距离检查，p27 胶垫张开时每侧净距 26.1496 mm，闭合残隙均小于 0.000011 mm。p7 侧板离握把至少 1.0736 mm，胶垫离 p25 和 p81 分别至少 23.494、18.494 mm。闭合率须超过 97%，轴向偏差小于 3.6 mm，含偏斜的横向和竖向误差分别小于 1.8 和 4 mm，各轴速度小于 0.12 rad/s。偏抓 9 mm 或单爪未合会拒绝转移。
 
-[七轴控制器](../arena/heavy_arm.py)采用几何逆解、冗余前臂方向和分段路径、速度时间分配及 MuJoCo 回放。未训练神经网络。选择 −0.55 rad 对接角，折叠待机 TCP (205, −365, 40) mm。闭爪结束 10.4 s，抬升 13.7 s，槽前 18.6 s，沿槽插入 148 mm 至 19.7 s 锁紧，松爪原路退出后 25 s 收臂。拆卸反向执行。点动和 VR 共用分段通道与限速，见[操作说明](heavy-vr-arm-report.md)。
+[七轴控制器](../arena/heavy_arm.py)采用几何逆解、冗余前臂方向和分段路径、速度时间分配及 MuJoCo 回放。未训练神经网络。选择 −0.55 rad 对接角，折叠待机 TCP (205, −365, 180) mm。闭爪结束 10.4 s，抬升 13.7 s，槽前 18.6 s，沿槽插入 148 mm 至 19.7 s 锁紧，松爪原路退出后 25 s 收臂。拆卸反向执行。点动和 VR 共用分段通道与限速，见[操作说明](heavy-vr-arm-report.md)。
 
-- 500 Hz 标称关节峰值 2.132 rad/s、34.22 rad/s²，限制 3 和 90。工作台实测 TCP 峰值 0.16930 m/s，限制 0.18。两侧分别加入 (+8, −10) 和 (+8, +10) mm 世界平移及 ±0.006 rad 偏航后均完成装头。
-- [原始 STEP 三角网格扫查](../tools/heavy_path_audit.py)按 50 ms 采样，模块到弹舱、桁架、基座、锁件最小距离分别为 25.020、7.214、6.724、2.000 mm。机械臂到永久接收组件最小 15.028 mm，非支承臂段到车架最小 18.261 mm。扫描对非相邻臂段做三角形碰撞检测。开爪转腕时另检查两条上升段的工作台、车架、腕杆和已装模块。采样不能排除两个样本之间的接触，最后入槽的导向和止挡接触单独核查。
+- 500 Hz 标称关节峰值 1.963 rad/s、36.63 rad/s²，限制 3 和 90。工作台实测 TCP 峰值 0.16917 m/s，限制 0.18。两侧分别加入 (+8, −10) 和 (+8, +10) mm 世界平移及 ±0.006 rad 偏航后均完成装头。
+- [原始 STEP 三角网格扫查](../tools/heavy_path_audit.py)按 50 ms 采样，模块到弹舱、桁架、基座、锁件最小距离分别为 25.020、7.214、6.724、2.000 mm。机械臂到永久接收组件最小 15.028 mm，非支承臂段到车架最小 18.288 mm。扫描对非相邻臂段做三角形碰撞检测。开爪转腕时另检查两条上升段的工作台、车架、腕杆和已装模块。采样不能排除两个样本之间的接触，最后入槽的导向和止挡接触单独核查。
 - p25 宽度与导向槽均为 100 mm，名义侧隙为零。STEP 中 p22、p126 对 p280 交叠 11.375、25.984 mm³。装配时仅将两件沿局部 Y 平移 +0.150632 mm 对中，网格形状保持原样。实际滑动必须重新校核制造间隙、倒角、挠度及温差。
+
+## 刚性工作台净空
+
+最小有符号距离，单位 mm。负值表示凸包相交。H 行取红蓝双方装、拆全程最小值，含标准及偏位停车。前两行用理想停车坐标和未经碰撞限位的逆解候选检查几何边界。
+
+| 动作和测量对象 | d2c5928 | 修复后 |
+|---|---:|---:|
+| 待机盒角点与中点组合转腕 | −110.966 | 3.212 |
+| 两条上升段转腕 | −103.480 | 17.198 |
+| H 全臂，标称 | −105.453 | 34.303 |
+| H 全臂，偏位 | −102.128 | 34.282 |
+| 接近 p42，全臂 | 95.341 | 87.866 |
+| 闭爪，全臂 | 95.341 | 87.865 |
+| 起落，模块底面 | 0.170 | 0.197 |
+| 跨台沿，整件含枪口 | 3.151 | 9.457 |
+| 对准白色接收槽，整件 | 37.173 | 38.449 |
+| 入槽，整件 | 192.632 | 189.755 |
+| 撤臂，全臂 | −103.644 | 34.282 |
+
+台面支承时模块底面允许 0 mm。连续提离和放回必经 0–5 mm 区间。空载自由运动先按 18 mm 预判，3.212 mm 的候选姿势会被拦下。实际演示推向台壁时臂段最小净空 18.225 mm。500 Hz 回放和离散姿态扫描覆盖了所列工况，不能证明任意连续轨迹都无碰撞。
+
+### 扫描口径与复现
+
+红台使用地图原有的 50 mm 切角八边形，Z 从 0 到 0.403 m。蓝台绕原点旋转 π。每个时刻由实际底盘姿态将工作台和各零件放到同一坐标系，计算凸包间的 GJK/EPA 有符号距离。另以源 STEP 三角网格做车体复核。收臂时 TCP 提高 140 mm，改变前臂方向，使肘部留在台缘外。取件后先升至模块基准 Z 307 mm，再经过 TCP 高 403 mm 的过渡点，均为车体系坐标。
+
+| 连杆或模块 | d2c5928 | 修复后 |
+|---|---:|---:|
+| ArmBase | 114.256 | 112.536 |
+| ArmLower | 33.846 | 113.721 |
+| ArmUpper | −25.129 | 89.036 |
+| WristCoupler | 72.223 | 129.437 |
+| ArmWrist | 76.657 | 92.154 |
+| Gripper | 56.708 | 70.593 |
+| ForearmRoll | 4.921 | 45.584 |
+| WristCrank | 55.660 | 103.057 |
+| Forearm | −105.453 | 34.282 |
+| UpperRoll | −94.533 | 46.311 |
+| DetachHead | 0.170 | 0.197 |
+| JawA | 40.748 | 45.428 |
+| JawB | 100.210 | 100.288 |
+
+仅下列三个臂段在旧 H 路径中侵入台体。下表是全部相交区间，含端点。每步 2 ms，第 0 步开始装头，第 12500 步开始拆头，第 25000 步回到待机。标称红蓝区间相同。其余取件、搬运、入槽时刻未发现台体穿透。
+
+| 停车 | 臂段 | 步号范围 | 最深处 mm |
+|---|---|---|---:|
+| 标称双侧 | ArmUpper | 0–149、12366–12632、24850–25000 | 17.562 |
+| 标称双侧 | UpperRoll | 0–477、12006–12990、24522–25000 | 94.533 |
+| 标称双侧 | Forearm | 0–555、11951–13046、24444–25000 | 105.453 |
+| 红方偏位 | ArmUpper | 0–110、12411–12602、24887–25000 | 9.984 |
+| 红方偏位 | UpperRoll | 0–461、12015–12981、24538–25000 | 88.548 |
+| 红方偏位 | Forearm | 0–496、11967–13030、24502–25000 | 92.044 |
+| 蓝方偏位 | ArmUpper | 0–176、12329–12659、24823–25000 | 25.129 |
+| 蓝方偏位 | UpperRoll | 0–490、11997–12999、24510–25000 | 94.533 |
+| 蓝方偏位 | Forearm | 0–560、11946–13051、24440–25000 | 102.128 |
+
+待机盒每轴取低、中、高三点，每条上升段取 21 点。两侧通道各测空爪开合和滚转、俯仰、偏航输入的 27 种组合，分别取 0 和 ±0.9、±0.7、±2 rad。计入开场悬架微位移后，腕部审计脚本的待机盒及上升段最小值分别为 3.196、17.182 mm。最差旧候选为 (198, −370, 35) mm 处的 Forearm。支承轴承和导向槽的设计接触单独计算。模块与锁件的 2 mm 为结构固有间距。站位、场地和白舱归属均未改动。
+
+[实时检查](../arena/heavy_clearance.py)用独立 MuJoCo 数据预演关节及末端，再校验悬架补偿后的姿态。连杆与模块接触网格由原始与显示网格顶点共同生成，质量为零，碰撞位 4096 只针对原有工作台及场地地板。车架、四轮、悬架和云台采用分区凸包，以保留开口。通常留 5 mm，近端与 Carrier3 的窄隙下限为 1 mm。固定转台与支承板、对准后的键槽滑动按配合面处理。检查失败时撤销本步并保留夹持状态。
+
+### 收臂与云台
+
+源三角网格在固定装拆角下的最小间隙如下。单位 mm，按 50 ms 采样，排除安装轴承和规定的滑轨配合。轮组采用导出位置。运行中的悬架位移和轮子转角由逐步凸包检查覆盖。
+
+| 部件对 | d2c5928 | 修复后 |
+|---|---:|---:|
+| ArmLower 与 Frame | 18.261 | 18.288 |
+| ArmBase 与 Carrier3 | 14.369 | 14.369 |
+| ArmBase 与 Wheel3 | 46.758 | 46.758 |
+| ForearmRoll 与白色桁架 | 15.028 | 15.028 |
+| DetachHead 与白舱 / 桁架 | 25.020 / 7.214 | 25.020 / 7.214 |
+| DetachHead 与 YawCradle / 锁件 | 6.724 / 2.000 | 6.724 / 2.000 |
+
+收臂后若保持旧的自由偏航，白色弹舱会扫到大臂。发射测试因此改为先右转，再反向扫过至少 0.35 rad，同时逐步检查间隙，最后回正并验证命中和伤害。此限位只影响云台，手腕仍由 J5–J7 独立控制。
+
+[静态偏航和俯仰复核](../tools/heavy_path_audit.py)在收臂位采样 28,679 个目标角对，最小值 11.3193 mm，出现在 ArmUpper 与弹舱。两轴网格间距至多 0.005 rad。最近俯仰行的误差至多 0.0025 rad，偏航边界斜率绝对值至多 0.27，故偏航误差至多 1.27 × 0.0025 rad。转轴至顶点最大半径上界为 454.73 mm。由弧长上界，静态目标范围内间隙至少为 11.3193 − 454.73 × 2.27 × 0.0025，即约 8.7387 mm。该估计不包含伺服超调，动态换向另在 500 Hz 回放验证。
 
 ## 42 mm module and interlocks
 
-水平中位 p162 轴线沿 +X，p189 末端为 (268.72451, −1.230633, 275.639814) mm。弹道跟随偏航和俯仰。折臂侧由偏航相关的俯仰限位保护。源装配只有一套 p84、p91、p134，未镜像增件。仿真仍使用双驱动等效发射模型，未证实实车双轮压缩量、供弹和测速性能。
+水平中位 p162 轴线沿 +X，p189 末端为 (268.72451, −1.230633, 275.639814) mm。弹道跟随偏航和俯仰。收臂后，以弧度计，偏航目标下界为 −0.91，上界为 min(0.045, 0.010 − 0.27 × 目标俯仰)。该范围根据弹舱、枪口和折臂的扫转间隙设定。水平俯仰时再向左瞄准需要转动底盘。源装配只有一套 p84、p91、p134，未镜像增件。仿真仍使用双驱动等效发射模型，未证实实车双轮压缩量、供弹和测速性能。
 
 锁紧同步 RMUL 裁判，拆下恢复 module 禁射。UL3 正赛升级后 450 HP、热容 250、冷却 66/s、限速 16.5 m/s。初始 200 金币，J 每发 10 金币。自由训练 200 发。仿真单发约 15.37 m/s，增加 100 热量，对有效装甲命中 200 HP。只有键鼠模式且机械臂完成归位才放行。
 
@@ -74,13 +149,13 @@
 | 工况 | 轴向 N | 剪切 N | 弯矩 N·m | 扭矩 N·m | 建议安全系数 |
 |---|---:|---:|---:|---:|---|
 | A 静载 | 16.206 / 16.206 | 0.025 / 0.025 | 0.655 / 0.655 | 0.001 / 0.001 | 静强度 2 |
-| B 入槽锁紧 | 16.206 / 16.261 | 0.028 / 3.569 | 0.655 / 0.722 | 0.001 / 0.434 | 保持 2 |
-| C 加速、制动、旋转及撞墙 | 15.949 / 143.428 | 11.363 / 257.287 | 1.420 / 22.797 | −0.073 / 18.031 | 防脱 2 |
-| D 快速云台换向 | 15.352 / 17.350 | 1.568 / 9.390 | 0.658 / 0.890 | −0.004 / 0.330 | 疲劳 1.5 |
-| E 42 mm 发射 | 16.215 / 17.487 | 0.096 / 30.127 | 0.651 / 1.032 | 0.001 / 0.014 | 强度 2 |
+| B 入槽锁紧 | 16.185 / 16.271 | 0.618 / 3.885 | 0.647 / 0.727 | −0.007 / 0.450 | 保持 2 |
+| C 加速、制动、旋转及撞墙 | 15.914 / 131.124 | 10.796 / 222.149 | 1.370 / 19.427 | −0.065 / 15.772 | 防脱 2 |
+| D 快速云台换向 | 15.563 / 20.539 | 4.494 / 9.824 | 0.887 / 1.390 | −0.020 / 0.246 | 疲劳 1.5 |
+| E 42 mm 发射 | 16.214 / 17.562 | 0.096 / 30.157 | 0.651 / 1.034 | 0.001 / 0.015 | 强度 2 |
 
-- 抓点稳持 16.203 N、0.431 N·m，全程峰值 **17.176 N、0.633 N·m**。首次落座采样为 16.107 N、1.136 N、0.581 N·m、−0.002 N·m。这里测量锁紧反力，无法解析真实碰撞接触压力。
-- 加速、Space 制动、旋转和停转的剪切峰值依次为 4.238、12.986、0.541、7.177 N。撞墙最大轴向间隙 0.056 mm，横向偏差 0.1352 mm。单发剪切峰值 30.029 N。静态重力与重心叉乘逐分量校验，静置峰峰值小于 0.002。
+- 抓点稳持 16.203 N、0.430 N·m，全程峰值 **17.311 N、0.632 N·m**。首次落座采样为 16.107 N、1.120 N、0.582 N·m、−0.001 N·m。这里测量锁紧反力，无法解析真实碰撞接触压力。
+- 加速、Space 制动、旋转和停转的剪切峰值依次为 4.238、13.088、0.524、6.388 N。撞墙最大轴向间隙 0.0555 mm，横向偏差 0.1205 mm。单发剪切峰值 30.059 N。静态重力与重心叉乘逐分量校验，静置峰峰值小于 0.002。
 - 实车优先试验导入锥面、可更换导向条和承剪销，预紧螺钉保持压合。按历史与本轮较大的两倍撞墙包络分别校核 579.7 N 剪切、49.9 N·m 弯矩、38.9 N·m 扭矩和 332.7 N 轴向力。增大承弯支点跨距，采用自锁机构和独立到位检测防反驱。应测称重、导轨公差、握把根部强度、夹持力和摩擦系数，再用六轴力传感器逐级验证。表中为接口合力和合矩，不能代替各螺栓拉力、局部应力和疲劳计算。
 
 ## Wheels, suspension and armor
@@ -93,10 +168,10 @@ The two p48/p283 wheel beams carry four p261 **hexroll麦轮** wheels with four 
 
 | Index | Corner | Export hub x, y, z (mm) | Roller angle | Spring preload (mm) |
 |---|---|---|---:|---:|
-| 0 | Front right | 248.005, −232.950, −21.651 | −45° | 7.304 |
-| 1 | Front left | 215.858, 236.550, −83.696 | +45° | 4.231 |
-| 2 | Rear left | −248.005, 232.950, −21.651 | −45° | 7.368 |
-| 3 | Rear right | −215.858, −236.550, −83.696 | +45° | 10.690 |
+| 0 | Front right | 248.005, −232.950, −21.651 | −45° | 6.932 |
+| 1 | Front left | 215.858, 236.550, −83.696 | +45° | 4.649 |
+| 2 | Rear left | −248.005, 232.950, −21.651 | −45° | 7.740 |
+| 3 | Rear right | −215.858, −236.550, −83.696 | +45° | 10.272 |
 
 The export shows opposite diagonal travel. For four-point support, carriers and wheels move by ±31.023 mm to the mean hub height −52.673 mm. The ground plane is at −129.663 mm. The fixed belly clears it by 54.50 mm. Each guided beam is approximated by a vertical slide (−18 to +22 mm), 5,600 N/m and 175 N·s/m. The spring preloads exclude the head while it rests on the workbench. They also exclude unsprung loads.
 
@@ -127,14 +202,16 @@ TMP_BUILD="$(mktemp -d)"
 uv venv --python 3.12 "$TMP_BUILD/cad"
 CAD_PY="$TMP_BUILD/cad/bin/python"
 uv pip install --python "$CAD_PY" cadquery-ocp-novtk==7.9.3.1.1 \
-  numpy==2.5.5 fast-simplification==0.1.13 meshoptimizer==0.2.30a0 ziglang==0.17.1
+  numpy==2.5.5 scipy==1.18.1 fast-simplification==0.1.13 meshoptimizer==0.2.30a0 ziglang==0.17.1
 "$CAD_PY" -m tools.build_heavy /path/to/heavy.STEP --dest "$TMP_BUILD/out"
-for part in heavy.glb heavy-model.json heavy-budget.json heavy-head-geometry.json; do
+for part in heavy.glb heavy-model.json heavy-budget.json heavy-head-geometry.json heavy-hulls.npz; do
   cmp "local-models/$part" "$TMP_BUILD/out/$part" || exit 1
 done
 "$CAD_PY" -m tools.heavy_dock_cad /path/to/heavy.STEP
 uv pip install --python "$CAD_PY" python-fcl==0.7.0.11
-"$CAD_PY" -m tools.heavy_path_audit /path/to/heavy.STEP
+# Use the simulator environment for real suspension and UL3 contact replay.
+PYTHONPATH="$PWD:$TMP_BUILD/cad/lib/python3.12/site-packages" \
+  .venv-Darwin/bin/python -m tools.heavy_path_audit /path/to/heavy.STEP --workbench
 export RM_ZIG_PYTHON="$CAD_PY"
 PY=.venv-Darwin/bin/python
 "$PY" -m tools.build_drive profiles/control/heavy_ethercat.cpp \
@@ -156,7 +233,7 @@ HEAVY_SCREENSHOTS=1 "$NODE" --test tests/test_heavy_ui.mjs
 
 ### Verification results
 
-* A fresh conversion of the pinned STEP reproduced the GLB and all three JSON files byte for byte. GLB SHA-256 is `41622babb7987ffe7774aada568be876fcd67efe7ec26465a7ebd2212f3ca14d`.
+* A fresh conversion of the pinned STEP reproduced the GLB, collision hulls and all three JSON files byte for byte. GLB SHA-256 is `ec3686b92cdd1fe8d0d1f2d93fdcbd6c43205cd9947fd7f571a205a837167a4c`.
 * [Workbench tests](../tests/test_heavy_workbench.py) check both stationary world anchors during driving, return and capture, distant rejection, VR latching, the combined center of mass, both ammunition ledgers and physical hits on a Sentry.
 * [Chrome tests](../tests/test_heavy_ui.mjs) exercise a real UL3 mixed room over WebSocket, with no fabricated referee state. The firing image captures the rendered WebGL frame during flight. The other images include the browser HUD.
 * [Arm tests](../tests/test_heavy_vr_arm.py) check the calibrated packet path, tracking loss, simulated travel limits, workspace, collisions and seat permissions. These are simulator checks. No physical tracker or robot is required.

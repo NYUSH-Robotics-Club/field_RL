@@ -52,7 +52,7 @@ export function wheelReadings(drive,i,steer=i%2){
   };
   return [read('rpm',1),steer?read('steer',180/Math.PI):'固定',read('travel',1000)];
 }
-const clampLabels={wrist:'腕部净空或限位',floor:'地面',chassis:'车体',transfer_clearance:'搬运净空',
+const clampLabels={workbench:'刚性工作台',wrist:'腕部净空或限位',floor:'地面',chassis:'车体',transfer_clearance:'搬运净空',
   stow_approach:'装配区',dock_approach:'安装面',reach:'臂展'};
 export function heavyHint(car){
   const arm=car?.drive?.arm,r=car?.referee;
