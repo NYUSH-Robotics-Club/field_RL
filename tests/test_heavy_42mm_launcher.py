@@ -3,6 +3,8 @@ from math import pi
 from types import SimpleNamespace
 import unittest
 
+import mujoco as mj
+
 from arena import heavy, terrain
 from arena.world import STOP, World
 
@@ -44,13 +46,30 @@ class Heavy42mmLauncherTests(unittest.TestCase):
             w.step([STOP, STOP])
         self.assertTrue(car0.head_mounted)
 
-        # 3. Verify gimbal responds cleanly once mounted.
-        aim_up = (0., 0., 0., False, True, False, False, 0.8, 0.8, None)
-        for _ in range(180):
-            w.step([aim_up, STOP])
-        joints = w.frame()['cars'][0]['drive']['gimbal']['joints']
-        self.assertGreater(joints['yaw'], 0.35)
-        self.assertGreater(joints['pitch'], 0.15)
+        # 3. Sweep toward the muzzle stop and back toward the hopper.
+        # A positive absolute yaw of .35 rad would cut through ArmLower.
+        guard = car0.clearance
+        closest = 1.
+
+        def aim(yaw, pitch, ticks):
+            nonlocal closest
+            command = (0., 0., 0., False, True, False, False, yaw, pitch, None)
+            for _ in range(ticks):
+                w.step([command, STOP])
+                closest = min(closest, min(
+                    mj.mj_geomDistance(w.model, w.data, arm, obstacle, .05, None)
+                    for arm in guard.links for obstacle in (*guard.receiver, guard.head)))
+            return w.frame()['cars'][0]['drive']['gimbal']['joints']
+
+        right = aim(-.8, .8, 220)
+        self.assertLess(right['yaw'], -.35)
+        self.assertGreater(right['pitch'], .15)
+        left = aim(.8, .8, 320)
+        self.assertGreater(left['yaw']-right['yaw'], .35)
+        self.assertGreater(left['pitch'], .15)
+        aim(-1., -1., 450)
+        aim(1., 1., 450)
+        self.assertGreater(closest, .005)
 
         # 4. Aim back at opponent front armor plate and fire 42 mm large projectile.
         # Muzzle at -0.10 rad targets the front plate from the CAD bore height.

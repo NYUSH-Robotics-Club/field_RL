@@ -132,12 +132,14 @@ def _league(field, bodies, relief=False, mechanisms=''):
     def box(name, x0, y0, z0, x1, y1, z1, color="obstacle", sign=1):
         pos = _numbers((sign*(x0+x1)/2, sign*(y0+y1)/2, (z0+z1)/2))
         size = _numbers(((x1-x0)/2, (y1-y0)/2, (z1-z0)/2))
-        geoms.append(f'<geom type="box" name="{name}" pos="{pos}" size="{size}" rgba="{colors[color]}"/>')
+        mask = ' contype="4097"' if name == 'track' else ''
+        geoms.append(f'<geom type="box" name="{name}"{mask} pos="{pos}" size="{size}" rgba="{colors[color]}"/>')
 
     def hull(name, xyz, color="obstacle"):
         vertices = _numbers(v for p in xyz for v in p)
         meshes.append(f'<mesh name="{name}" vertex="{vertices}"/>')
-        geoms.append(f'<geom name="{name}" type="mesh" mesh="{name}" rgba="{colors[color]}"/>')
+        mask = ' contype="4097"' if name.endswith('_corner') else ''
+        geoms.append(f'<geom name="{name}"{mask} type="mesh" mesh="{name}" rgba="{colors[color]}"/>')
 
     def prism(name, xy, z0, z1, sign, color="obstacle"):
         hull(name, [(sign*x, sign*y, z) for z in (z0, z1) for x, y in xy], color)
@@ -161,7 +163,7 @@ def _league(field, bodies, relief=False, mechanisms=''):
         box(side+"_pad", -6., 2., 0., -3.5, 4., pad_base, side, sign)
         prism(side+"_corner", [(-6., 3.60), (-5.95, 3.55), (-5.30, 3.55),
                                (-5.25, 3.60), (-5.25, 3.95), (-5.30, 4.),
-                               (-5.95, 4.), (-6., 3.95)], pad_base, .403, sign)
+                               (-5.95, 4.), (-6., 3.95)], 0., .403, sign)
         prism(side+"_platform", [(-3.5, -1.), (-1.5, -1.), (-1.5, 2.98),
                                   (-1.638564, 3.06), (-3.361436, 3.06),
                                   (-3.5, 2.98)], 0., .2, sign)
