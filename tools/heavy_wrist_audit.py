@@ -6,8 +6,8 @@ from embreex.rtcore_scene import EmbreeScene
 import mujoco as mj
 import numpy as np
 
-from arena.heavy import DURATION, LOCAL
-from arena.heavy_arm import rx, ry, rz, solve
+from arena.heavy import DURATION, LOCAL, PICK
+from arena.heavy_arm import rx, ry, rz
 from arena.heavy_vr import Motion
 from arena.world import World
 from tools.turret_assembly import load_glb
@@ -36,7 +36,7 @@ def obstacles(model, data):
     for mesh in doc['meshes']:
         key = mesh['name']
         if key.startswith(('Wheel', 'Carrier')):
-            continue
+            names[key] = '_'+key.lower()
         primitive, = mesh['primitives']
         vertices = read(primitive['attributes']['POSITION'])
         faces = read(primitive['indices']).reshape(-1, 3)
@@ -58,18 +58,16 @@ def poses(car):
         car._pose()
         spec = car.arm['workspace']
         box = spec['cells'][mode][0]
-        for ref in product(*(np.linspace(lo, hi, 3) for lo, hi in zip(box['low'], box['high']))):
-            for clamp in (0., 1.):
-                car.set_pose(solve(car.arm, ref), car.head, clamp)
-                yield 'box'
-        for ref in np.linspace(*spec['paths'][mode][:2], 21):
-            motion = Motion(car.arm, ref, car.dt)
-            for roll, pitch, yaw, clamp in product((-.9, 0., .9), (-.7, .7), (-2., 0., 2.), (0., 1.)):
-                motion.unwrapped = None
-                goal = rz(yaw)@ry(pitch)@rx(roll)
-                motion.angles = motion.wrist(mode, goal)
-                car.set_pose(motion.pose(), car.head, clamp)
-                yield 'rise'
+        corners = product(*(np.linspace(lo, hi, 3) for lo, hi in zip(box['low'], box['high'])))
+        for tag, points in [('box', corners), ('rise', np.linspace(*spec['paths'][mode][:2], 21))]:
+            for ref in points:
+                motion = Motion(car.arm, ref, car.dt)
+                for roll, pitch, yaw, clamp in product((-.9, 0., .9), (-.7, 0., .7), (-2., 0., 2.), (0., 1.)):
+                    motion.unwrapped = None
+                    goal = rz(yaw)@ry(pitch)@rx(roll)
+                    motion.angles = motion.wrist(mode, goal)
+                    car.set_pose(motion.pose(), car.head, clamp)
+                    yield tag
 
 
 def rise_checks(objects):
@@ -104,13 +102,27 @@ def main():
     objects = [(key, body, tris, tris.min(1), tris.max(1))
                for key, body, tris in obstacles(world.model, data)]
     check_rise = rise_checks(objects)
-    gaps = {}
+    gaps, clearances = {}, {}
+    guard = car.clearance
+    bench = world.model.geom('red_corner').id
     for motion in poses(car):
         car.locate(data)
         data.qpos[car.gimbal_actuators['yaw'][2]] = car.arm['service_yaw_rad']
         data.qpos[car.arm_q] = car.pose
         mj.mj_forward(world.model, data)
-        if motion == 'rise':
+        for geom in (*guard.links, guard.head):
+            if geom == guard.head and not (car.carrying or car.head_mounted):
+                continue
+            gap = mj.mj_geomDistance(world.model, data, geom, bench, 2., None)
+            # The unloaded analytic path starts at the support datum. The
+            # dynamic workbench audit separately checks every loaded tick.
+            if motion == "transfer" and geom == guard.head and car.phase == PICK:
+                if abs(gap) > 1e-6:
+                    raise ValueError(f"Unexpected pickup datum {gap}")
+                continue
+            key = motion, world.model.geom(geom).name.split('_hull_')[1]
+            clearances[key] = min(clearances.get(key, np.inf), gap)
+        if motion in ('rise', 'box'):
             check_rise()
         lens = tool.xpos+tool.xmat.reshape(3, 3) @ mount
         for name, body, tris, lo, hi in objects:
@@ -120,6 +132,10 @@ def main():
             near = np.all((point >= lo-best) & (point <= hi+best), axis=1)
             if near.any():
                 gaps[motion, name] = min(best, distance(point, tris[near]))
+    for key, gap in sorted(clearances.items()):
+        print('Workbench to hull', *key, f'{gap*1000:.5f} mm')
+        if gap <= 0:
+            raise ValueError(f'Workbench collision {key} {gap}')
     for (motion, name), gap in sorted(gaps.items()):
         print(f'{motion:10} {name:12} {gap*1000:8.3f} mm')
     if min(gaps.values()) < .005:

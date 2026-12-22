@@ -25,7 +25,12 @@ X, Y, Z = np.eye(3)
 AXES = np.array([-Y, -Y, X, Z, X, Z, Z])
 LIMITS = ((-.4, 2.85), (-2.48, 1.), (-2., 4.4), (-2.4, 2.4), (-3.4, 3.2),
           (.35, 2.85), (-3.1, 3.1), (-2.9, 2.9))
-PARK = [.205, -.365, .04]
+# Keep the elbow on the chassis side of the chamfer. A low TCP with
+# the forearm pointing forward puts J4 *inside* the corner prism.
+PARK = [.205, -.365, .180]
+PARK_DIRECTION = (-.53, -.25, 0.)
+VIA = (.175, -.19, .403)
+LIFT = .307
 GROUND, CRANK, LINK = .065, .032, hypot(.069, .0035)
 PIN = complex(.00524919, .03622809)
 
@@ -57,6 +62,7 @@ def rz(a):
 
 
 KEY = rz(SERVICE)
+SERVICE_QUAT = np.array([cos(SERVICE/2), 0., 0., sin(SERVICE/2)])
 FLANGE = rx(-pi/2)
 
 
@@ -126,14 +132,14 @@ def inverse(grip, azimuth, elevation, goal):
 @lru_cache(maxsize=64)
 def guides(stage):
     stow = tuple(np.add(stage, index([.014, 0, .127])))
-    top = (*stow[:2], .426)
-    park = PARK, (.18, -.35, 0.)
-    via = index([.175, -.19, .396]), (-.62, .151, -.43)
-    above = top, (-1.55, .43, -.45)
+    top = (*stow[:2], LIFT+.127)
+    park = PARK, PARK_DIRECTION
+    via = index(VIA), (-.64, .173, -.43)
+    above = top, (-1.55, .47, -.45)
     front = index([.190, -.105, .355]), (-.05, .065, -.12)
     over = index([.162, -.001, .34513981443]), (.52, .066, 0.)
     dock = index([.014, -.001, .34513981443]), (.98, .05, 0.)
-    low = (stow, (-.33, -.26, -.45) if stow[2] < .2 else (-1.55, .43, -.45))
+    low = (stow, (-.33, -.26, -.45) if stow[2] < .2 else (-1.55, .47, -.45))
     return [(a,b) for route in ((park, via, above, low), (park, front, over, dock), (via, front))
             for a,b in zip(route, route[1:])]
 
@@ -142,8 +148,8 @@ def guide(arm, grip):
     """Interpolate redundant direction and pad roll on the service corridors."""
     # Both rising segments cross the small jog box. Use one common
     # direction there to avoid switching IK branches at their bisector.
-    if dist(grip, PARK) < .015:
-        return .18, -.35, 0.
+    if dist(grip, PARK) < .015 or (grip[2] <= .186 and grip[1] <= -.36 and grip[0] >= .165):
+        return PARK_DIRECTION
     best = float('inf')
     for i, ((p, a), (q, b)) in enumerate(guides(tuple(arm['stow_m']))):
         x, y, z = q[0]-p[0], q[1]-p[1], q[2]-p[2]
@@ -153,7 +159,7 @@ def guide(arm, grip):
         if error < best:
             best = error
             if i in (0, 3):
-                u = _clip((dist(grip, PARK)-.015)/.065, 0., 1.)
+                u = _clip((grip[2]-.19)/.05, 0., 1.)
                 t *= u*u*(3-2*u)
             if i == 2 and q[2] < .2:
                 # At floor pickup fold outside the inner shaft before descending.
@@ -182,7 +188,7 @@ def routes(arm):
     slot = [v+d for v, d in zip(arm['dock_m'], arm['grip_offset_m'])]
     dock = index(slot)
     above = [*stow[:2], arm['lift_z_m']+arm['grip_offset_m'][2]]
-    via = index([.175, -.19, .396])
+    via = index(VIA)
     front = index([.190, -.105, .355])
     over = index([.162, slot[1], slot[2]])
     park = arm['park_grip_m']
@@ -226,11 +232,11 @@ def workspace(arm):
     for mode, path in paths.items():
         cells[mode] = []
         if mode != 'carry':
-            cells[mode].append(dict(kind='box', low=[.198,-.37,.035], high=[.217,-.36,.046]))
+            cells[mode].append(dict(kind='box', low=[.165,-.37,.175], high=[.217,-.36,.186]))
         for p, q in zip(path, path[1:]):
             cells[mode].append(dict(kind='segment', start=p, end=q))
     return dict(frame='vehicle_FLU', wrist_shell_m=shell,
-                height_m=[min(.033, paths['stow'][-1][2]), paths['carry'][1][2]],
+                height_m=[min(.175, paths['stow'][-1][2]), paths['carry'][1][2]],
                 ground_clearance_margin_m=.030, capture_m=.006, tcp_speed_m_s=.40,
                 smoothing_s=.060, cells=cells, paths=paths,
                 wrist_camera=dict(position_m=[-.036, .009, -.081], vertical_fov_deg=78))
@@ -275,7 +281,7 @@ def project(arm, mode, point):
     if dist(target, point) > 1e-10:
         if point[2] <= spec['height_m'][0]-.13:
             reason = 'floor'
-        elif point[2] < .033 and point[1] > -.42:
+        elif point[2] < .175 and point[1] > -.42:
             reason = 'chassis'
         elif mode == 'carry':
             reason = 'transfer_clearance'
