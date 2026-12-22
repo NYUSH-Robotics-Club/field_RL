@@ -1,4 +1,4 @@
-"""Convert the pinned SolidWorks export with the tools.build_sentry environment.
+"""Convert the pinned SolidWorks export with the tools.build_sentry environment plus scipy for the collision hulls.
 
     python -m tools.build_heavy /path/to/heavy.STEP
 All intermediate B-reps are temporary. See docs/HEAVY_REPORT.md for assumptions.
@@ -68,7 +68,7 @@ def arm_geometry():
     arm = dict(shoulder_m=SHOULDER.tolist(), lengths_m=[.190, .18575+.225],
                tool_drop_m=-kin.TCP[2], tcp_m=kin.TCP, tool_reach_m=0.,
                service_yaw_rad=SERVICE, grip_offset_m=[.014, 0., .127], dock_m=DOCK.tolist(),
-               stow_m=[*STAGE_XY, .27033651513], lift_z_m=.299,
+               stow_m=[*STAGE_XY, .27033651513], lift_z_m=kin.LIFT,
                park_grip_m=kin.PARK, finger_angle_rad=.4198018,
                jaw_pivots_m={k: [-.0004, sign*.037175, .048288283-.094788283]
                              for k, sign in [('JawA', -1), ('JawB', 1)]},
@@ -296,6 +296,9 @@ def build(occurrences, catalog, parts, dest):
     buckets, scene, records, regions = (defaultdict(list) for _ in range(4))
     raw, accounting, source, inventory = [], [], [], {}
     geometry = {}
+    collision = defaultdict(list)
+    guards = defaultdict(list)
+    links = poses(arm).keys() - {'PitchCradle', 'YawCradle'}
     counts = Counter(o.pid for o in occurrences)
     for k, name in catalog.items():
         inventory[k] = dict(name=name, count=counts[k], assembly=k not in parts)
@@ -325,6 +328,27 @@ def build(occurrences, catalog, parts, dest):
             # Centre the two 100 mm CNC blocks in the 100 mm p280/p333
             # channel. Their exported positions penetrate p280 by 0.151 mm.
             p = p + .000150632*Y
+        if group in links:
+            collision[group].append(xyz @ R.T + p)
+        else:
+            # Preserve the open magazine and split the chassis around the
+            # turntable. A single hull would fill both of those cavities.
+            region = group
+            if group == 'PitchCradle':
+                region += '_' + str(o.path[2])
+                if k == 5:
+                    region += '_camera'
+            elif group == 'YawCradle':
+                if root == 272 and k != 287:
+                    region += '_left' if (bounds.mean(0) @ R[1]) > 0 else '_right'
+                else:
+                    region += '_base'
+            elif group == 'Frame':
+                x, y, _ = bounds.mean(0)
+                region += ('_deck' if bounds[1,2] <= .026 else
+                           '_left' if y > .06 else '_right' if y < -.20 else
+                           '_front' if x > .09 else '_centre')
+            guards[region].append(xyz @ R.T + p)
         unit = next((j for j in o.path if j in LUMPS), k)
         key = o.usage[:o.path.index(unit)]
         buckets[group, unit, key].append((part.vol, o.R@part.center+o.p,
@@ -414,6 +438,17 @@ def build(occurrences, catalog, parts, dest):
                         pitch=dict(node='PitchCradle', pivot_m=PIVOT,
                                    axis=-Y, basis='p19 / p173 shaft in yaw-neutral FLU')))
     dest.mkdir(parents=True, exist_ok=True)
+    # Include both source and rendered vertices. Decimation can move an
+    # extremum slightly. The hulls are collision-only, never mass or visuals.
+    from scipy.spatial import ConvexHull
+    hulls = {}
+    for name, raw_vertices in collision.items():
+        points = np.vstack(raw_vertices + [v.astype('<f4') for v, _, _ in scene[name]])
+        hulls[name] = points[ConvexHull(points).vertices]
+    for region, vertices in guards.items():
+        points = np.vstack(vertices)
+        hulls['guard_'+region] = points[ConvexHull(points).vertices]
+    np.savez(dest/"heavy-hulls.npz", **hulls)
     (dest/"heavy.glb").write_bytes(data)
     for key, obj in (("model", spec), ("budget", ledger), ("head-geometry", geometry)):
         (dest/f"heavy-{key}.json").write_text(json.dumps(clean(obj), ensure_ascii=False, indent=2,

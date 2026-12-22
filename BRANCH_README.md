@@ -2,6 +2,8 @@
 
 本分支保留 [V1.3（1.3.0）](README.md) 完整仿真。首次阅读建议先看[重装状态总览](docs/HEAVY_STATUS.md)，再按下方九类索引查找代码和数据。[BRANCH_FILES.txt](BRANCH_FILES.txt) 按路径排序，每行一个相对仓库根目录的文件名，包含重装专用文件和共用的仿真、调试与测试入口。
 
+UL3 现使用原有红蓝倒角工作台做刚体接触。[限位检查](arena/heavy_clearance.py)使用[原件凸包](local-models/heavy-hulls.npz)，检查每个臂段、双爪和完整发射模块。Y 进入控臂模式后，用 L 点动向工作台推杆，观察 `clamp_reason=workbench`。收臂后云台偏航受限，超出时转动底盘。见[分段净空、旧版穿透区间和复测方法](docs/HEAVY_REPORT.md#刚性工作台净空)。
+
 ## V1.3 一键试车与团队调试
 
 安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 后，从仓库根目录启动 UL3 混编房间。按 Ctrl+C 停服。

@@ -46,3 +46,4 @@ local-models/geometry/*
 !local-models/heavy-budget.json
 !local-models/heavy-head-geometry.json
 !local-models/heavy-shooter.json
+!local-models/heavy-hulls.npz

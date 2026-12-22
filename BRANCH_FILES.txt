@@ -17,6 +17,7 @@ arena/fiducials.py
 arena/flash.py
 arena/heavy.py
 arena/heavy_arm.py
+arena/heavy_clearance.py
 arena/heavy_dock.py
 arena/heavy_vr.py
 arena/league.py
@@ -57,6 +58,7 @@ fields/ul3.glb
 local-models/cross-shooter.json
 local-models/heavy-budget.json
 local-models/heavy-head-geometry.json
+local-models/heavy-hulls.npz
 local-models/heavy-model.json
 local-models/heavy-shooter.json
 local-models/heavy.glb
