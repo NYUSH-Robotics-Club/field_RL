@@ -50,6 +50,66 @@ def records():
                     calibration_valid=True, calibration_revision='one', raw_position=[.1, .2, .3])))
 
 
+class RigidWorkspace(unittest.TestCase):
+    def test_workbench_wall_top_and_wrist_sweeps(self):
+        from arena import heavy_arm as kin
+        from arena.heavy_vr import RFU_TO_FLU
+        from tests.test_heavy_workbench import bench_pairs, clearance_mm
+        w = World('ul3', profile='mixed', free=True)
+        cars = w.heavies
+        pairs = [bench_pairs(w, car) for car in cars]
+        for car in cars:
+            car.set_control_mode('vr_arm')
+        start, via = np.array(cars[0].arm['workspace']['paths']['stow'][:2])
+        low = np.inf
+
+        def send(point, rotation, ticks):
+            nonlocal low
+            x, y, z = (point-start).tolist()
+            packet = dict(clutch=True, position=[-y, x, z],
+                          rotation=(RFU_TO_FLU.T@rotation@RFU_TO_FLU).tolist())
+            for i in range(ticks):
+                if i % 10 == 0:
+                    for car in cars:
+                        car.vr.accept(car, packet, w.tick*.002)
+                w.step([STOP]*6)
+                for car, pair in zip(cars, pairs):
+                    low = min(low, clearance_mm(w, car, pair)[0])
+
+        send(start, I, 40)
+        for target in ([0., -.37, .18], [-.12, -.47, .265]):
+            send(target, I, 300)
+            for car in cars:
+                arm = car.telemetry(w.data)['arm']
+                self.assertTrue(arm['workspace_clamped'])
+                self.assertEqual(arm['clamp_reason'], 'workbench')
+                if target[0] == 0.:
+                    self.assertGreater(arm['reference_m'][0], .165)  # stopped before box limit
+                    self.assertLess(arm['reference_m'][0], .20)
+            send(start, I, 300)
+        box = cars[0].arm['workspace']['cells']['stow'][0]
+        for corner in product(*zip(box['low'], box['high'])):
+            send(corner, I, 200)
+        for point in (start, .3*start+.7*via):
+            send(point, I, 900)
+            for turn in (kin.rx, kin.ry, kin.rz):
+                for angle in (.65, -.65, 0.):
+                    send(point, turn(angle), 380)
+                    if angle:
+                        for car in cars:
+                            self.assertGreater(max(map(abs, car.vr.motion.angles)), .1)
+        self.assertGreater(low, 5.)
+        for car in cars:
+            car.set_control_mode('kb_mouse')
+        for _ in range(1500):
+            w.step([STOP]*6)
+            for car, pair in zip(cars, pairs):
+                self.assertGreater(clearance_mm(w, car, pair)[0], 5.)
+            if not any(c.arm_homing for c in cars):
+                break
+        self.assertFalse(any(c.drive_locked for c in cars))
+
+
 class HeavyVR(unittest.TestCase):
     def setUp(self):
         self.world = World('ul1', profile='heavy')
